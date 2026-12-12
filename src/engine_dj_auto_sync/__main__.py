@@ -5,6 +5,8 @@ from . import __version__
 from .core.config import AppConfig
 from .core.logging_setup import setup_logging
 from .core.nas_scanner import MusicScanner
+from .core.library_store import LibraryStore
+from .core.music_monitor import MusicMonitor
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,6 +25,12 @@ def main(argv: list[str] | None = None) -> int:
         "--config",
         type=Path,
         default=Path("config.json")
+    )
+
+    parser.add_argument(
+        "--database",
+        type=Path,
+        default=Path("data/library.db")
     )
 
     commands = parser.add_subparsers(dest="command")
@@ -48,6 +56,22 @@ def main(argv: list[str] | None = None) -> int:
         help="Scan configured music folders without importing."
     )
 
+    watch_parser = commands.add_parser(
+        "watch",
+        help="Monitor music folders for changes."
+    )
+
+    watch_parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Perform one monitoring scan."
+    )
+
+    commands.add_parser(
+        "status",
+        help="Show the persistent music library status."
+    )
+
     args = parser.parse_args(argv)
 
     if args.command is None:
@@ -68,6 +92,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configuration created: {args.config}")
         return 0
 
+    if args.command == "status":
+        store = LibraryStore(args.database)
+        status = store.status()
+
+        print("========== LIBRARY STATUS ==========")
+        print(f"Active files:  {status['active']}")
+        print(f"Pending files: {status['pending']}")
+        print(f"Ready files:   {status['ready']}")
+        print(f"Removed files: {status['removed']}")
+        print(f"Total records: {status['total']}")
+
+        return 0
+
     logger = setup_logging(Path("logs"))
 
     try:
@@ -81,6 +118,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     logger.info("Seventh Sun Engine DJ Auto Sync v%s", __version__)
+    if args.command == "watch":
+        store = LibraryStore(args.database)
+        monitor = MusicMonitor(config, store, logger)
+
+        if args.once:
+            changes = monitor.scan_once()
+            return 1 if changes.skipped else 0
+
+        monitor.run()
+        return 0
+
     logger.info("Starting music folder scan.")
 
     for folder in config.music_folders:

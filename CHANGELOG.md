@@ -1,6 +1,27 @@
 # Changelog
 
-## 0.1.0 - In Development
+## 0.2.0 - Dev02 Completed
+
+### Added
+- Persistent SQLite music inventory.
+- Automatic file change detection.
+- File stability tracking.
+- Periodic music folder monitoring.
+- Library recovery after restart.
+- Failed scan protection.
+- Monitoring and status CLI commands.
+- Three additional VS Code tasks.
+- Sixteen additional automated tests.
+
+### Validation
+- All 45 automated tests passed.
+- Real-world NAS monitoring successfully validated.
+- Automatic detection and stabilization of new tracks verified.
+- Persistent inventory recovery after restart verified.
+
+
+
+## 0.1.0 - Dev01 Completed
 
 ### Added
 - Initial Python project foundation.

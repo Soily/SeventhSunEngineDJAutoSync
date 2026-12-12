@@ -2,6 +2,7 @@ import logging
 
 import pytest
 
+from engine_dj_auto_sync import __version__
 from engine_dj_auto_sync.__main__ import main
 from engine_dj_auto_sync.core.config import AppConfig
 
@@ -29,7 +30,7 @@ def test_cli_version(capsys):
         main(["--version"])
 
     assert error.value.code == 0
-    assert "0.1.0" in capsys.readouterr().out
+    assert __version__ in capsys.readouterr().out
 
 
 def test_create_configuration(tmp_path):
@@ -129,3 +130,32 @@ def test_scan_invalid_configuration(tmp_path):
         "--config", str(config_path),
         "scan"
     ]) == 1
+
+
+def test_cli_watch_once_and_status(tmp_path, capsys):
+    music = tmp_path / "Music"
+    music.mkdir()
+    (music / "track.mp3").write_bytes(b"audio")
+
+    AppConfig(
+        music_folders=[str(music)],
+        file_stability_seconds=0
+    ).save(tmp_path / "config.json")
+
+    assert main(["watch", "--once"]) == 0
+    assert main(["watch", "--once"]) == 0
+    assert main(["status"]) == 0
+
+    output = capsys.readouterr().out
+
+    assert "Active files:  1" in output
+    assert "Ready files:   1" in output
+    assert "Pending files: 0" in output
+
+
+def test_cli_watch_missing_source(tmp_path):
+    AppConfig(
+        music_folders=[str(tmp_path / "missing")]
+    ).save(tmp_path / "config.json")
+
+    assert main(["watch", "--once"]) == 1

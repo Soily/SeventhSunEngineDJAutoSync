@@ -1,0 +1,174 @@
+import os
+import sqlite3
+import time
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+
+from .nas_scanner import ScanResult
+
+
+@dataclass(frozen=True)
+class ScanChanges:
+    added: int = 0
+    modified: int = 0
+    removed: int = 0
+    stabilized: int = 0
+    skipped: bool = False
+
+
+class LibraryStore:
+    def __init__(self, path: Path):
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        with closing(self._connect()) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS music_files (
+                    path_key TEXT PRIMARY KEY,
+                    path TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    modified_ns INTEGER NOT NULL,
+                    stable_since REAL NOT NULL,
+                    first_seen REAL NOT NULL,
+                    last_seen REAL NOT NULL,
+                    status TEXT NOT NULL
+                        CHECK(status IN ('pending', 'ready', 'removed'))
+                )
+            """)
+
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @staticmethod
+    def path_key(path):
+        return os.path.normcase(os.path.normpath(str(path)))
+
+    def apply_scan(
+        self,
+        result: ScanResult,
+        stability_seconds: int = 30,
+        now: float | None = None
+    ) -> ScanChanges:
+
+        if not result.successful:
+            return ScanChanges(skipped=True)
+
+        now = time.time() if now is None else now
+
+        added = modified = removed = stabilized = 0
+
+        with closing(self._connect()) as db, db:
+            existing = {
+                row["path_key"]: row
+                for row in db.execute("SELECT * FROM music_files")
+            }
+
+            seen = set()
+
+            for file in result.files:
+                key = self.path_key(file.path)
+                seen.add(key)
+                old = existing.get(key)
+
+                if old is None:
+                    db.execute("""
+                        INSERT INTO music_files (
+                            path_key, path, size, modified_ns,
+                            stable_since, first_seen, last_seen,
+                            status
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+                    """, (
+                        key, str(file.path), file.size,
+                        file.modified_ns, now, now, now
+                    ))
+                    added += 1
+                    continue
+
+                changed = (
+                    old["size"] != file.size
+                    or old["modified_ns"] != file.modified_ns
+                    or old["status"] == "removed"
+                )
+
+                if changed:
+                    db.execute("""
+                        UPDATE music_files
+                        SET path = ?, size = ?, modified_ns = ?,
+                            stable_since = ?, last_seen = ?,
+                            status = 'pending'
+                        WHERE path_key = ?
+                    """, (
+                        str(file.path), file.size,
+                        file.modified_ns, now, now, key
+                    ))
+                    modified += 1
+                    continue
+
+                status = old["status"]
+
+                if (
+                    status == "pending"
+                    and file.size > 0
+                    and now - old["stable_since"] >= stability_seconds
+                ):
+                    status = "ready"
+                    stabilized += 1
+
+                db.execute("""
+                    UPDATE music_files
+                    SET last_seen = ?, status = ?
+                    WHERE path_key = ?
+                """, (now, status, key))
+
+            for key, old in existing.items():
+                if key not in seen and old["status"] != "removed":
+                    db.execute("""
+                        UPDATE music_files
+                        SET status = 'removed'
+                        WHERE path_key = ?
+                    """, (key,))
+                    removed += 1
+
+        return ScanChanges(
+            added=added,
+            modified=modified,
+            removed=removed,
+            stabilized=stabilized
+        )
+
+    def status(self) -> dict[str, int]:
+        counts = {
+            "pending": 0,
+            "ready": 0,
+            "removed": 0
+        }
+
+        with closing(self._connect()) as db:
+            rows = db.execute("""
+                SELECT status, COUNT(*) AS count
+                FROM music_files
+                GROUP BY status
+            """)
+
+            for row in rows:
+                counts[row["status"]] = row["count"]
+
+        counts["active"] = counts["pending"] + counts["ready"]
+        counts["total"] = counts["active"] + counts["removed"]
+
+        return counts
+
+    def ready_paths(self) -> list[Path]:
+        with closing(self._connect()) as db:
+            rows = db.execute("""
+                SELECT path
+                FROM music_files
+                WHERE status = 'ready'
+                ORDER BY path
+            """)
+
+            return [Path(row["path"]) for row in rows]

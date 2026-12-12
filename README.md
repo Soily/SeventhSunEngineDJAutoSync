@@ -18,10 +18,13 @@ Developed by Seventh Sun Studio.
 - VS Code development tasks.
 - Automated tests and GitHub Actions.
 
+- Persistent SQLite music inventory.
+- Automatic detection of new and changed files.
+- File stability tracking.
+- Protection against failed network scans.
+
 ## Planned Features
 
-- Automatic detection of new music files.
-- Detection of incomplete file transfers.
 - Automatic Engine DJ playlist synchronization.
 - Automatic import verification.
 - Graphical user interface.
@@ -55,6 +58,27 @@ Edit config.json to customize music folders and scanner settings.
 
 The scanner does not copy, modify or import audio files.
 
+## Music Folder Monitoring
+
+Start continuous monitoring:
+
+    .\.venv\Scripts\python.exe -m engine_dj_auto_sync watch
+
+Perform one monitoring scan:
+
+    .\.venv\Scripts\python.exe -m engine_dj_auto_sync watch --once
+
+Show the persistent inventory:
+
+    .\.venv\Scripts\python.exe -m engine_dj_auto_sync status
+
+The inventory is stored locally in data/library.db.
+Ready status indicates observed file stability, not a confirmed
+Engine DJ import.
+
+Use one monitoring instance per inventory and keep the configured
+source folders unchanged while using that inventory.
+
 ## VS Code Tasks
 
 - Setup Development Environment
@@ -66,6 +90,9 @@ The scanner does not copy, modify or import audio files.
 - Git Status
 - Create Local Configuration
 - Scan Music Folders
+- Watch Music Folders
+- Run Monitoring Scan
+- Show Library Status
 
 ## Run Tests
 
@@ -73,10 +100,10 @@ The scanner does not copy, modify or import audio files.
 
 ## Development Status
 
-Version 0.1.0 - Project Foundation.
+Version 0.2.0 - File Monitoring and Change Detection.
 
 Automatic Engine DJ import is not implemented yet.
-Current functionality is limited to configuration and music scanning.
+Current functionality includes persistent music folder monitoring.
 
 ## Privacy
 
