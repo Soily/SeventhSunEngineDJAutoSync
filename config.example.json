@@ -1,0 +1,19 @@
+{
+    "music_folders": [],
+    "target_playlist": "NAS Music",
+    "scan_interval_seconds": 60,
+    "file_stability_seconds": 30,
+    "recursive": true,
+    "auto_import": true,
+    "audio_extensions": [
+        ".mp3",
+        ".flac",
+        ".wav",
+        ".aiff",
+        ".aif",
+        ".m4a",
+        ".aac",
+        ".ogg",
+        ".opus"
+    ]
+}

@@ -1,0 +1,92 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Setup Development Environment",
+            "type": "process",
+            "command": "py",
+            "args": [
+                "-3.13",
+                "-m",
+                "venv",
+                ".venv"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Install Dependencies",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "pip",
+                "install",
+                "-e",
+                ".[dev]"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Application",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Run All Tests",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "pytest",
+                "-v"
+            ],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Check Python Syntax",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "compileall",
+                "-q",
+                "src",
+                "tests"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Show Project Version",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-c",
+                "import engine_dj_auto_sync; print(engine_dj_auto_sync.__version__)"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Git Status",
+            "type": "process",
+            "command": "git",
+            "args": [
+                "status",
+                "--short",
+                "--branch"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}

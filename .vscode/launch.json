@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Engine DJ Auto Sync - Debug",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "engine_dj_auto_sync",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": true
+        }
+    ]
+}
