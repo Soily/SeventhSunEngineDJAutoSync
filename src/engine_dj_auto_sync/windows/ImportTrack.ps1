@@ -14,12 +14,37 @@ try {
     [SssAutoDrop]::InitializeDpi()
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
     $file = Get-Item -LiteralPath $item.music_file
-    if ($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -ne $item.size) { throw 'Source file changed or is invalid.' }
+    if ($item.kind -eq 'folder') {
+        if (-not $file.PSIsContainer) { throw 'Source folder changed or is invalid.' }
+    } else {
+        $expectedSize = if ($item.kind -eq 'file') { $item.rows[0].size } else { $item.size }
+        if ($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -ne $expectedSize) { throw 'Source file changed or is invalid.' }
+    }
     [SssAutoDrop]::ActivateEngineWindow($engine[0].Id)
     Start-Sleep -Milliseconds 500
-    $point = Find-OcrTarget $engine[0].Id $item.playlist
+    if ($item.navigation) {
+        $targetRow = Find-HierarchyTarget $engine[0].Id $item.navigation $item.navigation_limit
+        $point = $targetRow.Point
+        # Remember adjacent visible rows to detect accidental scrolling or changed branches.
+        $context = @(Read-OcrRows $engine[0].Id | Where-Object { [Math]::Abs($_.Y-$targetRow.Y) -le 80 })
+        if (@($context | Where-Object { $_.Name -ceq $targetRow.Name -and [Math]::Abs($_.Y-$targetRow.Y) -le 3 }).Count -ne 1) { throw 'Target moved during navigation.' }
+        # Never navigate after the OLE source window appears. Reconfirm the same visible row.
+        $resolver = [Func[int,string,System.Drawing.Point]] {
+            param($pidValue,$nameValue)
+            $visible = @(Read-OcrRows $pidValue)
+            foreach ($oldRow in $context) {
+                $same = @($visible | Where-Object { $_.Name -ceq $oldRow.Name -and [Math]::Abs($_.X-$oldRow.X) -le 3 -and [Math]::Abs($_.Y-$oldRow.Y) -le 3 })
+                if ($same.Count -ne 1) { throw 'Playlist viewport changed before delivery.' }
+            }
+            $found = @($visible | Where-Object { $_.Name -ceq $targetRow.Name -and [Math]::Abs($_.X-$targetRow.X) -le 3 -and [Math]::Abs($_.Y-$targetRow.Y) -le 3 })
+            if ($found.Count -ne 1) { throw 'Previously resolved playlist row moved or became unreadable.' }
+            return $found[0].Point
+        }
+    } else {
+        $point = Find-OcrTarget $engine[0].Id $item.playlist
+        $resolver = [Func[int,string,System.Drawing.Point]] { param($pidValue,$nameValue) Find-OcrTarget $pidValue $nameValue }
+    }
     Write-Output "Preflight target: $point"
-    $resolver = [Func[int,string,System.Drawing.Point]] { param($pidValue,$nameValue) Find-OcrTarget $pidValue $nameValue }
     $started = $true
     $result = [SssAutoDrop]::Run($file.FullName, $engine[0].Id, $item.playlist, $resolver)
     Write-Output $result

@@ -1,0 +1,38 @@
+# Windows PowerShell regression tests of the actual pure navigation functions.
+# Load only their AST function definitions, without initializing Windows OCR.
+$ErrorActionPreference = 'Stop'
+$path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\windows\Find-PlaylistTarget.ps1'
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw ($errors | Out-String) }
+$names = @('Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow')
+foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
+    if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
+}
+function New-Row($name,$x,$y) { [pscustomobject]@{Name=$name;Raw=$name;X=$x;Y=$y} }
+function Assert-True($condition,$message) { if (-not $condition) { throw "FAIL: $message" }; Write-Host "PASS: $message" }
+$before = @((New-Row 'Alpha' 40 100),(New-Row 'Beta' 40 120),(New-Row 'Gamma' 60 140),(New-Row 'Last clipped' 60 160))
+$after = @((New-Row 'Alpha' 42 60),(New-Row 'Beta' 39 80),(New-Row 'Gamma' 61 101),(New-Row 'Next' 60 140))
+$overlap = Find-ScrollOverlap $before $after
+Assert-True ($null -ne $overlap -and $overlap.First.Name -ceq 'Alpha' -and $overlap.Last.Name -ceq 'Gamma') 'Overlap survives OCR X jitter and missing last row'
+$after = @((New-Row 'Alpha' 40 60),(New-Row 'Beta' 40 100),(New-Row 'Gamma' 60 101))
+Assert-True ($null -eq (Find-ScrollOverlap $before $after)) 'Reject inconsistent scroll translations'
+$after = @((New-Row 'Alpha' 40 60),(New-Row 'Alpha' 40 80),(New-Row 'Beta' 40 100))
+Assert-True ($null -eq (Find-ScrollOverlap $before $after)) 'Reject ambiguous overlap'
+$after = @((New-Row 'Alpha' 41 101),(New-Row 'Beta' 39 120),(New-Row 'Gamma' 60 141),(New-Row 'Last clipped' 60 160))
+Assert-True (Same-TreeView $before $after) 'Stationary viewport tolerates pixel jitter'
+$script:scrolls = 0
+function Read-OcrRows([int]$enginePid) { New-Row 'Unrelated' 40 100 }
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:scrolls++
+    if ($delta -ne -120) { throw 'Expected downward search first' }
+    if ($script:scrolls -eq 1) { return @(New-Row 'Unreadable sibling' 40 100) }
+    return @(New-Row 'Exact target' 40 100)
+}
+$hit = Find-UniqueTreeRow 1 'Exact target' 5 @(-120,120)
+Assert-True ($hit.Name -ceq 'Exact target' -and $script:scrolls -eq 2) 'Unique target search does not require continuous sibling OCR'
+function Read-OcrRows([int]$enginePid) { (New-Row 'Exact target' 40 100); (New-Row 'Exact target' 40 120) }
+$rejected = $false
+try { $null = Find-UniqueTreeRow 1 'Exact target' 5 } catch { $rejected = $_.Exception.Message -like '*Ambiguous visible playlist*' }
+Assert-True $rejected 'Reject duplicate visible target names'
+Write-Host '6 navigation regression tests passed.'

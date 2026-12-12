@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.0 - In Development
+
+### Dev04 / Dev05 tray foundation - Continuous AutoSync
+- Integrated continuous scan, stabilization, comparison, bounded native import and verification cycles.
+- Retained the validated native OCR/OLE worker; added active-session, unlocked-desktop and optional input-idle checks before new deliveries.
+- Added persistent Automatic Sync, Performance Mode and Paused modes, graceful stop, runtime status and remote mode commands.
+- Performance Mode scans only; Paused stops both new scans and imports. In-flight delivery and verification finish before pausing. Controller playback is not automatically detected.
+- Added Windows tray status and controls, config/log access, explicit unconfirmed-import retry and optional Engine DJ launch.
+- Added per-user logon setup/removal scripts without changing Windows automatic login or power settings.
+- Added per-user native delivery serialization across inventory databases; retained read-only Engine DJ access and durable recovery requests.
+- Existing config.json remains compatible; user paths, target playlist and inventory are configurable.
+- Windows GUI, native worker launch, tray, restart and logon behavior require target-system validation.
+
+### VS Code operational tasks
+- Replaced obsolete direct SSH scan/watch tasks with interactive task startup, runtime status and live log viewing.
+- Exposed persistent Automatic, Performance and Paused mode controls without launching a second worker.
+- Database, playlist and comparison tasks use the central config without repeated path prompts; comparison no longer writes an advisory queue by default.
+- Tests task runs both the core and prototype suites. Windows status-bar execution remains to be verified.
+
+### Dev03e.5 - Production validation
+- Verified idempotent no-op import, eight verified previously missing tracks, and detection/stabilization/import of eleven newly copied NAS tracks across two batches without RDP.
+- Confirmed zero missing stable tracks and zero missing memberships in the final production comparison.
+- Other source/target configurations, locked desktop and reboot were not production-validated.
+
+### Hierarchy-aware native import and reconciliation
+- Plan exact source-relative playlist paths and optional per-source existing playlist prefixes from the central config.
+- Prefer native folder delivery for missing stable subtrees; use existing destination playlists for individual missing tracks and membership repairs.
+- Compare exact direct memberships in the primary Engine database and retain existing unrelated/root memberships; never delete playlists or write Engine database records.
+- Recheck folder contents and timestamps, retain uncertain requests, and replan against current playlist IDs instead of repeating an existing folder import.
+- Added anchored OCR tree navigation, scrolling, direct-child checks and viewport revalidation before OLE delivery; native Windows validation pending.
+- Production v0.4.0: all eleven visible VS Code tasks exercised, 73 new tracks imported across mode changes, zero missing ready tracks and duplicate matches. Manual folder-drop test confirmed native hierarchy creation and duplicate playlist naming on repeated folder drops; native automated hierarchical delivery remains to be validated.
+
+### Hierarchy navigation reliability
+- Verified native automated folder creation and 12 direct memberships in production without RDP; a deeper destination exposed fragile single-row scroll continuity.
+- Search exact database-unique child titles directly after expanding the parent; tolerate small OCR coordinate changes, without fuzzy title matching.
+- For non-unique titles, resume scrolling only at a consistent multi-row overlap within the verified branch; reject ambiguous translations and retain unconfirmed requests.
+- Added six Windows PowerShell navigation regression checks to the Tests task; native Windows execution remains to be validated.
+
 ## 0.3.0 - In Development
 
 ### Dev03d - Automatic Library Comparison

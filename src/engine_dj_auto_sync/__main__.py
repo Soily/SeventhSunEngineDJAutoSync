@@ -25,12 +25,16 @@ def main(argv: list[str] | None = None) -> int:
     if _i < len(_args) and _args[_i] == "engine-import":
         from .engine_import import main as _import
         return _import(_args[:_i] + _args[_i+1:])
+    if _i < len(_args) and _args[_i] in ("tray", "sync-mode", "sync-status"):
+        from .sync_cli import main as _sync
+        return _sync(_args[_i], _args[:_i] + _args[_i+1:])
     # Dev03d dry-run comparison dispatch
     if _i < len(_args) and _args[_i] == "engine-compare":
         from .engine_compare import main as _compare
         return _compare(_args[:_i] + _args[_i+1:])
     # Dev03d comparison help
     if _args in ([], ["--help"], ["-h"]):
+        print("Additional commands: tray, sync-mode, sync-status (use --help)")
         print("Additional command: engine-import (native import batch; use engine-import --help)")
         print("Additional command: engine-compare (read-only library comparison; use engine-compare --help)")
     if _i < len(_args) and _args[_i] == "engine-inspect":
@@ -104,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Perform one monitoring scan."
     )
 
+    watch_parser.add_argument("--scan-only", action="store_true", help="Monitor files without native imports.")
+
     commands.add_parser(
         "status",
         help="Show the persistent music library status."
@@ -171,7 +177,15 @@ def main(argv: list[str] | None = None) -> int:
             changes = monitor.scan_once()
             return 1 if changes.skipped else 0
 
-        monitor.run()
+        if args.scan_only:
+            monitor.run()
+        else:
+            from .sync_service import SyncService
+            try:
+                SyncService(config, args.database, logger, monitor=monitor).run()
+            except OSError as error:
+                logger.error("Cannot start AutoSync: %s", error)
+                return 1
         return 0
 
     logger.info("Starting music folder scan.")

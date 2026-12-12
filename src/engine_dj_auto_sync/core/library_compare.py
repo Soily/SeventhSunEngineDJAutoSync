@@ -2,7 +2,7 @@
 import ntpath
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from .engine_library import EngineLibraryReader
 
@@ -23,6 +23,8 @@ class EngineSnapshot:
     playlist_ids: list[int]
     members: set[tuple[str, int]]
     direct_members: set[tuple[str, int]]
+    tree: dict = field(default_factory=dict)
+    memberships: dict = field(default_factory=dict)
 
 
 def local_path(path, base, mapper):
@@ -53,14 +55,17 @@ def read_engine(path, mapper, playlist, playlist_id=None):
         ids = [r[0] for r in db.execute('SELECT id, title FROM Playlist') if (r[0] == playlist_id if playlist_id is not None else (r[1] or '').casefold() == playlist.casefold())]
         if len(ids) > 1:
             raise ValueError(f'Ambiguous target playlist in {path}; specify --playlist-id.')
+        tree = {r[0]: (r[1] or "", r[2]) for r in db.execute("SELECT id,title,parentListId FROM Playlist")}
+        memberships = {}
         members, direct = set(), set()
         if ids:
             for r in db.execute('''WITH RECURSIVE tree(id) AS (SELECT id FROM Playlist WHERE id=? UNION SELECT p.id FROM Playlist p JOIN tree t ON p.parentListId=t.id) SELECT e.databaseUuid,e.trackId,e.listId FROM PlaylistEntity e JOIN tree t ON t.id=e.listId''', (ids[0],)):
                 if r[0] is not None and r[1] is not None:
                     identity = (r[0].lower(), r[1])
+                    memberships.setdefault(r[2], set()).add(identity)
                     members.add(identity)
                     if r[2] == ids[0]: direct.add(identity)
-        return EngineSnapshot(info.uuid.lower(), tracks, ids, members, direct)
+        return EngineSnapshot(info.uuid.lower(), tracks, ids, members, direct, tree, memberships)
 
 
 def read_inventory(path):

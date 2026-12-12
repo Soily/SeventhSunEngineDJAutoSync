@@ -76,6 +76,25 @@ public static class SssAutoDrop {
     static uint Owner(Point p) { uint id; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out id); return id; }
     static void Escape() { keybd_event(27,0,0,UIntPtr.Zero); keybd_event(27,0,2,UIntPtr.Zero); }
     static void Mouse(uint flag) { mouse_event(flag,0,0,0,UIntPtr.Zero); }
+    static void CheckNavigationPoint(int pid, Point p) {
+        uint foregroundPid;
+        GetWindowThreadProcessId(GetForegroundWindow(), out foregroundPid);
+        if (foregroundPid != (uint)pid || Owner(p) != (uint)pid || Control.MouseButtons != MouseButtons.None)
+            throw new InvalidOperationException("Playlist navigation requires an unobscured Engine DJ desktop.");
+        if (!SetCursorPos(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
+    }
+    public static void ScrollTree(int pid, Point p, int delta) {
+        CheckNavigationPoint(pid,p);
+        mouse_event(0x800,0,0,unchecked((uint)delta),UIntPtr.Zero);
+        Thread.Sleep(260);
+    }
+    public static void ExpandTreeRow(int pid, Point p) {
+        CheckNavigationPoint(pid,p);
+        Mouse(2); Mouse(4); Thread.Sleep(150);
+        CheckNavigationPoint(pid,p);
+        keybd_event(39,0,0,UIntPtr.Zero); keybd_event(39,0,2,UIntPtr.Zero);
+        Thread.Sleep(350);
+    }
     public static string Run(string file, int enginePid, string playlist, Func<int,string,Point> resolver) {
         Point target = resolver(enginePid, playlist);
         Application.EnableVisualStyles();

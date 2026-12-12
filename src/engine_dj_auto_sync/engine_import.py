@@ -90,9 +90,10 @@ def select_source(item, mapper, stat=os.stat):
 
 
 class ImportBatch:
-    def __init__(self, cfg, inventory, state, logger, deliver, *, sleep=time.sleep):
+    def __init__(self, cfg, inventory, state, logger, deliver, *, sleep=time.sleep, can_submit=lambda: True):
         self.cfg, self.inventory, self.state = cfg, Path(inventory), Path(state)
         self.log, self.deliver, self.sleep = logger, deliver, sleep
+        self.can_submit = can_submit
         self.mapper = PathMapper([PathMapping(**m) for m in cfg.path_mappings])
         self.roots = [self.mapper.comparison_key(r) for r in cfg.music_folders]
         if not self.roots or not cfg.engine_databases or not cfg.target_playlist.strip():
@@ -144,9 +145,16 @@ class ImportBatch:
                     if not candidates:
                         self.log.info('No missing tracks. Existing tracks without membership: %d (not modified).', counts['not_in_playlist']); return 0
                     item = dict(candidates[0], binding=self.binding, database_uuid=snaps[0].uuid, playlist_id=snaps[0].playlist_ids[0], playlist=self.cfg.target_playlist, phase='prepared')
-                item['phase'] = 'prepared'
-                atomic_json(self.request, item)
+                if not self.can_submit():
+                    self.log.info('Import deferred before submission.')
+                    return 0
+                if item['phase'] != 'submitted':
+                    item['phase'] = 'prepared'
+                    atomic_json(self.request, item)
                 item['music_file'] = select_source(item, self.mapper)
+                if not self.can_submit():
+                    self.log.info('Import deferred; request retained.')
+                    return 0
                 item['phase'] = 'submitted'
                 atomic_json(self.request, item)
                 self.log.info('Submitting %s to %s', item['music_file'], item['playlist'])
@@ -167,6 +175,29 @@ class ImportBatch:
                     self.log.warning('Delivery not confirmed (worker exit %s); request retained.', code); return 2
             self.log.info('Batch complete: %d verified imports.', completed)
             return 0
+
+
+def native_delivery(logger):
+    def deliver(request):
+        script = Path(__file__).parent / 'windows' / 'ImportTrack.ps1'
+        # Mouse and foreground state are shared even when inventories differ.
+        local = os.environ.get('LOCALAPPDATA')
+        if not local:
+            logger.warning('Local Windows application data directory unavailable.')
+            return 10
+        entered = False
+        try:
+            with batch_lock(Path(local) / 'SeventhSunStudio' / 'EngineDJAutoSync' / 'native-desktop.lock'):
+                entered = True
+                result = subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(script),'-RequestPath',str(request)],
+                                        capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except OSError as error:
+            logger.warning('Native worker could not start or desktop is busy: %s', error)
+            return 11 if entered else 10
+        for line in (result.stdout + result.stderr).decode('utf-8', errors='replace').splitlines():
+            logger.info('Native worker: %s', line)
+        return result.returncode
+    return deliver
 
 
 def main(argv=None):
@@ -191,13 +222,15 @@ def main(argv=None):
         if args.scan:
             if MusicMonitor(cfg, LibraryStore(args.database), logger).scan_once().skipped:
                 raise OSError('Inventory scan failed; no imports submitted.')
-        def deliver(request):
-            script = Path(__file__).parent / 'windows' / 'ImportTrack.ps1'
-            result = subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(script),'-RequestPath',str(request)], capture_output=True)
-            for line in (result.stdout + result.stderr).decode('utf-8', errors='replace').splitlines():
-                logger.info('Native worker: %s', line)
-            return result.returncode
-        return ImportBatch(cfg, args.database, state, logger, deliver).run(args.limit, args.retry_unconfirmed)
+        from .sync_service import RuntimeState
+        from .windows_desktop import desktop_ready
+        runtime = RuntimeState(args.database, cfg.startup_mode)
+        def permitted():
+            # Explicit finite import remains available for legacy configurations.
+            return (not runtime.mode_path.exists() or runtime.mode() == 'automatic') and desktop_ready()
+        from .hierarchy_import import HierarchyBatch
+        return HierarchyBatch(cfg, args.database, state, logger, native_delivery(logger),
+                           can_submit=permitted).run(args.limit, args.retry_unconfirmed)
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as e:
         logger.error('Import stopped: %s', e); return 1
 

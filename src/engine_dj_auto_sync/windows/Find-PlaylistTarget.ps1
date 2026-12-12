@@ -1,4 +1,4 @@
-# Dot-source from Windows PowerShell 5.1 in the interactive desktop.
+﻿# Dot-source from Windows PowerShell 5.1 in the interactive desktop.
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
@@ -12,7 +12,7 @@ function Await-Ocr($operation, [type]$type) {
     if (-not $task.Wait(15000)) { throw 'Windows OCR operation timed out.' }
     return $task.Result
 }
-function Find-OcrTarget([int]$enginePid,[string]$playlist) {
+function Read-OcrRows([int]$enginePid) {
     $region = [SssAutoDrop]::PlaylistRegion($enginePid)
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if ($null -eq $engine) { throw 'No Windows OCR language available.' }
@@ -33,27 +33,182 @@ function Find-OcrTarget([int]$enginePid,[string]$playlist) {
         $decoder = Await-Ocr ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $bitmap = Await-Ocr ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
         $ocr = Await-Ocr ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-        $matches = New-Object 'System.Collections.Generic.List[System.Drawing.Point]'
+        $rows = @()
         $lines = @()
         foreach ($line in $ocr.Lines) {
             $lines += $line.Text
-            # Exact whole line only; never substring/fuzzy match.
-            if (($line.Text.Trim() -replace '\s+',' ') -cne $playlist) { continue }
             $words = @($line.Words)
             if ($words.Count -eq 0) { continue }
+            $name = ($line.Text.Trim() -replace '\s+',' ')
+            # OCR sometimes recognizes the disclosure arrow as a separate token.
+            if ($words.Count -gt 1 -and $words[0].Text -in @('>','<','›','⌄','∨','▸','▾')) {
+                $name = ($words[1..($words.Count-1)] | ForEach-Object {$_.Text}) -join ' '
+                $words = @($words[1..($words.Count-1)])
+            }
             $left = ($words | ForEach-Object {$_.BoundingRect.X} | Measure-Object -Minimum).Minimum
             $right = ($words | ForEach-Object {$_.BoundingRect.X+$_.BoundingRect.Width} | Measure-Object -Maximum).Maximum
             $top = ($words | ForEach-Object {$_.BoundingRect.Y} | Measure-Object -Minimum).Minimum
             $bottom = ($words | ForEach-Object {$_.BoundingRect.Y+$_.BoundingRect.Height} | Measure-Object -Maximum).Maximum
             $point = [Drawing.Point]::new([int]($region.X+($left+$right)/(2*$scale)),[int]($region.Y+($top+$bottom)/(2*$scale)))
-            if ($region.Contains($point) -and [SssAutoDrop]::OwnsPoint($enginePid,$point)) { $matches.Add($point) }
+            if ($region.Contains($point) -and [SssAutoDrop]::OwnsPoint($enginePid,$point)) {
+                $rows += [pscustomobject]@{Name=$name; Raw=$line.Text.Trim(); X=[int]($region.X+$left/$scale); Y=$point.Y; Point=$point}
+            }
         }
         $raw.Save((Join-Path $project 'playlist-ocr.png'),[Drawing.Imaging.ImageFormat]::Png)
         $lines | Set-Content (Join-Path $project 'playlist-ocr.txt') -Encoding UTF8
-        if ($matches.Count -ne 1) { throw "OCR expected one exact visible playlist '$playlist'; found $($matches.Count). See data/playlist-ocr.txt and .png." }
-        return $matches[0]
+        return ($rows | Sort-Object Y)
     } finally {
         if ($bitmap) { $bitmap.Dispose() }; if ($stream) { $stream.Dispose() }
         $raw.Dispose(); $large.Dispose(); Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     }
+}
+
+function Find-OcrTarget([int]$enginePid,[string]$playlist) {
+    $matches = @(Read-OcrRows $enginePid | Where-Object { $_.Name -ceq $playlist -or $_.Raw -ceq $playlist })
+    if ($matches.Count -ne 1) { throw "OCR expected one exact visible playlist '$playlist'; found $($matches.Count)." }
+    return $matches[0].Point
+}
+function Same-TreeRow($a,$b) {
+    return ($a.Name -ceq $b.Name -and [Math]::Abs($a.X-$b.X) -le 3)
+}
+function Same-TreeView($before,$after) {
+    if ($before.Count -ne $after.Count) { return $false }
+    for ($i=0; $i -lt $before.Count; $i++) {
+        if (-not (Same-TreeRow $before[$i] $after[$i]) -or [Math]::Abs($before[$i].Y-$after[$i].Y) -gt 3) { return $false }
+    }
+    return $true
+}
+function Find-ScrollOverlap($before,$after) {
+    # Match exact text and indentation with pixel tolerance. Confirm a common
+    # vertical translation using at least two unambiguous rows. Resume at the
+    # latest confirmed row and re-read the remaining suffix; never jump a gap.
+    $pairs = @()
+    foreach ($old in $before) {
+        $hits = @($after | Where-Object { Same-TreeRow $old $_ })
+        $oldHits = @($before | Where-Object { Same-TreeRow $old $_ })
+        if ($hits.Count -eq 1 -and $oldHits.Count -eq 1) {
+            $dy = $old.Y-$hits[0].Y
+            if ($dy -gt 3) { $pairs += [pscustomobject]@{Old=$old; New=$hits[0]; Delta=$dy} }
+        }
+    }
+    $best = @()
+    foreach ($pair in $pairs) {
+        $cluster = @($pairs | Where-Object { [Math]::Abs($_.Delta-$pair.Delta) -le 3 })
+        if ($cluster.Count -gt $best.Count) { $best = $cluster }
+    }
+    if ($best.Count -lt 2) { return $null }
+    # Competing translations or inversions are not a proven continuous view.
+    if (@($pairs | Where-Object { [Math]::Abs($_.Delta-$best[0].Delta) -gt 6 }).Count -gt 0) { return $null }
+    $ordered = @($best | Sort-Object {$_.Old.Y})
+    for ($i=1; $i -lt $ordered.Count; $i++) {
+        if ($ordered[$i].New.Y -le $ordered[$i-1].New.Y) { return $null }
+    }
+    return [pscustomobject]@{First=$ordered[0].New; Last=$ordered[-1].New}
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    if (@($rows).Count -eq 0) { throw 'No readable playlist rows for scrolling.' }
+    [SssAutoDrop]::ScrollTree($enginePid,$rows[[int][Math]::Floor($rows.Count/2)].Point,$delta)
+    return @(Read-OcrRows $enginePid)
+}
+function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$directions=@(120,-120)) {
+    $rows = @(Read-OcrRows $enginePid)
+    $hit = @($rows | Where-Object {$_.Name -ceq $name -or $_.Raw -ceq $name})
+    if ($hit.Count -eq 1) { return $hit[0] }
+    if ($hit.Count -gt 1) { throw "Ambiguous visible playlist: $name" }
+    # A title proved unique in the database does not require continuous OCR
+    # of unrelated sibling labels. Search exact names, not approximate ones.
+    foreach ($direction in $directions) {
+        for ($i=0; $i -lt $limit; $i++) {
+            $previous = $rows
+            $rows = @(Scroll-Tree $enginePid $rows $direction)
+            $hit = @($rows | Where-Object {$_.Name -ceq $name -or $_.Raw -ceq $name})
+            if ($hit.Count -eq 1) { return $hit[0] }
+            if ($hit.Count -gt 1) { throw "Ambiguous visible playlist: $name" }
+            if (Same-TreeView $previous $rows) { break }
+        }
+    }
+    throw "Playlist not visible in expanded tree: $name"
+}
+function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
+    # Right arrow expands the selected playlist. Use exact sibling labels from SQLite.
+    [SssAutoDrop]::ExpandTreeRow($enginePid,$parent.Point)
+    $rows = @(Read-OcrRows $enginePid)
+    $parentHits = @($rows | Where-Object { Same-TreeRow $_ $parent })
+    if ($parentHits.Count -ne 1) { throw "Parent row changed while expanding: $($parent.Name)" }
+    $parent = $parentHits[0]
+    if ($childNode.unique) {
+        # The parent is now expanded. Search down first; avoid traversing
+        # every intervening OCR row for an exact, database-unique child.
+        $found = Find-UniqueTreeRow $enginePid $childNode.name $limit @(-120,120)
+        if ($found.X -le $parent.X+3) { throw "Unique child has unexpected indentation: $($childNode.name)" }
+        return $found
+    }
+    $after = @($rows | Where-Object {$_.Y -gt $parent.Y})
+    # If the parent is at the viewport bottom, scroll down once and reacquire it.
+    if ($after.Count -eq 0) {
+        $rows = @(Scroll-Tree $enginePid $rows -120)
+        $parentHits = @($rows | Where-Object { Same-TreeRow $_ $parent })
+        if ($parentHits.Count -ne 1) { throw 'Parent scrolled out before child depth could be established.' }
+        $parent = $parentHits[0]; $after = @($rows | Where-Object {$_.Y -gt $parent.Y})
+    }
+    if ($after.Count -eq 0) { throw "Expanded parent has no readable children: $($parent.Name)" }
+    # The first visible row immediately after an expanded parent must be a known direct child.
+    $gaps = @($(for($j=1;$j -lt $rows.Count;$j++){ $rows[$j].Y-$rows[$j-1].Y }) | Where-Object {$_ -gt 0} | Sort-Object)
+    if ($gaps.Count -eq 0) { throw 'Cannot determine playlist row spacing.' }
+    $pitch = $gaps[[int][Math]::Floor(($gaps.Count-1)/2)]
+    $first = $after[0]
+    if ($first.X -le $parent.X+3 -or $first.Y-$parent.Y -gt $pitch*1.55 -or $parentNode.children -cnotcontains $first.Name) {
+        throw "Could not establish direct-child indentation of $($parent.Name)."
+    }
+    $depthX = $first.X; $last = $parent
+    for ($i=0; $i -lt $limit; $i++) {
+        foreach ($row in $after) {
+            if ($row.Y-$last.Y -gt $pitch*1.55) { throw 'Unreadable row in playlist path; no delivery.' }
+            if ($row.X -le $parent.X+3) { throw "End of parent subtree before $($childNode.name)." }
+            if ([Math]::Abs($row.X-$depthX) -le 3 -and $row.Name -ceq $childNode.name) { return $row }
+            $last = $row
+        }
+        # Only use rows already traversed within the established parent branch.
+        $before = @($rows | Where-Object {$_.Y -ge $parent.Y -and $_.Y -le $last.Y})
+        # After the parent scrolls out, the entire traversed viewport is in the branch.
+        if ($i -gt 0) { $before = @($rows | Where-Object {$_.Y -ge $pageStartY -and $_.Y -le $last.Y}) }
+        $previous = $rows
+        $rows = @(Scroll-Tree $enginePid $rows -120)
+        if (Same-TreeView $previous $rows) { break }
+        $overlap = Find-ScrollOverlap $before $rows
+        if ($null -eq $overlap) {
+            throw "Cannot establish continuous playlist scrolling under '$($parent.Name)' toward '$($childNode.name)' (previous rows: $($before.Count), current: $($rows.Count))."
+        }
+        $last=$overlap.Last; $pageStartY=$overlap.First.Y
+        $after=@($rows | Where-Object {$_.Y -gt $last.Y})
+    }
+    throw "Child playlist not found: $($childNode.name)"
+}
+function Find-HierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
+    $nodes = @($navigation)
+    if ($nodes.Count -eq 0) { throw 'No playlist navigation path.' }
+    # A globally unique title in the primary collection resolves directly when visible.
+    $target = $nodes[-1]
+    if ($target.unique) {
+        $hits = @(Read-OcrRows $enginePid | Where-Object {$_.Name -ceq $target.name -or $_.Raw -ceq $target.name})
+        if ($hits.Count -eq 1) { return $hits[0] }
+        if ($hits.Count -gt 1) { throw 'Ambiguous visible target.' }
+    }
+    # Start at the deepest uniquely named, visible ancestor, then prove each direct child.
+    $start = -1; $row = $null
+    $rows = @(Read-OcrRows $enginePid)
+    for ($i=$nodes.Count-1;$i -ge 0;$i--) {
+        if (-not $nodes[$i].unique) { continue }
+        $hits = @($rows | Where-Object {$_.Name -ceq $nodes[$i].name -or $_.Raw -ceq $nodes[$i].name})
+        if ($hits.Count -eq 1) { $start=$i; $row=$hits[0]; break }
+    }
+    if ($start -lt 0) {
+        for ($i=0;$i -lt $nodes.Count;$i++) {
+            if (-not $nodes[$i].unique) { continue }
+            try { $row=Find-UniqueTreeRow $enginePid $nodes[$i].name $limit; $start=$i; break } catch { }
+        }
+    }
+    if ($start -lt 0) { throw 'No unique visible ancestor for the configured playlist path.' }
+    for ($i=$start+1;$i -lt $nodes.Count;$i++) { $row=Find-DirectChild $enginePid $row $nodes[$i-1] $nodes[$i] $limit }
+    return $row
 }

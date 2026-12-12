@@ -17,5 +17,11 @@
         ".opus"
     ],
     "engine_databases": [],
-    "path_mappings": []
+    "path_mappings": [],
+    "inventory_database": "data/library.db",
+    "import_batch_size": 10,
+    "startup_mode": "performance",
+    "minimum_idle_seconds": 5,
+    "engine_executable": "",
+    "source_playlist_paths": {}
 }

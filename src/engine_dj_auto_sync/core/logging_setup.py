@@ -1,4 +1,5 @@
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def setup_logging(log_directory: Path) -> logging.Logger:
     )
     file_handler.setFormatter(formatter)
 
-    console_handler = logging.StreamHandler()
+    console_handler = logging.StreamHandler() if sys.stderr is not None else logging.NullHandler()
     console_handler.setFormatter(formatter)
 
     logger.addHandler(file_handler)

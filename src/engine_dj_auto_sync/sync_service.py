@@ -1,0 +1,139 @@
+"""Continuous orchestration of the validated scanner and native import batch."""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+from threading import Event
+import time
+
+from .core.library_store import LibraryStore
+from .core.music_monitor import MusicMonitor
+from .engine_import import atomic_json, batch_lock, native_delivery
+from .hierarchy_import import HierarchyBatch
+from .windows_desktop import desktop_ready
+
+MODES = ('automatic', 'performance', 'paused')
+
+
+class RuntimeState:
+    def __init__(self, database, startup_mode):
+        database = Path(database).resolve()
+        self.directory = database.parent / (database.name + '.import')
+        self.mode_path = self.directory / 'mode.json'
+        self.status_path = self.directory / 'sync-status.json'
+        self.startup_mode = startup_mode
+
+    def mode(self):
+        try:
+            value = json.loads(self.mode_path.read_text(encoding='utf-8'))['mode']
+            return value if value in MODES else 'paused'
+        except FileNotFoundError:
+            return self.startup_mode
+        except (OSError, ValueError, KeyError, TypeError):
+            return 'paused'  # fail safe if operational state is unreadable
+
+    def set_mode(self, mode):
+        if mode not in MODES:
+            raise ValueError('Invalid mode')
+        atomic_json(self.mode_path, {'mode': mode})
+
+    def status(self):
+        try:
+            value = json.loads(self.status_path.read_text(encoding='utf-8'))
+            return value if isinstance(value, dict) else {'state': 'unknown'}
+        except (OSError, ValueError):
+            return {'state': 'not started'}
+
+    def publish(self, state, detail='', counts=None):
+        atomic_json(self.status_path, {'state': state, 'detail': detail, 'mode': self.mode(),
+                    'updated_utc': datetime.now(timezone.utc).isoformat(), 'inventory': counts or {}})
+
+
+class SyncService:
+    def __init__(self, config, database, logger, *, monitor=None, batch_factory=None, ready=None):
+        self.config, self.database, self.log = config, Path(database), logger
+        self.runtime = RuntimeState(database, config.startup_mode)
+        self.monitor = monitor or MusicMonitor(config, LibraryStore(self.database), logger)
+        self.stop_event, self.wake_event, self.retry_event = Event(), Event(), Event()
+        self.on_change = lambda: None
+        self.ready = ready or (lambda: desktop_ready(config.minimum_idle_seconds))
+        self.batch_factory = batch_factory or (lambda: HierarchyBatch(config, self.database, self.runtime.directory,
+                                         logger, native_delivery(logger), can_submit=self.can_submit))
+
+    def can_submit(self):
+        return not self.stop_event.is_set() and self.config.auto_import and self.runtime.mode() == 'automatic' and self.ready()
+
+    def cycle(self):
+        if self.stop_event.is_set():
+            return
+        if self.runtime.mode() == 'paused':
+            self.runtime.publish('paused', 'Monitoring and import paused.')
+            return
+        self.runtime.publish('scanning')
+        changes = self.monitor.scan_once()
+        counts = self.monitor.store.status()
+        if changes.skipped:
+            self.runtime.publish('waiting', 'Incomplete source scan; inventory preserved.', counts)
+            return
+        if self.stop_event.is_set() or self.runtime.mode() == 'paused':
+            self.runtime.publish('paused', 'No new import started.', counts)
+            return
+        if self.runtime.mode() == 'performance' or not self.config.auto_import:
+            self.runtime.publish('monitoring', 'Import disabled; inventory monitored.', counts)
+            return
+        if not self.ready():
+            self.runtime.publish('waiting', 'Interactive desktop unavailable or recent input.', counts)
+            return
+        self.runtime.publish('importing', 'Import/check in progress; wait for completion before DJ performance.', counts)
+        retry = self.retry_event.is_set()
+        self.retry_event.clear()
+        code = self.batch_factory().run(self.config.import_batch_size, retry_unconfirmed=retry)
+        self.runtime.publish('waiting' if code else 'idle',
+                             'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)
+
+    def run(self):
+        # One continuous worker per inventory. Finite imports also share the batch lock.
+        with batch_lock(self.runtime.directory / 'watch.lock'):
+            if not self.runtime.mode_path.exists():
+                self.runtime.set_mode(self.config.startup_mode)
+            self.log.info('Continuous AutoSync started (%s).', self.runtime.mode())
+            try:
+                while not self.stop_event.is_set():
+                    self.wake_event.clear()
+                    started = time.monotonic()
+                    mode = self.runtime.mode()
+                    try:
+                        self.cycle()
+                    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as error:
+                        self.log.warning('Sync cycle deferred: %s', error)
+                        try:
+                            self.runtime.publish('waiting', str(error))
+                        except OSError as status_error:
+                            self.log.warning('Status unavailable: %s', status_error)
+                    self.on_change()
+                    remaining = max(1, self.config.scan_interval_seconds - (time.monotonic() - started))
+                    deadline = time.monotonic() + remaining
+                    while not self.stop_event.is_set() and time.monotonic() < deadline:
+                        if self.wake_event.wait(min(1, max(0, deadline - time.monotonic()))) or self.runtime.mode() != mode:
+                            break
+            except KeyboardInterrupt:
+                self.stop()
+            finally:
+                self.runtime.publish('stopped', 'No continuous import running.')
+                self.log.info('Continuous AutoSync stopped.')
+
+    def stop(self):
+        self.stop_event.set()
+        self.wake_event.set()
+
+    def set_mode(self, mode):
+        if mode != 'automatic':
+            self.retry_event.clear()
+        self.runtime.set_mode(mode)
+        self.wake_event.set()
+
+    def retry_unconfirmed(self):
+        if self.runtime.mode() != 'automatic':
+            raise ValueError('Select Automatic Sync first.')
+        self.retry_event.set()
+        self.wake_event.set()

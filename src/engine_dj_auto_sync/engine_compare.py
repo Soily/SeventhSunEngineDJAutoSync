@@ -18,6 +18,7 @@ def main(argv=None):
     p.add_argument('--playlist')
     p.add_argument('--playlist-id',type=int)
     p.add_argument('--queue',type=Path)
+    p.add_argument("--hierarchy", action="store_true", help="Show planned directory and exact playlist membership repairs")
     args = p.parse_args(argv)
     try:
         cfg = json.loads(args.config.read_text(encoding='utf-8-sig'))
@@ -38,6 +39,17 @@ def main(argv=None):
         for key,value in counts.items(): print(f'{key.replace("_"," ").capitalize()}: {value}')
         print(f'Queue candidates: {len(queue)}')
         print('Advisory only: initial import may be running; recheck before any future import.')
+        if args.hierarchy or (not args.engine_db and not args.playlist and args.playlist_id is None and cfg.get('music_folders')):
+            from .core.config import AppConfig
+            from .core.hierarchy import Hierarchy
+            h = Hierarchy(AppConfig(**cfg),mapper,inventory,snapshots)
+            hc, actions = h.plan()
+            print('========== HIERARCHY (DIRECT MEMBERSHIP) ==========')
+            for k,v in hc.items(): print(f'{k.replace("_"," ").capitalize()}: {v}')
+            print(f'Planned native deliveries: {len(actions)}')
+            if args.hierarchy:
+                for a in actions:
+                    print(f'{a["kind"]}: {a["path"]} -> '+ ' / '.join(n['name'] for n in a['navigation']))
         if args.queue:
             report=dict(created_utc=datetime.now(timezone.utc).isoformat(),dry_run=True,inventory=str(args.database),playlist=playlist,playlist_id=snapshots[0].playlist_ids[0],counts=counts,candidates=queue)
             args.queue.parent.mkdir(parents=True,exist_ok=True)

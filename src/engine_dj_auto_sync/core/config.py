@@ -15,6 +15,10 @@ class AppConfig:
     path_mappings: list[dict[str, str]] = field(default_factory=list)
     inventory_database: str = "data/library.db"
     import_batch_size: int = 10
+    startup_mode: str = "performance"
+    minimum_idle_seconds: int = 5
+    engine_executable: str = ""
+    source_playlist_paths: dict[str, list[str]] = field(default_factory=dict)
     audio_extensions: list[str] = field(default_factory=lambda: [
         ".mp3", ".flac", ".wav", ".aiff", ".aif",
         ".m4a", ".aac", ".ogg", ".opus"
@@ -36,6 +40,19 @@ class AppConfig:
 
         if type(config.import_batch_size) is not int or config.import_batch_size < 1:
             raise ValueError("Import batch size must be a positive integer.")
+
+        if config.startup_mode not in ("automatic", "performance", "paused"):
+            raise ValueError("Invalid startup_mode.")
+        if type(config.minimum_idle_seconds) is not int or config.minimum_idle_seconds < 0:
+            raise ValueError("minimum_idle_seconds must be a nonnegative integer.")
+        if not isinstance(config.engine_executable, str):
+            raise ValueError("engine_executable must be a string.")
+
+        if not isinstance(config.source_playlist_paths, dict) or any(
+            not isinstance(k, str) or not isinstance(v, list) or any(not isinstance(n, str) or not n.strip() for n in v)
+            for k, v in config.source_playlist_paths.items()
+        ):
+            raise ValueError("source_playlist_paths must map source folders to lists of existing playlist names.")
 
         return config
 

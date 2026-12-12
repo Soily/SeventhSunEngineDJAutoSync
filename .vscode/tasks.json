@@ -2,6 +2,300 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Run Application",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                "-Action",
+                "Start"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(play) Run",
+                    "detail": "Start existing interactive AutoSync task; preserve mode"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Show AutoSync Status",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                "-Action",
+                "Status"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(pulse) Status",
+                    "detail": "Scheduled task, runtime mode and configured inventory"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Watch AutoSync Log",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                "-Action",
+                "Log"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(eye) Log",
+                    "detail": "Follow AutoSync log; Ctrl+C closes viewer only"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": false
+            },
+            "runOptions": {
+                "instanceLimit": 1
+            }
+        },
+        {
+            "label": "AutoSync Automatic Mode",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "sync-mode",
+                "automatic"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(play-circle) Auto",
+                    "detail": "Enable continuous scan and import"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "AutoSync Performance Mode",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "sync-mode",
+                "performance"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(shield) Perf",
+                    "detail": "Scan only; wait for current import to finish"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "AutoSync Pause",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "sync-mode",
+                "paused"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(debug-pause) Pause",
+                    "detail": "Pause scans and imports after current operation"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Inspect Engine DJ Database",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-inspect"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(database) DB",
+                    "detail": "Inspect all configured Engine DJ databases (read only)"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Inspect Engine DJ Target Playlist",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                "-Action",
+                "Playlist"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(list-tree) Playlist",
+                    "detail": "Inspect configured target playlist (read only)"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Compare Music Libraries",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-compare"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(diff) Compare",
+                    "detail": "Compare configured inventory and Engine DJ (read only)"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "Run All Tests",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                "-Action",
+                "Tests"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(check-all) Tests",
+                    "detail": "Run core and prototype test suites"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Git Status",
+            "type": "process",
+            "command": "git",
+            "args": [
+                "status",
+                "--short",
+                "--branch"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(git-branch) Git",
+                    "detail": "Git Status"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
             "label": "Setup Development Environment",
             "type": "process",
             "command": "py",
@@ -15,7 +309,8 @@
             "options": {
                 "statusbar": {
                     "hide": true
-                }
+                },
+                "cwd": "${workspaceFolder}"
             }
         },
         {
@@ -33,47 +328,8 @@
             "options": {
                 "statusbar": {
                     "hide": true
-                }
-            }
-        },
-        {
-            "label": "Run Application",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(play) Run",
-                    "detail": "Run Application"
-                }
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "Run All Tests",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "pytest",
-                "-v"
-            ],
-            "group": {
-                "kind": "test",
-                "isDefault": true
-            },
-            "problemMatcher": [],
-            "options": {
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(check-all) Tests",
-                    "detail": "Run All Tests"
-                }
+                },
+                "cwd": "${workspaceFolder}"
             }
         },
         {
@@ -91,7 +347,8 @@
             "options": {
                 "statusbar": {
                     "hide": true
-                }
+                },
+                "cwd": "${workspaceFolder}"
             }
         },
         {
@@ -106,25 +363,8 @@
             "options": {
                 "statusbar": {
                     "hide": true
-                }
-            }
-        },
-        {
-            "label": "Git Status",
-            "type": "process",
-            "command": "git",
-            "args": [
-                "status",
-                "--short",
-                "--branch"
-            ],
-            "problemMatcher": [],
-            "options": {
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(git-branch) Git",
-                    "detail": "Git Status"
-                }
+                },
+                "cwd": "${workspaceFolder}"
             }
         },
         {
@@ -147,114 +387,6 @@
             "problemMatcher": []
         },
         {
-            "label": "Scan Music Folders",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "scan"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(search) Scan",
-                    "detail": "Scan Music Folders"
-                }
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "Watch Music Folders",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "watch"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(eye) Watch",
-                    "detail": "Watch Music Folders"
-                }
-            },
-            "problemMatcher": [],
-            "presentation": {
-                "reveal": "always",
-                "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Run Monitoring Scan",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "watch",
-                "--once"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": true
-                }
-            },
-            "problemMatcher": [],
-            "presentation": {
-                "reveal": "always",
-                "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Show Library Status",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "status"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(pulse) Status",
-                    "detail": "Show Library Status"
-                }
-            },
-            "problemMatcher": [],
-            "presentation": {
-                "reveal": "always",
-                "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Inspect Engine DJ Database",
-            "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-            "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "engine-inspect",
-                "--engine-db",
-                "${input:engineDatabase}"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}",
-                "statusbar": {
-                    "hide": false,
-                    "label": "$(database) DB",
-                    "detail": "Inspect Engine DJ Database"
-                }
-            },
-            "problemMatcher": []
-        },
-        {
             "label": "Show Engine DJ Playlists",
             "type": "process",
             "command": "${workspaceFolder}/.venv/Scripts/python.exe",
@@ -262,8 +394,6 @@
                 "-m",
                 "engine_dj_auto_sync",
                 "engine-inspect",
-                "--engine-db",
-                "${input:engineDatabase}",
                 "--list-playlists"
             ],
             "options": {
@@ -272,53 +402,60 @@
                     "hide": true
                 }
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
         },
         {
-            "label": "Inspect Engine DJ Target Playlist",
+            "label": "Install AutoSync Autostart",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "powershell.exe",
             "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "engine-inspect",
-                "--engine-db",
-                "${input:engineDatabase}",
-                "--playlist",
-                "${input:enginePlaylist}"
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/Install-AutoSync.ps1"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
-                    "hide": false,
-                    "label": "$(list-tree) Playlist",
-                    "detail": "Inspect Engine DJ Target Playlist"
+                    "hide": true
                 }
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
         },
         {
-            "label": "Compare Music Libraries",
+            "label": "Remove AutoSync Autostart",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "powershell.exe",
             "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "engine-compare",
-                "--database",
-                "${input:compareInventory}",
-                "--queue",
-                "data/import-queue.json"
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/Uninstall-AutoSync.ps1"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
-                    "hide": false,
-                    "label": "$(diff) Compare",
-                    "detail": "Compare NAS inventory with Engine DJ (dry run)"
+                    "hide": true
                 }
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
         }
     ],
     "inputs": [
@@ -326,23 +463,6 @@
             "id": "musicFolder",
             "type": "promptString",
             "description": "Enter a local or network music folder"
-        },
-        {
-            "id": "engineDatabase",
-            "type": "promptString",
-            "description": "Local path to Engine DJ m.db"
-        },
-        {
-            "id": "enginePlaylist",
-            "type": "promptString",
-            "description": "Engine DJ playlist name",
-            "default": "NAS Music"
-        },
-        {
-            "id": "compareInventory",
-            "type": "promptString",
-            "description": "Inventory database path (local or transferred snapshot)",
-            "default": "data/compare-library.db"
         }
     ]
 }

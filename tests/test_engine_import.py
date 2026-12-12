@@ -136,3 +136,25 @@ def test_configuration_new_settings_and_legacy(tmp_path):
     assert AppConfig.load(p).import_batch_size == 25
     p.write_text('{"import_batch_size":0}')
     with pytest.raises(ValueError): AppConfig.load(p)
+
+
+def test_pause_between_tracks_finishes_current_verification(scenario):
+    batch, _, tracks, _, calls = scenario
+    batch.can_submit = lambda: not calls
+    with patch('engine_dj_auto_sync.engine_import.select_source', side_effect=lambda i,m: i['path']):
+        assert batch.run(10) == 0
+        assert len(calls) == len(tracks) == 1
+        assert not batch.request.exists()
+        batch.can_submit = lambda: True
+        assert batch.run(10) == 0
+    assert len(calls) == len(tracks) == 2
+
+
+def test_pause_after_source_selection_retains_prepared_request(scenario):
+    batch, _, _, _, calls = scenario
+    allowed = iter([True,False])
+    batch.can_submit = lambda: next(allowed)
+    with patch('engine_dj_auto_sync.engine_import.select_source', side_effect=lambda i,m: i['path']):
+        assert batch.run(10) == 0
+        assert not calls
+        assert json.loads(batch.request.read_text())['phase'] == 'prepared'
