@@ -15,6 +15,47 @@ public static class SssAutoDrop {
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr h, int cmd);
+
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr h);
+
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr h);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    public static void ActivateEngineWindow(int pid) {
+        using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
+            process.Refresh();
+            IntPtr hwnd = process.MainWindowHandle;
+
+            if (hwnd == IntPtr.Zero)
+                throw new InvalidOperationException(
+                    "Engine DJ main window unavailable.");
+
+            if (IsIconic(hwnd)) {
+                ShowWindowAsync(hwnd, 9);
+                Thread.Sleep(500);
+            }
+
+            for (int attempt = 0; attempt < 5; attempt++) {
+                if (GetForegroundWindow() == hwnd)
+                    return;
+
+                SetForegroundWindow(hwnd);
+                Thread.Sleep(400);
+            }
+
+            if (GetForegroundWindow() != hwnd)
+                throw new InvalidOperationException(
+                    "Could not activate Engine DJ foreground window.");
+        }
+    }
+
     public static void InitializeDpi() { SetProcessDPIAware(); }
     public static bool OwnsPoint(int pid, Point p) { return Owner(p) == (uint)pid; }
     static AutomationElement Anchor(AutomationElement root, string id) {

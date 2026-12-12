@@ -1,4 +1,4 @@
-param([switch]$DiagnosticOnly)
+﻿param([switch]$DiagnosticOnly)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $project
@@ -19,6 +19,10 @@ try {
     [SssAutoDrop]::InitializeDpi()
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
     $resolver = [Func[int,string,System.Drawing.Point]] { param($pidValue,$nameValue) Find-OcrTarget $pidValue $nameValue }
+    [SssAutoDrop]::ActivateEngineWindow($engine[0].Id)
+    Start-Sleep -Milliseconds 500
+    Write-Result 'Engine DJ foreground window verified.'
+
     if ($DiagnosticOnly) {
         $cfg = Get-Content config.json -Raw -Encoding UTF8 | ConvertFrom-Json
         $point = Find-OcrTarget $engine[0].Id $cfg.target_playlist
