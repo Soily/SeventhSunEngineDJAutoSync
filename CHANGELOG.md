@@ -78,6 +78,16 @@ Fully automated file delivery remains pending for Dev03e.2.
 - Confirmed exact track and root playlist membership through database verification.
 - Reboot, locked desktop and closed-lid operation remain to be validated.
 
+### Dev03e.4 - Integrated Native Import Batch
+
+- Integrated the validated Windows OCR/OLE worker into the installable Python package.
+- Added `engine-import` for serial, bounded batches, using the existing central configuration and optional inventory refresh.
+- Removed prototype-specific source-path assumptions from the integrated import path; supports multiple configured roots, mapped aliases and direct Windows paths.
+- Added persistent request state, exclusive batch locking, fresh read-only comparison and exact recursive target membership verification.
+- Retains uncertain submissions for verification; known preflight failures can be retried on the next invocation. Explicit retry of unconfirmed delivery requires a fresh missing-track check.
+- Leaves playlist organization and analysis to Engine DJ; no direct Engine database writes.
+- 92 core tests and 8 legacy prototype tests passed in the development environment. Native Windows integration and alternate real-world paths/targets remain to be validated.
+
 ## 0.2.0 - Dev02 Completed
 
 ### Added

@@ -13,7 +13,7 @@ from .core.path_mapper import PathMapper, PathMapping
 def main(argv=None):
     p = argparse.ArgumentParser(description='Read-only NAS / Engine DJ library comparison')
     p.add_argument('--config',type=Path,default=Path('config.json'))
-    p.add_argument('--database',type=Path,default=Path('data/library.db'))
+    p.add_argument('--database',type=Path)
     p.add_argument('--engine-db',type=Path,action='append')
     p.add_argument('--playlist')
     p.add_argument('--playlist-id',type=int)
@@ -21,6 +21,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         cfg = json.loads(args.config.read_text(encoding='utf-8-sig'))
+        args.database = args.database or Path(cfg.get('inventory_database','data/library.db'))
         mapper = PathMapper([PathMapping(**m) for m in cfg.get('path_mappings',[])])
         paths = args.engine_db or [Path(p) for p in cfg.get('engine_databases',[])]
         if not paths: raise ValueError('Configure engine_databases (primary database first).')

@@ -141,3 +141,11 @@ python -m engine_dj_auto_sync engine-compare --database data/compare-library.db 
 ```
 
 Compare is a dry run. The report lists candidates, not executable import instructions. Existing tracks are matched by canonical path, not filename; playlist membership includes descendants and uses database UUID plus track ID. The primary database defines the target playlist. Folder hints do not create playlists. Pending and removed files are excluded. Live imports can make results stale; recheck after import finishes.
+
+### Integrated import batch (Dev03e.4)
+
+Configure `music_folders` (one or more Windows paths), `target_playlist` (one existing, uniquely named, visible Engine DJ playlist), `engine_databases` (primary first), and optional `path_mappings` (Engine-visible alias `source` to inventory path `target`) in `config.json`. No alias is required for a directly accessible path. `inventory_database` defaults to `data/library.db`; `import_batch_size` defaults to 10. Existing configurations remain valid. `auto_import: false` disables the integrated batch. CLI options can override the inventory path and batch size for testing. Run from the project directory.
+
+`python -m engine_dj_auto_sync engine-import --scan` refreshes the inventory and imports stable missing tracks, up to the configured batch size. Without `--scan`, the existing inventory is used. It must run in an unlocked interactive Windows desktop with Engine DJ open and the configured target visible. Use an interactive scheduled task when initiating from SSH. Do not run the legacy prototype task concurrently. Continuous scheduling is not implemented in this milestone.
+
+Logs: `logs/engine_dj_auto_sync.log`. The request and OCR diagnostics are stored in the `<inventory filename>.import` directory next to the inventory. Known preflight failures retain a prepared request for the next run. Unconfirmed submissions are rechecked on subsequent runs and not blindly repeated; `--retry-unconfirmed` explicitly permits another attempt if the track is still absent. Existing tracks lacking target membership are reported, not reimported. No Engine DJ database writes or custom playlist hierarchy creation are performed. Native import needs Windows; arbitrary real-world source/target combinations, locked desktop and reboot behavior are not yet validated.

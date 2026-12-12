@@ -22,12 +22,16 @@ def main(argv: list[str] | None = None) -> int:
             _i += 1
         else:
             break
+    if _i < len(_args) and _args[_i] == "engine-import":
+        from .engine_import import main as _import
+        return _import(_args[:_i] + _args[_i+1:])
     # Dev03d dry-run comparison dispatch
     if _i < len(_args) and _args[_i] == "engine-compare":
         from .engine_compare import main as _compare
         return _compare(_args[:_i] + _args[_i+1:])
     # Dev03d comparison help
     if _args in ([], ["--help"], ["-h"]):
+        print("Additional command: engine-import (native import batch; use engine-import --help)")
         print("Additional command: engine-compare (read-only library comparison; use engine-compare --help)")
     if _i < len(_args) and _args[_i] == "engine-inspect":
         from .engine_inspect import main as _inspect
@@ -63,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--database",
         type=Path,
-        default=Path("data/library.db")
+        default=None
     )
 
     commands = parser.add_subparsers(dest="command")
@@ -126,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "status":
+        if args.database is None:
+            try:
+                args.database = Path(AppConfig.load(args.config).inventory_database) if args.config.exists() else Path("data/library.db")
+            except (OSError, ValueError, TypeError) as error:
+                print(f"Configuration error: {error}"); return 1
         store = LibraryStore(args.database)
         status = store.status()
 
@@ -145,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, TypeError) as error:
         logger.error("Configuration error: %s", error)
         return 1
+
+    if args.database is None:
+        args.database = Path(config.inventory_database)
 
     if not config.music_folders:
         logger.error("No music folders configured.")

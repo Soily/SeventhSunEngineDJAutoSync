@@ -13,6 +13,8 @@ class AppConfig:
     auto_import: bool = True
     engine_databases: list[str] = field(default_factory=list)
     path_mappings: list[dict[str, str]] = field(default_factory=list)
+    inventory_database: str = "data/library.db"
+    import_batch_size: int = 10
     audio_extensions: list[str] = field(default_factory=lambda: [
         ".mp3", ".flac", ".wav", ".aiff", ".aif",
         ".m4a", ".aac", ".ogg", ".opus"
@@ -28,6 +30,12 @@ class AppConfig:
 
         if config.file_stability_seconds < 0:
             raise ValueError("File stability interval cannot be negative.")
+
+        if not isinstance(config.inventory_database, str) or not config.inventory_database.strip():
+            raise ValueError("Inventory database path must not be empty.")
+
+        if type(config.import_batch_size) is not int or config.import_batch_size < 1:
+            raise ValueError("Import batch size must be a positive integer.")
 
         return config
 
