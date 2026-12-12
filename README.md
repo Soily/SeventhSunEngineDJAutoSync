@@ -1,21 +1,87 @@
 # Seventh Sun Engine DJ Auto Sync
 
-An independent open-source utility for monitoring local and network
-music folders and synchronizing new tracks with Engine DJ.
+An independent open-source utility designed to automatically
+synchronize local and network music folders with Engine DJ.
 
-## Project Goals
+Developed by Seventh Sun Studio.
+
+## Current Features
+
+- Recursive music folder scanning.
+- Local folder, network drive and UNC path support.
+- Configurable audio file extensions.
+- Duplicate file path prevention.
+- File metadata detection.
+- JSON configuration.
+- Rotating application logs.
+- Command-line interface.
+- VS Code development tasks.
+- Automated tests and GitHub Actions.
+
+## Planned Features
 
 - Automatic detection of new music files.
-- Support for local folders and NAS storage.
-- Configurable Engine DJ target playlists.
-- Duplicate prevention.
-- Low resource consumption.
-- Preservation of existing Engine DJ track information.
-- No unnecessary duplication of audio files.
+- Detection of incomplete file transfers.
+- Automatic Engine DJ playlist synchronization.
+- Automatic import verification.
+- Graphical user interface.
+- Windows system tray integration.
+- Windows installer and automatic startup.
+
+## Requirements
+
+- Windows 10 or later.
+- Python 3.12 or later.
+- Engine DJ Desktop for future import integration.
+
+## Development Setup
+
+Open the repository in Visual Studio Code or PowerShell.
+
+    py -3.13 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+## Configuration
+
+Create a local configuration:
+
+    .\.venv\Scripts\python.exe -m engine_dj_auto_sync init-config --folder "C:\Music"
+
+Edit config.json to customize music folders and scanner settings.
+
+## Scan Music Folders
+
+    .\.venv\Scripts\python.exe -m engine_dj_auto_sync scan
+
+The scanner does not copy, modify or import audio files.
+
+## VS Code Tasks
+
+- Setup Development Environment
+- Install Dependencies
+- Run Application
+- Run All Tests
+- Check Python Syntax
+- Show Project Version
+- Git Status
+- Create Local Configuration
+- Scan Music Folders
+
+## Run Tests
+
+    .\.venv\Scripts\python.exe -m pytest -v
 
 ## Development Status
 
-Early development. Automatic Engine DJ import is not implemented yet.
+Version 0.1.0 - Project Foundation.
+
+Automatic Engine DJ import is not implemented yet.
+Current functionality is limited to configuration and music scanning.
+
+## Privacy
+
+Local configuration files, application logs and databases are excluded
+from Git. No telemetry is implemented.
 
 ## Disclaimer
 
@@ -24,4 +90,4 @@ Denon DJ, Engine DJ or inMusic.
 
 ## License
 
-MIT
+MIT - see LICENSE.

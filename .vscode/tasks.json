@@ -87,6 +87,43 @@
                 "--branch"
             ],
             "problemMatcher": []
+        },
+        {
+            "label": "Create Local Configuration",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "init-config",
+                "--folder",
+                "${input:musicFolder}"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Scan Music Folders",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "scan"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "musicFolder",
+            "type": "promptString",
+            "description": "Enter a local or network music folder"
         }
     ]
 }
