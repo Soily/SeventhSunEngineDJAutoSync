@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.0 - In Development
+
+### Dev03d - Automatic Library Comparison
+- Read-only inventory and multi-database Engine DJ comparison.
+- Canonical path matching and UUID-aware hierarchical playlist membership.
+- Counts for missing tracks, missing playlist memberships, analysis and availability.
+- Advisory JSON import and playlist candidates, including source-relative folder hints.
+- Compact Compare VS Code task; no automatic import or Engine DJ database writes.
+- Dev03c validated: 65 tests passed on both Windows computers; live database and playlist inspection passed.
+- Dev03d automated and live validation on Windows pending.
+
+
+### Added
+- Read-only Engine DJ database reader and schema discovery.
+- Track metadata, analysis status and recursive playlist membership.
+- Configurable Windows path mappings and inspection CLI / VS Code tasks.
+- Twenty new automated tests.
+
+### Dev03a-d Validation (2026-12-12)
+
+- Dev03c: 65 automated tests passed on both Windows systems.
+- Dev03d: 80 automated tests passed on the DJ laptop.
+- Python 3.13 deployment successfully validated.
+- Live read-only access to both Engine DJ databases verified.
+- Engine DJ database schema 3.0.3 verified.
+- Windows-to-UNC path mapping successfully validated.
+- Recursive playlist membership verified.
+- Production comparison of 11,859 stable NAS files completed.
+- 6,229 existing tracks correctly identified.
+- 5,630 missing tracks identified as advisory import candidates.
+- Zero missing playlist memberships.
+- Zero unavailable tracks.
+- Zero file size mismatches.
+- Zero duplicate matches.
+- Zero unresolved playlist members.
+- Advisory JSON import queue successfully generated.
+- Compact VS Code status bar validated.
+- Dev03a-d completed.
+
+Automatic import remains pending for Dev03e.
+
+
 ## 0.2.0 - Dev02 Completed
 
 ### Added

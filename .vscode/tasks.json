@@ -11,7 +11,12 @@
                 "venv",
                 ".venv"
             ],
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": true
+                }
+            }
         },
         {
             "label": "Install Dependencies",
@@ -24,7 +29,12 @@
                 "-e",
                 ".[dev]"
             ],
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": true
+                }
+            }
         },
         {
             "label": "Run Application",
@@ -35,7 +45,12 @@
                 "engine_dj_auto_sync"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(play) Run",
+                    "detail": "Run Application"
+                }
             },
             "problemMatcher": []
         },
@@ -52,7 +67,14 @@
                 "kind": "test",
                 "isDefault": true
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(check-all) Tests",
+                    "detail": "Run All Tests"
+                }
+            }
         },
         {
             "label": "Check Python Syntax",
@@ -65,7 +87,12 @@
                 "src",
                 "tests"
             ],
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": true
+                }
+            }
         },
         {
             "label": "Show Project Version",
@@ -75,7 +102,12 @@
                 "-c",
                 "import engine_dj_auto_sync; print(engine_dj_auto_sync.__version__)"
             ],
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": true
+                }
+            }
         },
         {
             "label": "Git Status",
@@ -86,7 +118,14 @@
                 "--short",
                 "--branch"
             ],
-            "problemMatcher": []
+            "problemMatcher": [],
+            "options": {
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(git-branch) Git",
+                    "detail": "Git Status"
+                }
+            }
         },
         {
             "label": "Create Local Configuration",
@@ -100,7 +139,10 @@
                 "${input:musicFolder}"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": true
+                }
             },
             "problemMatcher": []
         },
@@ -114,7 +156,12 @@
                 "scan"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(search) Scan",
+                    "detail": "Scan Music Folders"
+                }
             },
             "problemMatcher": []
         },
@@ -128,7 +175,12 @@
                 "watch"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(eye) Watch",
+                    "detail": "Watch Music Folders"
+                }
             },
             "problemMatcher": [],
             "presentation": {
@@ -147,7 +199,10 @@
                 "--once"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": true
+                }
             },
             "problemMatcher": [],
             "presentation": {
@@ -165,13 +220,105 @@
                 "status"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(pulse) Status",
+                    "detail": "Show Library Status"
+                }
             },
             "problemMatcher": [],
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated"
             }
+        },
+        {
+            "label": "Inspect Engine DJ Database",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-inspect",
+                "--engine-db",
+                "${input:engineDatabase}"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(database) DB",
+                    "detail": "Inspect Engine DJ Database"
+                }
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Show Engine DJ Playlists",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-inspect",
+                "--engine-db",
+                "${input:engineDatabase}",
+                "--list-playlists"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": true
+                }
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Inspect Engine DJ Target Playlist",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-inspect",
+                "--engine-db",
+                "${input:engineDatabase}",
+                "--playlist",
+                "${input:enginePlaylist}"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(list-tree) Playlist",
+                    "detail": "Inspect Engine DJ Target Playlist"
+                }
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Compare Music Libraries",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-compare",
+                "--database",
+                "${input:compareInventory}",
+                "--queue",
+                "data/import-queue.json"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(diff) Compare",
+                    "detail": "Compare NAS inventory with Engine DJ (dry run)"
+                }
+            },
+            "problemMatcher": []
         }
     ],
     "inputs": [
@@ -179,6 +326,23 @@
             "id": "musicFolder",
             "type": "promptString",
             "description": "Enter a local or network music folder"
+        },
+        {
+            "id": "engineDatabase",
+            "type": "promptString",
+            "description": "Local path to Engine DJ m.db"
+        },
+        {
+            "id": "enginePlaylist",
+            "type": "promptString",
+            "description": "Engine DJ playlist name",
+            "default": "NAS Music"
+        },
+        {
+            "id": "compareInventory",
+            "type": "promptString",
+            "description": "Inventory database path (local or transferred snapshot)",
+            "default": "data/compare-library.db"
         }
     ]
 }

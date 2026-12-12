@@ -10,6 +10,39 @@ from .core.music_monitor import MusicMonitor
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Dev03c engine inspection dispatch
+    import sys as _sys
+    _args = list(_sys.argv[1:] if argv is None else argv)
+    # Skip values of existing global options while finding the command.
+    _i = 0
+    while _i < len(_args) and _args[_i].startswith("--"):
+        if _args[_i] in ("--config", "--database"):
+            _i += 2
+        elif _args[_i].startswith(("--config=", "--database=")):
+            _i += 1
+        else:
+            break
+    # Dev03d dry-run comparison dispatch
+    if _i < len(_args) and _args[_i] == "engine-compare":
+        from .engine_compare import main as _compare
+        return _compare(_args[:_i] + _args[_i+1:])
+    # Dev03d comparison help
+    if _args in ([], ["--help"], ["-h"]):
+        print("Additional command: engine-compare (read-only library comparison; use engine-compare --help)")
+    if _i < len(_args) and _args[_i] == "engine-inspect":
+        from .engine_inspect import main as _inspect
+        _prefix = _args[:_i]
+        # The inventory database is not used by the Engine DJ reader.
+        _forward = []
+        while _prefix:
+            _option = _prefix.pop(0)
+            if _option == "--database":
+                _prefix.pop(0)
+            elif not _option.startswith("--database="):
+                _forward.append(_option)
+                if _option == "--config":
+                    _forward.append(_prefix.pop(0))
+        return _inspect(_forward + _args[_i+1:])
     parser = argparse.ArgumentParser(
         prog="sss-engine-dj-sync",
         description="Seventh Sun Engine DJ Auto Sync"

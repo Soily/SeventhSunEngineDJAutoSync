@@ -15,5 +15,7 @@
         ".aac",
         ".ogg",
         ".opus"
-    ]
+    ],
+    "engine_databases": [],
+    "path_mappings": []
 }

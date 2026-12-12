@@ -1,0 +1,57 @@
+"""CLI for a dry-run comparison, with optional advisory JSON report."""
+import argparse
+import json
+import os
+import sqlite3
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from .core.library_compare import compare, read_engine, read_inventory
+from .core.path_mapper import PathMapper, PathMapping
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description='Read-only NAS / Engine DJ library comparison')
+    p.add_argument('--config',type=Path,default=Path('config.json'))
+    p.add_argument('--database',type=Path,default=Path('data/library.db'))
+    p.add_argument('--engine-db',type=Path,action='append')
+    p.add_argument('--playlist')
+    p.add_argument('--playlist-id',type=int)
+    p.add_argument('--queue',type=Path)
+    args = p.parse_args(argv)
+    try:
+        cfg = json.loads(args.config.read_text(encoding='utf-8-sig'))
+        mapper = PathMapper([PathMapping(**m) for m in cfg.get('path_mappings',[])])
+        paths = args.engine_db or [Path(p) for p in cfg.get('engine_databases',[])]
+        if not paths: raise ValueError('Configure engine_databases (primary database first).')
+        playlist = args.playlist or cfg.get('target_playlist','NAS Music')
+        if args.queue and args.queue.resolve() in {p.resolve() for p in [args.config,args.database,*paths]}:
+            raise ValueError('Queue output cannot overwrite an input file.')
+        inventory = read_inventory(args.database)
+        # Only the primary owns playlist selection; other drives supply tracks.
+        snapshots = [read_engine(path,mapper,playlist if i==0 else '',args.playlist_id if i==0 else -1) for i,path in enumerate(paths)]
+        counts, queue = compare(inventory,snapshots,mapper,cfg.get('music_folders',[]))
+        print('========== LIBRARY COMPARISON (DRY RUN) ==========')
+        print(f'Inventory: {args.database}\nTarget playlist: {playlist}')
+        for path,snap in zip(paths,snapshots): print(f'Engine DB: {path} | {snap.uuid} | {len(snap.tracks)} local path records')
+        for key,value in counts.items(): print(f'{key.replace("_"," ").capitalize()}: {value}')
+        print(f'Queue candidates: {len(queue)}')
+        print('Advisory only: initial import may be running; recheck before any future import.')
+        if args.queue:
+            report=dict(created_utc=datetime.now(timezone.utc).isoformat(),dry_run=True,inventory=str(args.database),playlist=playlist,playlist_id=snapshots[0].playlist_ids[0],counts=counts,candidates=queue)
+            args.queue.parent.mkdir(parents=True,exist_ok=True)
+            tmp=None
+            try:
+                with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=args.queue.parent,delete=False) as f:
+                    tmp=Path(f.name); json.dump(report,f,ensure_ascii=False,indent=2); f.write('\n')
+                os.replace(tmp,args.queue)
+            finally:
+                if tmp and tmp.exists(): tmp.unlink()
+            print(f'Advisory report: {args.queue}')
+        return 0
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as e:
+        print(f'Comparison failed: {e}. No new report produced; any previous report is stale.')
+        return 1
+
+
+if __name__=='__main__': raise SystemExit(main())

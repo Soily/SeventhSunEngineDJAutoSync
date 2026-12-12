@@ -11,6 +11,8 @@ class AppConfig:
     file_stability_seconds: int = 30
     recursive: bool = True
     auto_import: bool = True
+    engine_databases: list[str] = field(default_factory=list)
+    path_mappings: list[dict[str, str]] = field(default_factory=list)
     audio_extensions: list[str] = field(default_factory=lambda: [
         ".mp3", ".flac", ".wav", ".aiff", ".aif",
         ".m4a", ".aac", ".ogg", ".opus"

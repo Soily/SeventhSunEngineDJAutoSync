@@ -100,7 +100,7 @@ source folders unchanged while using that inventory.
 
 ## Development Status
 
-Version 0.2.0 - File Monitoring and Change Detection.
+Version 0.3.0 - Engine DJ Integration (in development).
 
 Automatic Engine DJ import is not implemented yet.
 Current functionality includes persistent music folder monitoring.
@@ -118,3 +118,26 @@ Denon DJ, Engine DJ or inMusic.
 ## License
 
 MIT - see LICENSE.
+
+## Engine DJ inspection (Dev03c)
+
+Run on the computer that contains the Engine DJ database:
+
+```powershell
+python -m engine_dj_auto_sync engine-inspect --engine-db "C:\path\Engine Library\Database2\m.db" --playlist "NAS Music"
+```
+
+Set `engine_databases` and `path_mappings` in local `config.json` as needed.
+The VS Code inspection tasks accept a local database path. For a relocated
+snapshot use `--library-directory` to specify its original Engine Library directory.
+The reader is read-only; comparison is read-only and automatic import is not implemented yet.
+
+## Library comparison (Dev03d)
+
+Run on the Engine DJ computer with configured `engine_databases` (primary first), `path_mappings` and `target_playlist`. Use a consistent inventory snapshot from the NAS scanner if the scanner runs on another computer.
+
+```powershell
+python -m engine_dj_auto_sync engine-compare --database data/compare-library.db --queue data/import-queue.json
+```
+
+Compare is a dry run. The report lists candidates, not executable import instructions. Existing tracks are matched by canonical path, not filename; playlist membership includes descendants and uses database UUID plus track ID. The primary database defines the target playlist. Folder hints do not create playlists. Pending and removed files are excluded. Live imports can make results stale; recheck after import finishes.
