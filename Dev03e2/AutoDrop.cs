@@ -1,0 +1,91 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Collections.Specialized;
+using System.Windows.Automation;
+using System.Collections.Generic;
+
+public static class SssAutoDrop {
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    public static void InitializeDpi() { SetProcessDPIAware(); }
+    public static bool OwnsPoint(int pid, Point p) { return Owner(p) == (uint)pid; }
+    static AutomationElement Anchor(AutomationElement root, string id) {
+        var a = root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,id));
+        if (a.Count != 1 || a[0].Current.IsOffscreen) throw new InvalidOperationException("Missing or ambiguous UI anchor: " + id);
+        return a[0];
+    }
+    public static Rectangle PlaylistRegion(int pid) {
+        var process = System.Diagnostics.Process.GetProcessById(pid);
+        var root = AutomationElement.FromHandle(process.MainWindowHandle);
+        var nav = Anchor(root,"CollectionNavigationBar.AllCollections.Collection.Craylist").Current.BoundingRectangle;
+        var filter = Anchor(root,"FilterBoxButton").Current.BoundingRectangle;
+        var device = Anchor(root,"DevicePanelButton").Current.BoundingRectangle;
+        var region = Rectangle.FromLTRB((int)Math.Ceiling(nav.Right), (int)Math.Ceiling(filter.Bottom), (int)Math.Floor(filter.Right), (int)Math.Floor(device.Top));
+        if (region.Width < 60 || region.Height < 30 || !Screen.FromRectangle(region).Bounds.Contains(region)) throw new InvalidOperationException("Playlist region not fully visible");
+        return region;
+    }
+    static uint Owner(Point p) { uint id; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out id); return id; }
+    static void Escape() { keybd_event(27,0,0,UIntPtr.Zero); keybd_event(27,0,2,UIntPtr.Zero); }
+    static void Mouse(uint flag) { mouse_event(flag,0,0,0,UIntPtr.Zero); }
+    public static string Run(string file, int enginePid, string playlist, Func<int,string,Point> resolver) {
+        Point target = resolver(enginePid, playlist);
+        Application.EnableVisualStyles();
+        using (Form form = new Form()) {
+            form.Text = "Seventh Sun - Automatic Import Probe";
+            form.Size = new Size(460,160); form.StartPosition = FormStartPosition.Manual;
+            Rectangle initialArea = Screen.FromPoint(target).WorkingArea;
+            form.Location = new Point(target.X < initialArea.Left + initialArea.Width/2 ? initialArea.Right-form.Width : initialArea.Left, initialArea.Top);
+            form.TopMost = true;
+            Label label = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
+            form.Controls.Add(label);
+            string result = "Cancelled"; bool armed = false;
+            var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+            var watchdog = new System.Windows.Forms.Timer { Interval = 3000 };
+            watchdog.Tick += delegate { watchdog.Stop(); if (armed) { armed = false; Mouse(4); result = "Cancelled: source did not receive mouse-down"; form.Close(); } };
+            label.Text = "Automatic import into " + playlist + ". Do not move the mouse.";
+            timer.Tick += delegate {
+                timer.Stop();
+                try { target = resolver(enginePid, playlist); } catch (Exception ex) { result = "Cancelled: " + ex.Message; form.Close(); return; }
+                if (Owner(target) != (uint)enginePid) { result = "Cancelled: target is not Engine DJ"; form.Close(); return; }
+                // Move the small source window away from the captured target.
+                Rectangle area = Screen.FromPoint(target).WorkingArea;
+                form.Location = new Point(target.X < area.Left + area.Width/2 ? area.Right-form.Width : area.Left, area.Top);
+                form.Refresh();
+                Point start = label.PointToScreen(new Point(label.Width/2,label.Height/2));
+                if (Owner(start) != (uint)System.Diagnostics.Process.GetCurrentProcess().Id || Owner(target) != (uint)enginePid) {
+                    result = "Cancelled: source or target obscured"; form.Close(); return;
+                }
+                if (Control.MouseButtons != MouseButtons.None || !SetCursorPos(start.X,start.Y)) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
+                armed = true; watchdog.Start(); Mouse(2);
+            };
+            label.MouseDown += delegate(object sender, MouseEventArgs e) {
+                if (!armed || e.Button != MouseButtons.Left) return;
+                armed = false; watchdog.Stop();
+                var payload = new DataObject(); var files = new StringCollection(); files.Add(file); payload.SetFileDropList(files);
+                bool cancelled = false;
+                Thread mover = new Thread(delegate() {
+                    try {
+                        Thread.Sleep(500);
+                        if (Owner(target) != (uint)enginePid || !SetCursorPos(target.X,target.Y)) { cancelled = true; Escape(); return; }
+                        Thread.Sleep(750);
+                        if (Cursor.Position != target || Owner(target) != (uint)enginePid) { cancelled = true; Escape(); }
+                    } finally { Mouse(4); }
+                });
+                mover.IsBackground = true; mover.Start();
+                try { var effect = label.DoDragDrop(payload, DragDropEffects.Copy); mover.Join(); result = cancelled ? "Cancelled: target changed" : "OLE result: " + effect; }
+                finally { Mouse(4); form.Close(); }
+            };
+            form.Shown += delegate { timer.Start(); };
+            using (timer) using (watchdog) { Application.Run(form); }
+            return result;
+        }
+    }
+}
