@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Detect Engine DJ.app in system and user Applications folders on macOS and recognize it in diagnostics.
+
 - Route VS Code tasks through one Python entry point and retain the existing Windows scripts. Add macOS handlers for login startup, screen capture and read-only comparison.
 
 - Make common VS Code tasks portable between Windows and macOS and retire the superseded import prototypes.

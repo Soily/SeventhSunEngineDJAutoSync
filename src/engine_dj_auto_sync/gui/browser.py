@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QListWidget, QHeaderView, QMessageBox,
 )
 from .. import __version__
+from ..core.setup import application_exists
 from ..core.engine_library import EngineLibraryReader
 from ..engine_import import atomic_json
 from ..hierarchy_import import HierarchyBatch
@@ -149,7 +150,7 @@ def report(service):
                 inventory=counts,
                 sources=[Path(path).is_dir() for path in cfg.music_folders],
                 databases=[Path(path).is_file() for path in cfg.engine_databases],
-                executable=bool(cfg.engine_executable and Path(cfg.engine_executable).is_file()),
+                executable=application_exists(cfg.engine_executable),
                 auto_import=cfg.auto_import, removal=cfg.remove_missing,
                 native_backend=os.name == 'nt')
 

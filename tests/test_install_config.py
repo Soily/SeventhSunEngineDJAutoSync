@@ -44,3 +44,20 @@ def test_first_run_manual_paths(tmp_path):
     data = json.loads(config.read_text())
     assert data['engine_databases'] == [r'D:\Example\m.db', r'E:\Example\m.db']
     assert data['engine_executable'] == ''
+
+
+def test_mac_application_discovery(tmp_path, monkeypatch):
+    from engine_dj_auto_sync.core import setup
+    import sys
+
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(setup, 'MAC_APPLICATIONS', tmp_path / 'Applications')
+    monkeypatch.setattr(setup.Path, 'home', lambda: tmp_path / 'user')
+    system = setup.MAC_APPLICATIONS / 'Engine DJ.app'
+    user = setup.Path.home() / 'Applications' / 'Engine DJ.app'
+    system.mkdir(parents=True)
+    assert setup.discover_executable({}) == ''
+    for app in (user, system):
+        (app / 'Contents' / 'MacOS').mkdir(parents=True)
+        assert setup.discover_executable({}) == str(app)
+        assert setup.application_exists(str(app))

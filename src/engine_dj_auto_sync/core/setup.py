@@ -1,10 +1,23 @@
 """Common setup helpers for the desktop and development install."""
 import os
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from .config import AppConfig
 from .path_mapper import PathMapping
+
+
+MAC_APPLICATIONS = Path('/Applications')
+
+
+def application_exists(value):
+    if not value:
+        return False
+    path = Path(value)
+    if sys.platform == 'darwin' and path.suffix == '.app':
+        return (path / 'Contents' / 'MacOS').is_dir()
+    return path.is_file()
 
 
 def discover_executable(environ):
@@ -15,6 +28,11 @@ def discover_executable(environ):
                 candidate = folder / 'Engine DJ' / 'Engine DJ.exe'
                 if candidate.is_file():
                     return str(candidate)
+    if sys.platform == 'darwin':
+        for folder in (MAC_APPLICATIONS, Path.home() / 'Applications'):
+            app = folder / 'Engine DJ.app'
+            if application_exists(app):
+                return str(app)
     return ''
 
 
