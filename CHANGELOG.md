@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 - Playlist path verification
+
+- Resolve repeated playlist names under a verified parent when cleaning up a move. Keep ambiguous siblings on hold.
+- Check the expanded branch before navigating and show the reason for a deferred move.
+
 ## 0.5.2 - Playlist moves
 
 - Reconcile verified same-name moves within one music source after the removal delay.

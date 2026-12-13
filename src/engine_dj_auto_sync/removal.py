@@ -178,19 +178,19 @@ def move_plan(batch, h, row):
     root = row['source_root']
     if (root not in h.base or ntpath.basename(old).casefold() != ntpath.basename(new).casefold()
             or check_source(batch, row)):
-        return None
+        return 'Original path or source scope changed'
     target = h.rows.get(batch.mapper.comparison_key(new))
     if not target or target['root'] != root or target['size'] != row['size'] or not h.verified(target):
-        return None
+        return 'New direct playlist membership unverified'
     info = os.stat(new)
     if (info.st_size, info.st_mtime_ns) != (row['size'], row['modified_ns']):
-        return None
+        return 'Destination size or timestamp changed'
     parent = ntpath.dirname(batch.mapper.map_path(old))
     relative = ntpath.relpath(parent, batch.mapper.map_path(batch.cfg.music_folders[batch.roots.index(root)]))
     destination = list(h.base[root]) + ([] if relative == '.' else relative.split('\\'))
     playlist = h.resolve(destination)
     if playlist is None or playlist == h.resolve(target['destination']):
-        return None
+        return 'Old playlist missing or unchanged'
     identity = (row['database_uuid'], row['track_id'])
     members = h.primary.memberships.get(playlist, set())
     if identity not in members:
@@ -198,11 +198,24 @@ def move_plan(batch, h, row):
     old_tracks = h.index.get(batch.mapper.comparison_key(old), [])
     if (len(old_tracks) != 1 or old_tracks[0].identity != identity
             or old_tracks[0].size != row['size']):
-        return None
+        return 'Old track identity or size mismatch'
     navigation = h.navigation(destination)
     node = navigation[-1]
-    if not node['unique'] or not node['space_unique'] or node['name'].casefold() == 'collection':
-        return None
+    if node['name'].casefold() == 'collection':
+        return 'Reserved Collection label'
+    # Anchor at the closest unambiguous node. Walk every remaining level by
+    # parent, direct indentation and exact name, never by global title alone.
+    anchors = [i for i,n in enumerate(navigation) if n['unique'] and n['space_unique']]
+    if not anchors:
+        return 'No unique parent for ' + ' / '.join(n['name'] for n in navigation)
+    navigation = [dict(n) for n in navigation[anchors[-1]:]]
+    for parent_node, child in zip(navigation, navigation[1:]):
+        key = ''.join(child['name'].split()).casefold()
+        siblings = parent_node['children']
+        if not key or sum(''.join(n.split()).casefold() == key for n in siblings) != 1:
+            return 'Ambiguous siblings under ' + parent_node['name']
+        child['unique'] = False
+    navigation[-1]['children'] = []
     # A playlist search can include child playlists. Require a unique hit in that scope.
     ids = {playlist}
     todo = [playlist]
@@ -214,10 +227,10 @@ def move_plan(batch, h, row):
                     todo.append(child)
     scope = set().union(*(h.primary.memberships.get(pid, set()) for pid in ids))
     if any(identity in h.primary.memberships.get(pid, set()) for pid in ids - {playlist}):
-        return None
+        return 'Track also present in a child playlist'
     item = search_target(batch.cfg, batch.mapper, row, scope)
     if not item:
-        return None
+        return 'No unique search match in old playlist'
     return dict(item, playlist_id=playlist, navigation=navigation,
                 move_to=new, move_size=row['size'], limit=len(h.tree)*2+50)
 
@@ -225,8 +238,9 @@ def move_plan(batch, h, row):
 def reconcile_move(batch, store, row, h, deliver):
     identity = (row['database_uuid'], row['track_id'])
     plan = move_plan(batch, h, row)
-    if not plan:
-        return 'Possible move • check old and new playlist'
+    if isinstance(plan, str):
+        batch.log.info('Move held: %s (%s)', plan, row['path'])
+        return 'Possible move • ' + plan
     if not plan.get('done'):
         if row['submitted'] is not None:
             return 'Playlist removal unconfirmed • review Engine DJ'
@@ -234,6 +248,8 @@ def reconcile_move(batch, store, row, h, deliver):
             return 'Waiting for desktop'
         with closing(store._connect()) as db, db:
             db.execute('INSERT INTO removal_attempt VALUES (?,?)', identity)
+        batch.log.info('Move: removing old membership only: %s (ID %s)',
+                       ' / '.join(n['name'] for n in plan['navigation']), plan['playlist_id'])
         result = deliver(batch, dict(row, move_target=plan))
         batch.log.info('Remove from Playlist %s (move): %s', result, row['path'])
         if result.startswith('deferred'):
@@ -244,7 +260,7 @@ def reconcile_move(batch, store, row, h, deliver):
         if fresh.primary.uuid != h.primary.uuid or fresh.root != h.root:
             return 'Target changed during playlist removal'
         checked = move_plan(batch, fresh, row)
-        if not checked or not checked.get('done') or checked['playlist_id'] != plan['playlist_id']:
+        if isinstance(checked, str) or not checked.get('done') or checked['playlist_id'] != plan['playlist_id']:
             return 'Playlist removal unconfirmed • review Engine DJ'
     with closing(store._connect()) as db, db:
         db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)

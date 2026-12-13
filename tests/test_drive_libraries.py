@@ -157,10 +157,28 @@ def test_move_unconfirmed_never_replayed(moved):
 @pytest.mark.parametrize('sql',[
     'DELETE FROM PlaylistEntity WHERE listId=3',
     "INSERT INTO PlaylistEntity VALUES (2,8,'drive')",
-    "INSERT INTO Playlist VALUES (9,'House',0)",
+    "INSERT INTO Playlist VALUES (9,'H ouse',1)",
 ])
 def test_move_ambiguous_or_incomplete(moved,sql):
     batch,store,primary,secondary = moved
     execute(primary,sql)
     assert 'Possible move' in reconcile(batch,store,lambda *_:pytest.fail())
     assert store.status()['managed_missing']==1
+
+@pytest.mark.parametrize('other', ['House', 'Hou se'])
+def test_move_resolves_same_caption_in_different_branch(moved, other):
+    batch,store,primary,_ = moved
+    execute(primary, f"""
+        INSERT INTO Playlist VALUES (9,'{other}',4);
+        INSERT INTO PlaylistEntity VALUES (9,7,'drive');
+    """)
+    def submit(_,candidate):
+        plan = candidate['move_target']
+        assert plan['playlist_id'] == 2
+        assert [node['id'] for node in plan['navigation']] == [1,2]
+        assert [node['unique'] for node in plan['navigation']] == [True,False]
+        execute(primary, "DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7")
+        return 'submitted'
+    assert reconcile(batch,store,submit) == ''
+    with closing(sqlite3.connect(primary)) as db:
+        assert db.execute('SELECT listId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,),(4,),(9,)]

@@ -176,6 +176,11 @@ function Find-ChildInView([int]$enginePid,$parent,$childNode) {
 }
 
 function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
+    if (!$childNode.unique) {
+        # Check the currently expanded branch before sending any navigation input.
+        $visible = Find-ExpandedChild $enginePid $parent $parentNode $childNode $limit -VisibleOnly
+        if ($visible) { return $visible }
+    }
     # Never toggle a branch if the child is already readable at another scale.
     $visible = Find-ChildInView $enginePid $parent $childNode
     if ($visible) { return $visible }
@@ -203,7 +208,7 @@ function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$l
     }
 }
 
-function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
+function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit,[switch]$VisibleOnly) {
     if ($childNode.unique) {
         # Exact globally unique database title, even if parent OCR changed.
         $found = Find-UniqueTreeRow $enginePid $childNode.name $limit @(-120,120)
@@ -224,6 +229,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
     }
     $parent = $parentHits[0]
     $after = @($rows | Where-Object {$_.Y -gt $parent.Y})
+    if ($VisibleOnly -and (!$after.Count -or $after[0].X -le $parent.X+3)) { return }
     # If the parent is at the viewport bottom, scroll down once and reacquire it.
     if ($after.Count -eq 0) {
         $rows = @(Scroll-Tree $enginePid $rows -120)
@@ -248,6 +254,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
             if ([Math]::Abs($row.X-$depthX) -le 3 -and $row.Name -ceq $childNode.name) { return $row }
             $last = $row
         }
+        if ($VisibleOnly) { return }
         # Only use rows already traversed within the established parent branch.
         $before = @($rows | Where-Object {$_.Y -ge $parent.Y -and $_.Y -le $last.Y})
         # After the parent scrolls out, the entire traversed viewport is in the branch.

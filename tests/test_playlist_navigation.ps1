@@ -91,4 +91,15 @@ Assert-True ($hit.Name -ceq 'NAS-Music' -and $script:PlaylistScale -eq 2) 'Child
 function Read-OcrRows([int]$enginePid) { New-Row 'NAS-Music' 40 140 }
 $hit = Find-ChildInView 1 (New-Row 'NAS Music' 40 100) $branch
 Assert-True (!$hit -and $script:PlaylistScale -eq 2) 'Restore parent scale when no indented child matches'
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Other' 40 100
+    New-Row 'Techno' 60 120
+    New-Row 'AutoSync Test' 40 140
+    New-Row 'House' 60 160
+    New-Row 'Techno' 60 180
+}
+$nodes = @([pscustomobject]@{name='AutoSync Test';unique=$true;children=@('House','Techno')},
+           [pscustomobject]@{name='Techno';unique=$false})
+$hit = Find-HierarchyTarget 1 $nodes 5
+Assert-True ($hit.Y -eq 180) 'Resolve Techno inside AutoSync Test despite identical title in Other'
 Write-Host 'Playlist navigation tests passed.'
