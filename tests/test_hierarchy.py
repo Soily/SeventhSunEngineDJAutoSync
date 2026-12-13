@@ -134,3 +134,13 @@ def test_preflight_safe_retry(batch_case):
 def test_pause_prevents_delivery(batch_case):
     b,_,_,_,calls=batch_case; b.can_submit=lambda:False
     assert b.run(10)==0 and not calls
+
+
+def test_ocr_spacing_requires_unique_database_title():
+    tree = {1: ('NAS Music', 0), 2: ('NAS-Music', 1)}
+    h = scenario([], tree=tree, prefixes={})
+    assert h.navigation(())[0]['space_unique']
+    tree[3] = ('NASMusic', 0)
+    h = scenario([], tree=tree, prefixes={})
+    assert not h.navigation(())[0]['space_unique']
+    assert h.navigation(('NAS-Music',))[1]['space_unique']

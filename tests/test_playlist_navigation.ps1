@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -50,4 +50,17 @@ $child.unique = $false
 $rejected = $false
 try { $null = Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected = $_.Exception.Message -like '*Parent row changed*' }
 Assert-True $rejected 'Ambiguous child still requires verified parent'
-Write-Host '9 navigation regression tests passed.'
+
+$rootNode = [pscustomobject]@{ name='NAS Music'; unique=$true; space_unique=$true }
+$sample = @((New-Row 'NASMusic' 89 678),(New-Row 'NAS-Music' 104 712))
+Resolve-OcrSpacing $sample @($rootNode)
+Assert-True ($sample[0].Name -ceq 'NAS Music' -and $sample[0].Raw -ceq 'NASMusic') 'Restore missing space and retain raw text'
+Assert-True ($sample[1].Name -ceq 'NAS-Music') 'Keep hyphenated child separate'
+$ambiguous = @((New-Row 'NASMusic' 89 678),(New-Row 'NAS Music' 89 712))
+$rejected = $false
+try { Resolve-OcrSpacing $ambiguous @($rootNode) } catch { $rejected = $_.Exception.Message -like 'Ambiguous visible playlist*' }
+Assert-True $rejected 'Reject two possible visible targets'
+$rootNode.space_unique = $false
+Resolve-OcrSpacing $ambiguous @($rootNode)
+Assert-True ($ambiguous[0].Name -ceq 'NASMusic') 'Database collision disables spacing fallback'
+Write-Host 'Playlist navigation tests passed.'

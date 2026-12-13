@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0.dev4 - Playlist OCR spacing
+
+- Allow whitespace variation in hierarchical import navigation when the primary library has one corresponding title. Preserve punctuation and case. Reject multiple visible candidates.
+- Keep raw OCR text and row coordinates for verification. Run playlist navigation regressions on Windows CI.
+
 ## 0.5.0.dev3 – Dev05c library and monitoring
 
 - Browse playlists by hierarchy with search, direct counts, saved selection and library-bound playlist IDs. Add inventory search, sorting, filters, read-only action preview, activity history, live log and diagnostic export.

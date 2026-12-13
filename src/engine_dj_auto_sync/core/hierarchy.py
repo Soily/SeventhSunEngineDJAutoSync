@@ -19,6 +19,7 @@ class Hierarchy:
         for pid, (name, parent) in self.tree.items():
             self.children[parent].setdefault(name.casefold(), []).append(pid)
         self.title_counts = Counter(name.casefold() for name,_ in self.tree.values())
+        self.ocr_counts = Counter(''.join(name.split()).casefold() for name, _ in self.tree.values())
         self.navigation_cache = {}
         self.index = defaultdict(list)
         for snap in snapshots:
@@ -84,7 +85,9 @@ class Hierarchy:
             if pid in seen: raise ValueError('Cycle in Engine playlist tree.')
             seen.add(pid)
             name,parent = self.tree[pid]
-            chain.append({'name':name,'id':pid,'unique':self.title_counts[name.casefold()]==1,
+            compact = ''.join(name.split()).casefold()
+            chain.append({'space_unique': bool(compact) and self.ocr_counts[compact] == 1,
+                          'name':name,'id':pid,'unique':self.title_counts[name.casefold()]==1,
                           'children':[self.tree[i][0] for ids in self.children[pid].values() for i in ids]})
             pid=parent
         result = list(reversed(chain))

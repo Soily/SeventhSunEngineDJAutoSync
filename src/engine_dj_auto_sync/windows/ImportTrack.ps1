@@ -23,6 +23,7 @@ try {
     [SssAutoDrop]::ActivateEngineWindow($engine[0].Id)
     Start-Sleep -Milliseconds 500
     if ($item.navigation) {
+        $script:OcrNavigation = $item.navigation
         $targetRow = Find-HierarchyTarget $engine[0].Id $item.navigation $item.navigation_limit
         $point = $targetRow.Point
         # Remember adjacent visible rows to detect accidental scrolling or changed branches.

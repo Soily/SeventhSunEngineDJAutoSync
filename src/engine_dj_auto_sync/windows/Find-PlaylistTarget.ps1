@@ -12,6 +12,21 @@ function Await-Ocr($operation, [type]$type) {
     if (-not $task.Wait(15000)) { throw 'Windows OCR operation timed out.' }
     return $task.Result
 }
+# Only canonicalize a navigation label proven unique in the fresh database snapshot.
+# Keep Raw and the on-screen position intact for subsequent viewport checks.
+function Resolve-OcrSpacing($rows, $navigation) {
+    foreach ($node in $navigation) {
+        if (!$node.space_unique -or !$node.unique) { continue }
+        $key = $node.name -replace '\s',''
+        if (!$key) { continue }
+        $hits = @($rows | Where-Object {
+            [string]::Equals(($_.Name -replace '\s',''), $key, [StringComparison]::Ordinal)
+        })
+        if ($hits.Count -gt 1) { throw "Ambiguous visible playlist: $($node.name)" }
+        if ($hits.Count -eq 1) { $hits[0].Name = $node.name }
+    }
+}
+
 function Read-OcrRows([int]$enginePid) {
     $region = [SssAutoDrop]::PlaylistRegion($enginePid)
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
@@ -56,6 +71,7 @@ function Read-OcrRows([int]$enginePid) {
         }
         $raw.Save((Join-Path $project 'playlist-ocr.png'),[Drawing.Imaging.ImageFormat]::Png)
         Set-Content (Join-Path $project 'playlist-ocr.txt') -Value ($lines -join [Environment]::NewLine) -Encoding UTF8
+        Resolve-OcrSpacing $rows $script:OcrNavigation
         return ($rows | Sort-Object Y)
     } finally {
         if ($bitmap) { $bitmap.Dispose() }; if ($stream) { $stream.Dispose() }
