@@ -2,9 +2,15 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0rc1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+[Version 0.5.0 release notes](ReleaseNotes/v0.5.0.md) · Independent software by Seventh Sun Studio.
 
-## Desktop dashboard (Dev05c)
+**Before enabling Automatic Sync**, back up your Engine DJ library and review
+**Settings → Removal**. By default, AutoSync can remove missing tracks it has
+imported from the Collection after a 60-second grace period. This can affect
+all playlists containing those tracks. Windows automation depends on the
+Engine DJ version, language and display setup.
+
+## Desktop dashboard
 
 From the repository root, exit any previous tray version safely and run
 `python -m pip install -e ".[dev]"` in your virtual environment. Existing installations keep their

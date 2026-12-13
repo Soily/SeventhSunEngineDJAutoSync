@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - Dev05 desktop application
+
+- Configure music sources, playlist destinations, database priority and sync settings in the desktop setup assistant and dashboard.
+- Review library changes, pending imports and managed missing tracks in Preview and Activity.
+- On Windows, import folders through Engine DJ and verify the resulting playlist hierarchy. Automatic Sync can also remove a missing, previously managed track from the Collection after the grace period.
+- Verify removal against both the track and playlist references. Defer ambiguous searches and incomplete scans.
+
 ## 0.5.0rc1 - Dev05 Windows collection workflow
 
 - Return from an imported playlist to Collection using sidebar navigation and verify the footer before searching.
