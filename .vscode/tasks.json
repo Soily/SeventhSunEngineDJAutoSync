@@ -1,24 +1,21 @@
 {
     "version": "2.0.0",
-    "type": "process",
-    "suppressTaskName": true,
-    "command": "${workspaceFolder}/.venv/bin/python",
-    "args": [
-        "${workspaceFolder}/scripts/autosync_tasks.py"
-    ],
-    "windows": {
-        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
-    },
     "tasks": [
         {
             "label": "AutoSync Dashboard",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "dashboard"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Install All",
@@ -51,7 +48,8 @@
             },
             "runOptions": {
                 "instanceLimit": 1
-            }
+            },
+            "type": "process"
         },
         {
             "label": "Build Windows Installer",
@@ -81,7 +79,8 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "type": "process"
         },
         {
             "label": "Test Windows Installer",
@@ -113,11 +112,13 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "type": "process"
         },
         {
             "label": "Run Application",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "start"
             ],
             "options": {
@@ -133,11 +134,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Show AutoSync Status",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "status"
             ],
             "options": {
@@ -153,11 +160,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Watch AutoSync Log",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "log"
             ],
             "options": {
@@ -176,11 +189,17 @@
             },
             "runOptions": {
                 "instanceLimit": 1
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Capture Remote Desktop Screenshot",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "screen"
             ],
             "options": {
@@ -199,11 +218,17 @@
             },
             "runOptions": {
                 "instanceLimit": 1
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "AutoSync Automatic Mode",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "mode",
                 "automatic"
             ],
@@ -220,11 +245,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "AutoSync Performance Mode",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "mode",
                 "performance"
             ],
@@ -241,11 +272,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "AutoSync Pause",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "mode",
                 "paused"
             ],
@@ -262,11 +299,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Inspect Engine DJ Database",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "inspect"
             ],
             "options": {
@@ -282,11 +325,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Inspect Engine DJ Target Playlist",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "target-playlist"
             ],
             "options": {
@@ -302,11 +351,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Compare Music Libraries",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "compare"
             ],
             "options": {
@@ -322,11 +377,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Run All Tests",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "tests"
             ],
             "options": {
@@ -349,7 +410,12 @@
             "group": {
                 "kind": "test",
                 "isDefault": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Git Status",
@@ -379,7 +445,8 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "type": "process"
         },
         {
             "label": "Setup Development Environment",
@@ -404,11 +471,13 @@
                 },
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "type": "process"
         },
         {
             "label": "Install Dependencies",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "dependencies"
             ],
             "options": {
@@ -417,11 +486,17 @@
                 },
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Check Python Syntax",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "syntax"
             ],
             "options": {
@@ -430,11 +505,17 @@
                 },
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Show Project Version",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "version"
             ],
             "options": {
@@ -443,11 +524,17 @@
                 },
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Create Local Configuration",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "init-config",
                 "${input:musicFolder}"
             ],
@@ -457,11 +544,17 @@
                     "hide": true
                 }
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Show Engine DJ Playlists",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "playlists"
             ],
             "options": {
@@ -475,11 +568,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Install AutoSync Autostart",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "autostart"
             ],
             "options": {
@@ -493,11 +592,17 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         },
         {
             "label": "Remove AutoSync Autostart",
             "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
                 "autostart",
                 "--remove"
             ],
@@ -512,7 +617,12 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            }
+            },
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+            },
+            "type": "process"
         }
     ],
     "inputs": [
