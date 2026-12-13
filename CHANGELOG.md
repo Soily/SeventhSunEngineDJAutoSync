@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0rc1 - Dev05 Windows collection workflow
+
+- Add native search, single-result and selected path checks, and context-menu verification for Qt views. The fallback uses the clipboard and changes selection.
+- Check source availability again before submission. Wait for delayed database updates and report verified absence or deferral in the dashboard and activity log.
+- Add a combined VS Code integration check. Validation with live Engine DJ and missing files remains pending. Native removal is Windows-only.
+
 ## 0.5.0.dev10 - Native search focus
 
 - Focus the search area relative to the library filter when the edit is hidden from the accessibility tree.

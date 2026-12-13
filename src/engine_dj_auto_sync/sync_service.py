@@ -96,15 +96,21 @@ class SyncService:
         store = self.monitor.store
         if isinstance(store, LibraryStore):
             store.activity('Reconcile', 'Deferred' if code else 'Check complete', time.monotonic()-started)
+        verified = 0
         if (not code and counts.get('managed_missing') and self.config.remove_missing
                 and self.can_submit()):
             from .removal import reconcile
             self.runtime.publish('removing', 'Checking managed missing tracks.', counts)
+            before = counts['managed_missing']
             reason = reconcile(batch, store)
             counts = store.status()
+            verified = before - counts['managed_missing']
             if reason:
                 self.runtime.publish('waiting', reason, counts)
                 return
+        if verified > 0:
+            self.runtime.publish('idle', f'Collection absence verified for {verified} managed track(s).', counts)
+            return
         self.runtime.publish('waiting' if code else 'idle',
                              'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)
 

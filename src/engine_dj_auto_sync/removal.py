@@ -128,14 +128,16 @@ def invoke(batch, row):
     try:
         result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
                                  '-ExecutionPolicy', 'Bypass', '-File', str(script),
+                                 '-SourceRoot', batch.cfg.music_folders[batch.roots.index(row['source_root'])],
                                  '-Target', search_payload(target), '-TrackPath', row['path'],
                                  '-ModeFile', str(batch.state/'mode.json')],
-                                capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                capture_output=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         return 'unconfirmed'
     if result.returncode == 10:
-        batch.log.warning('Removal preflight: %s', result.stdout.decode('utf-8', 'replace').strip())
-        return 'deferred'
+        detail = result.stdout.decode('utf-8', 'replace').strip()
+        batch.log.warning('Removal preflight: %s', detail)
+        return 'deferred' + (': ' + detail.splitlines()[0][:180] if detail else '')
     if result.returncode:
         batch.log.warning('Unconfirmed native removal: %s', (result.stdout + result.stderr).decode('utf-8', 'replace'))
     return 'submitted' if result.returncode == 0 else 'unconfirmed'
@@ -180,10 +182,16 @@ def reconcile(batch, store, deliver=native_remove):
                 result = deliver(batch, row)
                 store.activity('Removal', f"{result} • {row['path']}")
                 batch.log.info('Collection removal %s: %s', result, row['path'])
-                if result == 'deferred':
+                if result.startswith('deferred'):
                     with closing(store._connect()) as db, db:
                         db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
-                    return 'Removal deferred • check Engine DJ track visibility and log'
+                    return 'Removal ' + result if ':' in result else 'Removal deferred • check Engine DJ and log'
+                if result == 'submitted':
+                    # Engine DJ commits Track and PlaylistEntity changes asynchronously.
+                    for _ in range(8):
+                        if absent(cfg, row):
+                            break
+                        time.sleep(.25)
                 if not absent(cfg, row):
                     return 'Removal unconfirmed • review Engine DJ'
             with closing(store._connect()) as db, db:

@@ -180,3 +180,40 @@ def test_native_search_identity_and_duplicates(library):
         db.execute("UPDATE Track SET title='Other' WHERE id=8")
         db.commit()
         assert search_target(cfg, batch.mapper)['title'] == 'Other'
+
+
+def test_delayed_collection_commit(library, monkeypatch):
+    cfg, store, batch = library
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_: '')
+    def commit(_):
+        with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+            db.execute("DELETE FROM Track WHERE id=7")
+            db.execute("DELETE FROM PlaylistEntity WHERE trackId=7")
+    monkeypatch.setattr('engine_dj_auto_sync.removal.time.sleep', commit)
+    assert reconcile(batch, store, lambda *_: 'submitted') == ''
+    assert store.status()['managed_missing'] == 0
+    assert not reconcile(batch, store, lambda *_: pytest.fail('duplicate removal'))
+
+
+def test_preflight_reason_and_retry(library, monkeypatch):
+    _, store, batch = library
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_: '')
+    message = reconcile(batch, store, lambda *_: 'deferred: Selection unverified')
+    assert message == 'Removal deferred: Selection unverified'
+    assert next(candidates(store, batch.cfg))[0]['submitted'] is None
+
+
+def test_external_removal_dashboard(library, monkeypatch):
+    cfg, store, batch = library
+    cfg.startup_mode = 'automatic'
+    cfg.auto_import = True
+    service = SyncService(cfg, store.path, logging.getLogger('test'), ready=lambda: True)
+    monkeypatch.setattr(service.monitor, 'scan_once', lambda: store.apply_scan(ScanResult()))
+    service.batch_factory = lambda: batch
+    monkeypatch.setattr(batch, 'run', lambda *args, **kwargs: 0)
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute('DELETE FROM Track')
+        db.execute('DELETE FROM PlaylistEntity')
+    service.cycle()
+    assert 'absence verified' in service.runtime.status()['detail']
+    assert service.runtime.status()['inventory']['managed_missing'] == 0

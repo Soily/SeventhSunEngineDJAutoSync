@@ -2,6 +2,14 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Dev05 - Windows checks and native search",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/Test-Dev05.ps1"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
             "label": "Native search - no removal",
             "type": "process",
             "command": "powershell.exe",
@@ -11,7 +19,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(search) Native search",
-                    "detail": "Test an empty Engine DJ search field without selecting or removing tracks"
+                    "detail": "Check selection and menu without removing tracks"
                 }
             },
             "problemMatcher": [],

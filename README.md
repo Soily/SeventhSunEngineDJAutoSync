@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev10), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0rc1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
 ## Desktop dashboard (Dev05c)
 
@@ -53,22 +53,29 @@ an idle Windows desktop and the same primary library, root playlist and
 managed track identity. It checks at most one submitted removal per cycle.
 Collection removal can affect every playlist referencing that track.
 
-On Windows the worker searches the current Engine DJ view by title. It needs
-an empty, accessible search field and a unique title and path across configured
-libraries. A single stable selectable result must expose the expected full file
-path or both exact title and filename. The worker rechecks selection before
-invoking **Remove from Collection**. Only a new modal with the exact collection
-action and track path can be confirmed automatically. Review other dialogs.
-The worker checks Track and PlaylistEntity before clearing its inventory record.
+On Windows the worker searches by unique title. For Qt views without an
+accessible edit, it uses the library filter as a position reference. It checks
+the search text, the single-result Collection footer, and a fresh copy of the
+selected file path from Engine DJ. A menu command must be stable across two
+reads. Windows text recognition reads the footer, navigation and menu labels.
+Track text is never inferred from pixels. The accessible UI path also requires
+the full file path for removal. Both paths recheck the mode and source.
+A submitted command is verified against Track and PlaylistEntity before clearing
+the managed record. Unconfirmed attempts require review and are never blindly repeated.
 
-Use the VS Code **Native search - no removal** task in Performance mode with
-Collection visible and the search field empty. The probe brings Engine DJ forward.
-If no edit is exposed, AutoSync clicks inside the search bar using the live
-sidebar and filter bounds. It requires a focused, readable value before typing.
-The probe tries an available unique sample and clears its own search. It never requests
-selection or removal. SSH uses the existing local Invoke-InteractiveDiagnostic.ps1
-helper. No readable search value or no accessible rows means the UI adapter cannot verify this view.
-The Windows workflow requires live validation. Track OCR is independent.
+### Windows integration check
+
+Use Performance mode with the English Collection visible, an empty search field
+and no active decks. Run **Dev05 - Windows checks and native search** via VS Code
+Remote SSH. It updates the editable installation, runs tests and launches the
+probe via the existing local Invoke-InteractiveDiagnostic.ps1 helper. The probe
+can change selection and clipboard contents and open the menu. It never requests
+removal. The worker and probe require an idle interactive desktop. Keep other
+applications away from the foreground. The fallback replaces the current search
+and clears its own query when verified. The Windows clipboard may retain local
+paths or titles. If Engine DJ cannot copy the exact selected path, removal is
+deferred. Validate this with a missing disposable file before enabling unattended use.
+Linux and macOS retain monitoring and preview. Native removal requires Windows.
 
 Review **Library & monitoring → Preview** before testing a disposable track
 in an isolated collection. Import it through AutoSync, wait for verification,

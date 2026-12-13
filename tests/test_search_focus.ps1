@@ -17,3 +17,19 @@ try {
     [SssAutoDrop]::SearchPoint($sidebar,[Drawing.Rectangle]::Empty)
 } catch [System.Management.Automation.MethodInvocationException] { $rejected = $true }
 if (!$rejected) { throw 'Missing filter accepted.' }
+
+. "$PSScriptRoot\..\src\engine_dj_auto_sync\windows\CollectionSearch.ps1"
+Assert-OneTrack @([pscustomobject]@{Raw='Collection (1 Track - 5m1s)'})
+foreach ($label in @('Collection (11 Tracks - 5m1s)','Other (1 Track - 5m1s)','Collection (0 Tracks)')) {
+    $rejected = $false
+    try { Assert-OneTrack @([pscustomobject]@{Raw=$label}) } catch { $rejected = $true }
+    if (!$rejected) { throw "Accepted incorrect count $label" }
+}
+$remove = [pscustomobject]@{Raw='Remove from Collection'; X=50; Y=90; Point=[Drawing.Point]::new(110,90)}
+$stems = [pscustomobject]@{Raw='Remove stems from Collection'; X=51; Y=120}
+if (!(Get-RemovalPoint @($remove,$stems)).Equals($remove.Point)) { throw 'Wrong menu command.' }
+foreach ($labels in @(@($stems),@($remove,$remove,$stems),@($remove))) {
+    $rejected = $false
+    try { Get-RemovalPoint $labels } catch { $rejected = $true }
+    if (!$rejected) { throw 'Ambiguous or incomplete menu accepted.' }
+}

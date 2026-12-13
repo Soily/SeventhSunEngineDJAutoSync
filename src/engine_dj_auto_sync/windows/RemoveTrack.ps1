@@ -1,4 +1,4 @@
-param([string]$Target, [string]$TrackPath, [string]$ModeFile, [switch]$Probe)
+param([string]$SourceRoot, [string]$Target, [string]$TrackPath, [string]$ModeFile, [switch]$Probe)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $submitted = $false
@@ -22,6 +22,10 @@ try {
     }
     function Confirm-SourceMissing {
         if ((Get-Content -LiteralPath $ModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') { throw 'Mode changed.' }
+        if (!$SourceRoot -or ![IO.Directory]::Exists($SourceRoot) -or
+            !([IO.Directory]::EnumerateFileSystemEntries($SourceRoot) | Select-Object -First 1)) {
+            throw 'Source offline or empty.'
+        }
         try {
             [void][IO.File]::GetAttributes($TrackPath)
             throw 'Source exists.'
@@ -73,7 +77,12 @@ try {
             }
             if ($value) { break }
         }
-        if (!$value) { throw 'No focused search value available. No text sent.' }
+        if (!$value) {
+            . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+            . (Join-Path $PSScriptRoot 'CollectionSearch.ps1')
+            Invoke-CollectionSearch
+            return
+        }
         $stage += ', focused value available'
     }
     if ($value.Current.IsReadOnly -or $value.Current.Value) { throw 'Search field busy or read-only.' }
@@ -95,6 +104,8 @@ try {
             if ($paths -notcontains $track.path -or @($paths | Where-Object { $_ -ine $track.path }).Count) {
                 throw 'Result path mismatch.'
             }
+        } elseif (!$Probe) {
+            throw 'Cannot verify the selected file path.'
         } elseif ($names -cnotcontains $track.title -or $names -cnotcontains $track.filename -or $track.title -ceq $track.filename) {
             throw 'Cannot verify result title and filename.'
         }

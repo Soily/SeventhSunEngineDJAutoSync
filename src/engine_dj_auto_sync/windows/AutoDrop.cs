@@ -83,6 +83,41 @@ public static class SssAutoDrop {
             throw new InvalidOperationException("Playlist navigation requires an unobscured Engine DJ desktop.");
         if (!SetCursorPos(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
     }
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+    public static void CheckLibrary(int pid) {
+        if (GetForegroundWindow() != System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle ||
+            Control.ModifierKeys != Keys.None || Control.MouseButtons != MouseButtons.None)
+            throw new InvalidOperationException("Engine DJ lost focus or user input detected.");
+    }
+    public static void LibraryClick(int pid, Point point, bool right) {
+        CheckLibrary(pid);
+        CheckNavigationPoint(pid,point);
+        CheckLibrary(pid);
+        if (Cursor.Position != point || GetAncestor(WindowFromPoint(point),2) != GetForegroundWindow())
+            throw new InvalidOperationException("Library click target changed.");
+        Mouse(right ? 8u : 2u); Mouse(right ? 16u : 4u);
+    }
+    public static bool CopyMatches(int pid, string expected, bool searchText) {
+        CheckLibrary(pid);
+        uint before = GetClipboardSequenceNumber();
+        SendKeys.SendWait("^c");
+        for (int i=0; i<20 && GetClipboardSequenceNumber()==before; ++i) Thread.Sleep(50);
+        CheckLibrary(pid);
+        uint owner;
+        GetWindowThreadProcessId(GetClipboardOwner(),out owner);
+        uint current = GetClipboardSequenceNumber();
+        if (current==before || owner!=(uint)pid) return false;
+        if (searchText)
+            return Clipboard.GetText()==expected && current==GetClipboardSequenceNumber();
+        if (!Clipboard.ContainsFileDropList())
+            return String.Equals(Clipboard.GetText().Replace('/','\\'),expected.Replace('/','\\'),
+                StringComparison.OrdinalIgnoreCase) && current==GetClipboardSequenceNumber();
+        var files = Clipboard.GetFileDropList();
+        return files.Count==1 && String.Equals(files[0].Replace('/','\\'),expected.Replace('/','\\'),
+            StringComparison.OrdinalIgnoreCase) && current==GetClipboardSequenceNumber();
+    }
+
     public static Point SearchPoint(Rectangle sidebar, Rectangle filter) {
         int width = filter.Left - sidebar.Left;
         if (filter.Width <= 0 || filter.Height <= 0 || width < 2 * filter.Height ||

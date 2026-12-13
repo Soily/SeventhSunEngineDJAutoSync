@@ -1,4 +1,4 @@
-# Temporarily set an empty search field. Never select or remove a result.
+# Temporarily set an empty search field. May select a result and open its menu. No removal.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root

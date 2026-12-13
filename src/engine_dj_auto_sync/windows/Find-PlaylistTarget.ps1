@@ -29,6 +29,9 @@ function Resolve-OcrSpacing($rows, $navigation) {
 
 function Read-OcrRows([int]$enginePid) {
     $region = [SssAutoDrop]::PlaylistRegion($enginePid)
+    Read-RegionLabels $enginePid $region -Playlist
+}
+function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$Playlist) {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if ($null -eq $engine) { throw 'No Windows OCR language available.' }
     $scale = [Math]::Min(3, [Math]::Floor([Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($region.Width,$region.Height)))
@@ -69,6 +72,7 @@ function Read-OcrRows([int]$enginePid) {
                 $rows += [pscustomobject]@{Name=$name; Raw=$line.Text.Trim(); X=[int]($region.X+$left/$scale); Y=$point.Y; Point=$point}
             }
         }
+        if (!$Playlist) { return $rows }
         $raw.Save((Join-Path $project 'playlist-ocr.png'),[Drawing.Imaging.ImageFormat]::Png)
         Set-Content (Join-Path $project 'playlist-ocr.txt') -Value ($lines -join [Environment]::NewLine) -Encoding UTF8
         Resolve-OcrSpacing $rows $script:OcrNavigation
