@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a one-shot macOS folder import probe with Vision OCR, copy-only Qt drag and read-only membership checks.
+
 - Preview local macOS playlist hierarchy and direct track memberships without modifying Engine DJ.
 
 - Detect Engine DJ.app in system and user Applications folders on macOS and recognize it in diagnostics.

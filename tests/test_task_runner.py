@@ -96,3 +96,16 @@ def test_macos_comparison_matches_local_tracks_and_playlist(runner, tmp_path, ca
     assert runner.task_platform.compare_macos(tmp_path) == 0
     assert "Matched: 1 | Missing: 1 | Not in playlist: 0 | Needs review: 0" in capsys.readouterr().out
     assert database.read_bytes() == before
+
+
+def test_mac_drop_target(runner):
+    from mac_drop import locate
+    region = (-1600, 300, 265, 580)
+    title = 'AutoSync Test'
+    row = dict(text=title, x=130/265, y=135/580, confidence=1)
+    heading = dict(text='• Collection', y=.1)
+    assert locate([heading, row], title, region) == (-1470, 435)
+    for rows in ([row], [heading,row,row], [heading,dict(row,confidence=.5)],
+                 [heading,dict(row,text='AutoSyric Test')]):
+        with pytest.raises(ValueError):
+            locate(rows, title, region)

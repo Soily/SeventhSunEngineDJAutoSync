@@ -1,3 +1,4 @@
+import os
 from contextlib import closing
 from dataclasses import asdict
 import logging
@@ -249,3 +250,33 @@ def test_local_playlist_preview(library, monkeypatch):
     _, rows, summary = preview(service)
     assert '1 correct' in summary and '3 missing tracks' in summary
     assert len([r for r in rows if r[0]=='Folder']) == 2
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+def test_trance_probe(library, tmp_path, monkeypatch):
+    from pathlib import Path
+    from engine_dj_auto_sync.local_preview import local_hierarchy
+    from engine_dj_auto_sync.hierarchy_import import validate_source
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from mac_drop import select
+
+    cfg, store, _ = library
+    cfg.music_folders = [str(tmp_path)]
+    cfg.target_playlist = 'Music'
+    cfg.target_playlist_id = 1
+    folder = tmp_path / 'Trance'
+    files = []
+    for sub in ('Progressive', 'Uplifting'):
+        track = folder / sub / 'song.wav'
+        track.parent.mkdir(parents=True)
+        track.write_bytes(b'123')
+        files.append(MusicFile(str(track), 3, track.stat().st_mtime_ns))
+    for now in (100, 102):
+        store.apply_scan(ScanResult(files), stability_seconds=1, now=now)
+    h = local_hierarchy(cfg, store.path)
+    action = select(h, folder)
+    assert len(action['rows']) == 2
+    assert validate_source(action, h.mapper, store.path, cfg) == str(folder)
+    track.write_bytes(b'changed')
+    with pytest.raises(OSError):
+        validate_source(action, h.mapper, store.path, cfg)

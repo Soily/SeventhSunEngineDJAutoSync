@@ -130,21 +130,8 @@ def preview(service):
     rows = [('Managed missing', reason or 'Check before removal', row['path'])
             for row, reason in candidates(service.monitor.store, cfg)]
     if os.name != 'nt' and any(posixpath.isabs(p) for p in cfg.music_folders):
-        from ..core.hierarchy import Hierarchy
-        from ..core.library_compare import read_engine, read_inventory
-        from ..core.path_mapper import PosixPathMapper
-        from ..engine_import import check_target
-
-        if cfg.path_mappings or not all(posixpath.isabs(p) for p in cfg.music_folders):
-            raise ValueError('Use absolute local music folders without Windows aliases.')
-        if not cfg.engine_databases:
-            raise ValueError('Select an Engine DJ database.')
-        mapper = PosixPathMapper()
-        snapshots = [read_engine(Path(path).absolute(), mapper, cfg.target_playlist,
-                                 cfg.target_playlist_id if i == 0 else -1)
-                     for i, path in enumerate(cfg.engine_databases)]
-        check_target(cfg, snapshots[0])
-        h = Hierarchy(cfg, mapper, read_inventory(service.database), snapshots)
+        from ..local_preview import local_hierarchy
+        h = local_hierarchy(cfg, service.database)
     else:
         batch = HierarchyBatch(cfg, service.database, service.runtime.directory,
                                logging.getLogger(__name__), None)

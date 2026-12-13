@@ -46,6 +46,7 @@ class PathMapper:
 
 class PosixPathMapper:
     """Local macOS paths for read-only playlist planning."""
+    mappings = ()
     paths = posixpath
     map_path = staticmethod(posixpath.normpath)
     comparison_key = map_path
