@@ -119,9 +119,6 @@ class SyncService:
         if self.runtime.mode() == 'performance' or not self.config.auto_import:
             self.runtime.publish('monitoring', 'Import disabled; inventory monitored.', counts)
             return
-        if self.removal_hold:
-            self.runtime.publish('waiting', self.removal_hold, counts)
-            return
         reason = self.block_reason()
         if reason:
             self.log.info('Import deferred: %s', reason)
@@ -140,12 +137,15 @@ class SyncService:
         if (not code and getattr(batch, 'supports_removal', True) and self.config.remove_missing
                 and (counts.get('managed_missing') or (isinstance(store, LibraryStore) and store.cleanup_pending()))
                 and self.can_submit()):
+            if self.removal_hold:
+                self.runtime.publish('waiting', self.removal_hold, counts)
+                return
             from .removal import reconcile
             self.runtime.publish('removing', 'Checking managed missing tracks.', counts)
             before = counts['managed_missing']
             reason = reconcile(batch, store)
             if getattr(batch, 'removal_hold', None):
-                self.removal_hold = 'Close menu, then Run cycle now. ' + batch.removal_hold
+                self.removal_hold = 'Removal paused. Imports remain enabled. Close menu, then Run cycle now. ' + batch.removal_hold
                 reason = self.removal_hold
             counts = store.status()
             verified = before - counts['managed_missing']

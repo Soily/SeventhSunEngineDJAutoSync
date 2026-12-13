@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Keep automatic imports running while a failed macOS menu check pauses removals.
+
 - On macOS, remove the old Collection record directly after a verified move or rename when only the old playlist references it. Recheck links before clicking and protect shared tracks.
 
-- macOS uses the isolated context menu to distinguish missing files from live replacements. Stop repeated desktop actions after an unsuccessful removal check.
+- macOS uses the isolated context menu to distinguish missing files from live replacements. Stop repeated removal attempts after an unsuccessful removal check.
 
 - macOS opens the track menu with a single right click, verifies the visible selection and isolates the menu from the track text. No Length column required.
 - Recognize a strong bright majority on a protected macOS title even with mixed red pixels. Keep the missing-row criteria unchanged.

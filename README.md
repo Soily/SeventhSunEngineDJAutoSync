@@ -101,7 +101,7 @@ replacement. One matching live entry is allowed only if its ID, path and size
 match that replacement. AutoSync distinguishes same-name rows using the context menu.
 It closes the current track's menu without invoking a command. For a missing
 file it checks the menu layout and selects only Remove from Collection.
-If verification fails, close the menu and choose Run cycle now to retry.
+If menu verification fails, automatic imports continue. Close the menu and choose Run cycle now to retry removal.
 AutoSync checks which ID disappeared after each removal.
 
 Test with a disposable managed track first. Leave the file in place, select

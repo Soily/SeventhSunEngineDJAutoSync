@@ -608,11 +608,22 @@ def test_failed_menu_check_does_not_repeat_desktop_actions(library, monkeypatch)
         calls.append(1)
         batch.removal_hold = 'Menu not verified'
         return 'deferred'
-    monkeypatch.setattr(service.monitor,'scan_once',lambda:store.apply_scan(ScanResult()))
-    monkeypatch.setattr(batch,'run',lambda *args,**kw:0)
+    scans = iter([100, 102, 104, 106])
+    files = []
+    imports = []
+    def scan():
+        return store.apply_scan(ScanResult(files), stability_seconds=1, now=next(scans))
+    def run(*args, **kwargs):
+        imports.append([str(path) for path in store.ready_paths()])
+        return 0
+    monkeypatch.setattr(service.monitor, 'scan_once', scan)
+    monkeypatch.setattr(batch, 'run', run)
     monkeypatch.setattr('engine_dj_auto_sync.removal.reconcile',fail_menu)
     service.cycle()
+    files.append(MusicFile(r'D:\Source\fresh.wav', 123, 1234))
     service.cycle()
+    service.cycle()
+    assert imports[-1] == [files[0].path]
     assert calls == [1]
     assert 'Run cycle now' in service.runtime.status()['detail']
     service.run_now()
