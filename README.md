@@ -49,9 +49,17 @@ configure mounted music folders. In Remote SSH, **Run Application** starts
 the monitor in the task terminal and **Status**, **Log**, **Perf** and **Pause**
 control or inspect that worker. Use one worker per inventory.
 
-The read-only database and playlist inspection tasks use the configured
-Engine DJ database. Native import, removal, Windows library comparison,
-desktop capture, installer testing and the Windows startup tasks require Windows.
+The common VS Code entry point is `scripts/autosync_tasks.py`. Use
+`python3 scripts/autosync_tasks.py --help` or
+`py -3 scripts/autosync_tasks.py --help` to access the same actions from a
+terminal. Windows tasks delegate to the existing native scripts.
+
+On macOS, the comparison task checks local paths and playlist membership
+read-only. Screen capture requires an interactive desktop and the applicable
+macOS permission. The optional autostart task installs a per-user LaunchAgent
+for the next login. Removing the login item leaves an already running session
+available to exit safely. Native Engine DJ synchronization and running the
+Windows setup executable still require Windows.
 
 ## Local drives and monitors
 
