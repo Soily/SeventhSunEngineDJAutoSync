@@ -52,16 +52,13 @@ function Invoke-CollectionSearch {
         Start-Sleep -Milliseconds 300
         [SssAutoDrop]::CheckLibrary($processId)
         [Windows.Forms.SendKeys]::SendWait('^a')
-        if (![SssAutoDrop]::CopyMatches($processId,$track.title,$true)) {
+        if (![SssAutoDrop]::SearchTextMatches($processId,$track.title)) {
             throw 'Cannot confirm search input.'
         }
         Start-Sleep -Milliseconds 700
         Assert-OneTrack @(Read-RegionLabels $processId $footer)
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$false)
         Start-Sleep -Milliseconds 250
-        if (![SssAutoDrop]::CopyMatches($processId,$track.path,$false)) {
-            throw 'Engine DJ did not copy exactly the expected file path. Selection unverified.'
-        }
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$true)
         $opened = $true
         Start-Sleep -Milliseconds 400
@@ -72,7 +69,7 @@ function Invoke-CollectionSearch {
             throw 'Menu or window changed.'
         }
         if ($Probe) {
-            Write-Output 'Single Collection result, selected path and menu verified. No removal.'
+            Write-Output 'Search text, single Collection result and menu verified. No removal.'
             return
         }
         Confirm-SourceMissing
@@ -92,7 +89,7 @@ function Invoke-CollectionSearch {
                 Start-Sleep -Milliseconds 150
                 [SssAutoDrop]::CheckLibrary($processId)
                 [Windows.Forms.SendKeys]::SendWait('^a')
-                if ([SssAutoDrop]::CopyMatches($processId,$track.title,$true)) {
+                if ([SssAutoDrop]::SearchTextMatches($processId,$track.title)) {
                     [SssAutoDrop]::CheckLibrary($processId)
                     [Windows.Forms.SendKeys]::SendWait('{BACKSPACE}')
                 } else { Write-Warning 'Search changed. Left untouched.' }

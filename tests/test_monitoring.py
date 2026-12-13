@@ -177,6 +177,9 @@ def test_native_search_identity_and_duplicates(library):
         db.execute("INSERT INTO Track VALUES (8,'D:/new.wav',1,1,77,'über + {Test}','new.wav','DJ')")
         db.commit()
         assert search_target(cfg, batch.mapper, row) is None
+        db.execute("UPDATE Track SET title='Über  + {Test} remix' WHERE id=8")
+        db.commit()
+        assert search_target(cfg, batch.mapper, row) is None
         db.execute("UPDATE Track SET title='Other' WHERE id=8")
         db.commit()
         assert search_target(cfg, batch.mapper)['title'] == 'Other'

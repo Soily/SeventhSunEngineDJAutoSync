@@ -55,11 +55,12 @@ Collection removal can affect every playlist referencing that track.
 
 On Windows the worker searches by unique title. For Qt views without an
 accessible edit, it uses the library filter as a position reference. It checks
-the search text, the single-result Collection footer, and a fresh copy of the
-selected file path from Engine DJ. A menu command must be stable across two
+the search text and single-result Collection footer. The database check rejects
+other tracks matching the title in their title, filename, artist or path.
+A menu command must be stable across two
 reads. Windows text recognition reads the footer, navigation and menu labels.
-Track text is never inferred from pixels. The accessible UI path also requires
-the full file path for removal. Both paths recheck the mode and source.
+Track text is never inferred from pixels. Accessible rows must match the path when exposed,
+or the exact title and filename. Both paths recheck the mode and source.
 A submitted command is verified against Track and PlaylistEntity before clearing
 the managed record. Unconfirmed attempts require review and are never blindly repeated.
 
@@ -72,9 +73,8 @@ probe via the existing local Invoke-InteractiveDiagnostic.ps1 helper. The probe
 can change selection and clipboard contents and open the menu. It never requests
 removal. The worker and probe require an idle interactive desktop. Keep other
 applications away from the foreground. The fallback replaces the current search
-and clears its own query when verified. The Windows clipboard may retain local
-paths or titles. If Engine DJ cannot copy the exact selected path, removal is
-deferred. Validate this with a missing disposable file before enabling unattended use.
+and clears its own query when verified. The Windows clipboard may retain the search title.
+A single Qt result does not independently prove its track ID. Validate this with a missing disposable file before enabling unattended use.
 Linux and macOS retain monitoring and preview. Native removal requires Windows.
 
 Review **Library & monitoring → Preview** before testing a disposable track

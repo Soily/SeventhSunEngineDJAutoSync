@@ -104,8 +104,6 @@ try {
             if ($paths -notcontains $track.path -or @($paths | Where-Object { $_ -ine $track.path }).Count) {
                 throw 'Result path mismatch.'
             }
-        } elseif (!$Probe) {
-            throw 'Cannot verify the selected file path.'
         } elseif ($names -cnotcontains $track.title -or $names -cnotcontains $track.filename -or $track.title -ceq $track.filename) {
             throw 'Cannot verify result title and filename.'
         }

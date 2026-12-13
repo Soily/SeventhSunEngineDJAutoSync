@@ -98,7 +98,7 @@ public static class SssAutoDrop {
             throw new InvalidOperationException("Library click target changed.");
         Mouse(right ? 8u : 2u); Mouse(right ? 16u : 4u);
     }
-    public static bool CopyMatches(int pid, string expected, bool searchText) {
+    public static bool SearchTextMatches(int pid, string expected) {
         CheckLibrary(pid);
         uint before = GetClipboardSequenceNumber();
         SendKeys.SendWait("^c");
@@ -108,14 +108,7 @@ public static class SssAutoDrop {
         GetWindowThreadProcessId(GetClipboardOwner(),out owner);
         uint current = GetClipboardSequenceNumber();
         if (current==before || owner!=(uint)pid) return false;
-        if (searchText)
-            return Clipboard.GetText()==expected && current==GetClipboardSequenceNumber();
-        if (!Clipboard.ContainsFileDropList())
-            return String.Equals(Clipboard.GetText().Replace('/','\\'),expected.Replace('/','\\'),
-                StringComparison.OrdinalIgnoreCase) && current==GetClipboardSequenceNumber();
-        var files = Clipboard.GetFileDropList();
-        return files.Count==1 && String.Equals(files[0].Replace('/','\\'),expected.Replace('/','\\'),
-            StringComparison.OrdinalIgnoreCase) && current==GetClipboardSequenceNumber();
+        return Clipboard.GetText()==expected && current==GetClipboardSequenceNumber();
     }
 
     public static Point SearchPoint(Rectangle sidebar, Rectangle filter) {

@@ -88,7 +88,10 @@ def search_target(cfg, mapper, row=None):
     tracks = []
     for path in cfg.engine_databases:
         tracks.extend(EngineLibraryReader(path).tracks())
-    titles = Counter(t.title.strip().casefold() for t in tracks)
+    def normalized(text):
+        return ' '.join(text.casefold().split())
+
+    titles = Counter(normalized(t.title) for t in tracks)
     paths = Counter(mapper.comparison_key(t.resolved_path) for t in tracks)
     for t in tracks:
         if row is not None and (t.database_uuid.lower(), t.id) != (row['database_uuid'], row['track_id']):
@@ -97,8 +100,13 @@ def search_target(cfg, mapper, row=None):
         if row is not None and (key != mapper.comparison_key(row['path']) or t.size != row['size']):
             return None
         title = t.title.strip()
-        if (title and title.isprintable() and titles[title.casefold()] == 1 and paths[key] == 1
+        if (title and title.isprintable() and titles[normalized(title)] == 1 and paths[key] == 1
                 and t.filename and (row is not None or t.available)):
+            # Engine DJ can also return partial matches in other metadata fields.
+            query = normalized(title)
+            if any(query in normalized(field) for other in tracks if other is not t
+                   for field in (other.title, other.filename, other.artist, other.resolved_path)):
+                continue
             return dict(title=title, filename=t.filename, path=t.resolved_path)
     return None
 
