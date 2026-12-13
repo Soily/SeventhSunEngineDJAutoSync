@@ -85,6 +85,7 @@ class SyncService:
         self.monitor = monitor or MusicMonitor(config, LibraryStore(self.database), logger)
         self.stop_event, self.wake_event, self.retry_event = Event(), Event(), Event()
         self.on_change = lambda: None
+        self.removal_hold = None
         self.block_reason = (lambda: None if ready() else 'Interactive desktop unavailable or recent input.') if ready is not None else (lambda: desktop_block_reason(config.minimum_idle_seconds))
         self.ready = lambda: self.block_reason() is None
         self.batch_factory = batch_factory or self.native_batch
@@ -118,6 +119,9 @@ class SyncService:
         if self.runtime.mode() == 'performance' or not self.config.auto_import:
             self.runtime.publish('monitoring', 'Import disabled; inventory monitored.', counts)
             return
+        if self.removal_hold:
+            self.runtime.publish('waiting', self.removal_hold, counts)
+            return
         reason = self.block_reason()
         if reason:
             self.log.info('Import deferred: %s', reason)
@@ -140,6 +144,9 @@ class SyncService:
             self.runtime.publish('removing', 'Checking managed missing tracks.', counts)
             before = counts['managed_missing']
             reason = reconcile(batch, store)
+            if getattr(batch, 'removal_hold', None):
+                self.removal_hold = 'Close menu, then Run cycle now. ' + batch.removal_hold
+                reason = self.removal_hold
             counts = store.status()
             verified = before - counts['managed_missing']
             if reason:
@@ -193,7 +200,12 @@ class SyncService:
         self.stop_event.set()
         self.wake_event.set()
 
+    def run_now(self):
+        self.removal_hold = None
+        self.wake_event.set()
+
     def set_mode(self, mode):
+        self.removal_hold = None
         if mode != 'automatic':
             self.retry_event.clear()
         self.runtime.set_mode(mode)

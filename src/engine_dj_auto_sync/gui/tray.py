@@ -160,7 +160,7 @@ class Dashboard(QMainWindow):
             footer.addWidget(button)
         footer.addStretch()
         self.run_now = QPushButton('Run cycle now')
-        self.run_now.clicked.connect(service.wake_event.set)
+        self.run_now.clicked.connect(service.run_now)
         footer.addWidget(self.run_now)
         self.exit_button = QPushButton('Exit safely')
         self.exit_button.clicked.connect(self.shutdown)

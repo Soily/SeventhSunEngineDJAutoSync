@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- macOS uses the isolated context menu to distinguish missing files from live replacements. Stop repeated desktop actions after an unsuccessful removal check.
+
 - macOS opens the track menu with a single right click, verifies the visible selection and isolates the menu from the track text. No Length column required.
 - Recognize a strong bright majority on a protected macOS title even with mixed red pixels. Keep the missing-row criteria unchanged.
 

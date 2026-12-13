@@ -80,35 +80,6 @@ def click(pid, point, right=False):
         release(system)
 
 
-def title_colour(image, row):
-    """Classify foreground ink near the OCR centre, in original capture pixels."""
-    w, h = image.width(), image.height()
-    x, y = round(row['x']*w), round(row['y']*h)
-    dx = min(round(w*row.get('width', 0)/2), w//24)
-    dy = round(h*row.get('height', 0)/2)
-    if dx < 3 or dy < 2 or x-dx < 0 or y-dy < 0 or x+dx > w or y+dy > h:
-        return 'unknown'
-    red = white = neutral = 0
-    for j in range(y-dy, y+dy):
-        for i in range(x-dx, x+dx):
-            r, g, b, _ = image.pixelColor(i, j).getRgb()
-            if r >= 125 and r-max(g,b) >= 55:
-                red += 1
-            elif min(r,g,b) >= 110 and max(r,g,b)-min(r,g,b) < 55:
-                neutral += 1
-                if min(r,g,b) >= 150:
-                    white += 1
-    minimum = max(10, dx*dy//10)
-    row['pixels'] = dict(red=red, white=white, neutral=neutral, minimum=minimum)
-    # Only the protected row may contain mixed bright and red pixels.
-    if red >= minimum and white == 0 and neutral < minimum:
-        return 'red'
-    bright_majority = white >= 2*minimum and 3*red <= 2*white
-    if bright_majority or (neutral >= minimum and red < minimum and 10*red <= neutral):
-        return 'white'
-    return 'unknown'
-
-
 def check_selection(image, height, target_y):
     """Check the visible blue selection band in the left margin of Title."""
     scale = image.height()/height
@@ -127,6 +98,41 @@ def check_selection(image, height, target_y):
         raise ValueError('Expected only the target row selected. Clear other selections.')
 
 
+def popup_bounds(image, region):
+    """Locate the gray popup panel, excluding text from the underlying table."""
+    x,y,w,h = region
+    sx, sy = image.width()/w, image.height()/h
+    def panel(i,j):
+        r,g,b,_ = image.pixelColor(int(i*sx),int(j*sy)).getRgb()
+        return 42 <= min(r,g,b) and max(r,g,b) <= 108 and max(r,g,b)-min(r,g,b) <= 18
+
+    def longest(values):
+        runs = []
+        start = None
+        for i, ok in enumerate(values + [False]):
+            if ok and start is None:
+                start = i
+            elif not ok and start is not None:
+                runs.append((start,i))
+                start = None
+        return max(runs, key=lambda pair: pair[1]-pair[0], default=(0,0))
+
+    if not sx or not sy or w < 150:
+        return region
+    def smooth(bits):
+        return [sum(bits[max(i-2,0):i+3]) >= 3 for i in range(len(bits))]
+
+    top,end = longest(smooth([sum(panel(i,j) for i in range(3,144,3)) >= 15
+                              for j in range(h)]))
+    if end-top < 85:
+        return region
+    left,right = longest(smooth([sum(panel(i,j) for j in range(top,end,2))*5 >= end-top
+                                 for i in range(w)]))
+    if right-left < 145 or left > 8:
+        return region
+    return (x+left,y+top,right-left,end-top)
+
+
 class Screen:
     def __init__(self):
         subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
@@ -137,7 +143,7 @@ class Screen:
         if self.width < 950 or self.height < 630:
             raise ValueError('Enlarge Engine DJ.')
 
-    def read(self, region, *, ink=None):
+    def read(self, region):
         x, y, w, h = region
         with tempfile.TemporaryDirectory() as tmp:
             raw, scaled = Path(tmp)/'screen.png', Path(tmp)/'ocr.png'
@@ -146,15 +152,27 @@ class Screen:
                            check=True, timeout=10, stdout=subprocess.DEVNULL)
             rows = json.loads(subprocess.check_output(
                 ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
-            if ink:
-                from PySide6.QtGui import QImage
-                image = QImage(str(raw))
-                for row in rows:
-                    if row['text'].strip() == ink:
-                        row['ink'] = title_colour(image, row)
         for row in rows:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
         return rows, (region, digest)
+
+    def read_popup(self, region, previous):
+        from PySide6.QtGui import QImage
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)/'popup.png'
+            if (region, capture(region, raw)) == previous:
+                raise ValueError('No new context menu detected.')
+            bounds = popup_bounds(QImage(str(raw)), region)
+        return self.read(bounds)
+
+    def close_menu(self, view):
+        self.verify(view)
+        subprocess.run(['osascript', '-e', """
+            tell application "System Events" to tell process "Engine DJ"
+                if not frontmost then error "Engine DJ lost focus"
+                key code 53
+            end tell"""], check=True, timeout=5)
+        time.sleep(.25)
 
     def verify_selection(self, header, point):
         from PySide6.QtGui import QImage
@@ -287,7 +305,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
     region = (x+265, y+220, min(680,w-265), h-278)
-    def positions(rows, stage):
+    def positions(rows):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
         left, top = header['point']
@@ -305,26 +323,32 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         points = sorted((r['point'] for r in hits), key=lambda p: p[1])
         if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
             raise ValueError('Ambiguous Collection rows.')
-        if live:
-            stale = [r for r in hits if r.get('ink') == 'red']
-            if len(stale) != cleanup_count or sum(r.get('ink') == 'white' for r in hits) != 1:
-                samples = [(r['point'], r.get('ink'), r.get('pixels')) for r in hits]
-                raise ValueError(f'Cannot distinguish missing and current titles ({stage}): {samples}')
-            return sorted((r['point'] for r in stale), key=lambda p: p[1])
         return points
-    options = {'ink': title} if live else {}
-    rows, view = screen.read(region, **options)
-    points = positions(rows, 'first read')
-    point = points[0]
+
+    rows, view = screen.read(region)
+    points = positions(rows)
     screen.verify(view)
-    # Two stable reads without a left click. Clicking an already selected
-    # track would start inline editing before the context menu opens.
     time.sleep(.15)
-    selected, view = screen.read(region, **options)
-    selected_points = positions(selected, 'second read')
-    if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
-        raise ValueError('Track moved before context click.')
-    screen.verify(view)
+    for index, point in enumerate(points):
+        selected, view = screen.read(region)
+        checked = positions(selected)
+        if len(checked) != len(points) or any(abs(a-b) > 3 for p,q in zip(points,checked)
+                                              for a,b in zip(p,q)):
+            raise ValueError('Track moved before context click.')
+        screen.verify(view)
+        if playlist is not None or cleanup_count:
+            screen.verify(footer_view)
+        result = inspect_row(screen, point, view, exact(selected, 'Title')['point'],
+                             command_text, live, probe)
+        if result is not None:
+            return result
+        if index or not live:
+            break
+    raise ValueError('No verified missing track menu.')
+
+
+def inspect_row(screen, point, view, header, command_text, live, probe):
+    x,y,w,h = screen.x,screen.y,screen.width,screen.height
     # Isolate the popup from underlying track titles on its left.
     bottom = y+h-4
     start = point[1] if bottom-point[1] >= 260 else max(y+35, point[1]-260)
@@ -333,16 +357,22 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
-    if playlist is not None or cleanup_count:
-        screen.verify(footer_view)
     click(screen.pid, point, right=True)
     time.sleep(.4)
-    menu, view = screen.read(menu_region)
+    menu, view = screen.read_popup(menu_region, previous)
     if probe:
         print('Menu region:', [r['text'] for r in menu], flush=True)
     try:
         command = exact(menu, command_text)['point']
         if live:
+            # The replacement has the same title. Only inspect the live menu;
+            # never invoke any command in it.
+            labels = {r['text'].strip().casefold() for r in menu}
+            if 'show in finder' in labels or 're-import track information' in labels:
+                if 'relocate missing file' in labels:
+                    raise ValueError('Contradictory menu.')
+                screen.close_menu(view)
+                return None
             stems = exact(menu, 'Remove stems from Collection')['point']
             missing = exact(menu, 'Relocate Missing File')['point']
             if not (12 <= stems[1]-command[1] <= 45 and 12 <= missing[1]-stems[1] <= 45
@@ -351,9 +381,8 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     except ValueError as exc:
         labels = [(r['text'], r['confidence']) for r in menu]
         raise ValueError(f'{exc} Menu OCR: {labels}') from exc
-    if previous == view:
-        raise ValueError('No new context menu detected.')
-    screen.verify_selection(exact(selected, 'Title')['point'], point)
+    screen.verify_selection(header, point)
+    screen.verify(view)
     return command, view
 
 
@@ -408,6 +437,8 @@ def remove(batch, row):
             click(screen.pid, command)
             return 'submitted'
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        if not submitted:
+            batch.removal_hold = str(exc)
         batch.log.warning('Mac removal: %s', exc)
         return 'unconfirmed' if submitted else 'deferred: ' + str(exc)
 

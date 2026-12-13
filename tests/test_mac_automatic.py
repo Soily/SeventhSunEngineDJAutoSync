@@ -60,7 +60,7 @@ def test_mac_menu_probe_never_clicks_command(monkeypatch):
     def screen(menu):
         views = iter([([entry('• Collection', 99,365)],1),(column,2),(column,3),([],4),(menu,5)])
         return SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
-                               read=lambda _: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
+                               read=lambda _: next(views), read_popup=lambda *_: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
     assert removal.open_menu(screen([command]), title, probe=True) == ((1140,503),5)
     assert clicks == [((99,365),False),((620,355),True)]
     for menu in ([command,command], [entry('Remove from Playlist',1140,503)],
@@ -88,7 +88,7 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
         footer = [entry(name + ' (1 Track - 0s)',960,970)]
         views = iter([(sidebar,1),(footer,2),(column,3),(column,4),([],5),(menu,6)])
         screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
-                                 read=lambda _: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
+                                 read=lambda _: next(views), read_popup=lambda *_: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
         return removal.open_menu(screen,title,playlist='Techno')
 
     assert run('Techno',[command,collection]) == ((1140,503),6)
@@ -115,7 +115,7 @@ def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
                       ([entry('Collection (7 Tracks - 22m36s)',960,970)],2),
                       (column,3),(column,4),([],5),([entry('Remove from Collection',1140,450)],6)])
         screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
-                                 read=lambda _: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
+                                 read=lambda _: next(views), read_popup=lambda *_: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
         return removal.open_menu(screen, title, cleanup_count=2)
 
     for second in [entry('Perc2 ...',590,390), entry(title,590,356),
@@ -127,77 +127,57 @@ def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
     assert calls[-1] == ((590,355),True)
 
 
-@pytest.mark.parametrize('inks', [('red','white'), ('white','red'), ('red','red'),
-                                 ('white','unknown'), ('white','white')])
-def test_same_title_move_selects_only_missing_row(monkeypatch, inks):
+@pytest.mark.parametrize('first', ['missing','live','ambiguous','stems','both','weak','shifted','duplicate'])
+def test_same_title_collection_menu(monkeypatch, first):
     from engine_dj_auto_sync.macos import removal
     title = 'Perc2 02_Furz.aif'
     def row(text, x, y):
         return dict(text=text, point=(x,y), confidence=1)
-    columns = [row('Title',540,285), row('Artist',795,285)]
-    columns.extend(dict(row(title,590,y),ink=ink) for y,ink in zip((456,490),inks))
+    columns = [row('Title',552,285), row('Artist',795,285),
+               row(title,591,458), row(title,591,492)]
+    missing = [row('Create stems',640,470), row('Remove from Collection',661,496),
+               row('Remove stems from Collection',679,522),
+               row('Relocate Missing File',654,548), row('Auto Relocate All',645,574)]
+    live = missing[:3] + [row('Show in Finder',644,548)]
+    options = dict(missing=missing, live=live, ambiguous=missing[:3], stems=missing[2:],
+                   both=missing+live[-1:], weak=[dict(missing[1],confidence=.5)]+missing[2:],
+                   shifted=missing[:3]+[row('Relocate Missing File',654,700)],
+                   duplicate=missing+missing[1:2])
     views = iter([([row('Collection',99,365)],1),
                   ([row('Collection (6 Tracks - 22m36s)',960,970)],2),
-                  (columns,3),(columns,4),([],5),([row('Remove from Collection',1140,545),row('Remove stems from Collection',1156,571),row('Relocate Missing File',1136,597)],6)])
+                  (columns,3),(columns,4),([],5),(options[first],6),
+                  (columns,7),([],8),([dict(r,point=(r['point'][0],r['point'][1]+34))
+                                        for r in missing],9)])
+    closed, calls = [], []
     screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
-                             read=lambda _, **kw: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
-    calls = []
+                             read=lambda _: next(views), read_popup=lambda *_: next(views),
+                             close_menu=closed.append, verify_selection=lambda *_: None,
+                             verify=lambda _: None)
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda pid,pos,right=False: calls.append((pos,right)))
-    if sorted(inks) == ['red','white']:
-        removal.open_menu(screen,title,cleanup_count=1,live=True)
-        assert calls[-1] == ((590,(456,490)[inks.index('red')]),True)
+    if first in ('missing','live'):
+        result = removal.open_menu(screen,title,cleanup_count=1,live=True)
+        assert result == (((661,530),9) if first=='live' else ((661,496),6))
+        assert closed == ([6] if first=='live' else [])
     else:
         with pytest.raises(ValueError):
             removal.open_menu(screen,title,cleanup_count=1,live=True)
-        assert calls == [((99,365),False)]
+    assert all(right for _,right in calls[1:])
 
 
-def test_title_colour_original_pixels():
-    from PySide6.QtGui import QImage, QColor
-    from engine_dj_auto_sync.macos.removal import title_colour
-    image = QImage(680,680,QImage.Format.Format_RGB32)
-    row = dict(x=.5,y=.5,width=.14,height=.02)
-    for colour, expected in [('#ea4141','red'),('#eeeeee','white'),('#272727','unknown')]:
-        image.fill(QColor(colour))
-        assert title_colour(image,row) == expected
-    assert title_colour(image,dict(x=.5,y=.5)) == 'unknown'
-
-
-def test_mac_live_title_tolerates_fringe_only_on_protected_row():
-    from PySide6.QtGui import QImage, QColor
-    from engine_dj_auto_sync.macos.removal import title_colour
-    image = QImage(680,682,QImage.Format.Format_RGB32)
-    image.fill(QColor('#171717'))
-    row = dict(x=.47886297368946196,y=.35465116277940845,
-               width=.153061227237477,height=.02325581385592912)
-    for x in range(300,350):
-        image.setPixelColor(x,242,QColor('#909090'))
-    image.setPixelColor(302,241,QColor('#e44242'))
-    assert title_colour(image,row) == 'white'
-    assert row['pixels']['red'] == 1 and row['pixels']['neutral'] == 50
-    for x in range(300,350):
-        image.setPixelColor(x,241,QColor('#e44242'))
-    assert title_colour(image,row) == 'unknown'
-
-
-@pytest.mark.parametrize('red,white,height,expected', [
-    (165, 0, 0.0218023261, 'red'),
-    (42, 63, 0.0232558139, 'white'),
-    (63, 63, 0.0232558139, 'unknown'),
-    (10, 30, 0.0232558139, 'unknown'),
-    (165, 1, 0.0218023261, 'unknown'),
-])
-def test_mac_same_name_pixel_counts(red, white, height, expected):
-    from PySide6.QtGui import QImage, QColor
-    from engine_dj_auto_sync.macos.removal import title_colour
-    image = QImage(680,682,QImage.Format.Format_RGB32)
-    image.fill(QColor('#171717'))
-    row = dict(x=.4788629737,y=.3546511628,width=.1530612272,height=height)
-    for i in range(red + white):
-        image.setPixelColor(300+i%50, 240+i//50, QColor('#e44242' if i < red else '#eeeeee'))
-    assert title_colour(image,row) == expected
-    assert row['pixels']['red'] == red and row['pixels']['white'] == white
+@pytest.mark.parametrize('scale',[1,2])
+def test_isolate_popup_from_surrounding_title(scale):
+    from PySide6.QtGui import QImage, QColor, QPainter
+    from engine_dj_auto_sync.macos.removal import popup_bounds
+    image = QImage(330*scale,260*scale,QImage.Format.Format_RGB32)
+    image.fill(QColor('#151515'))
+    region = (591,458,330,260)
+    assert popup_bounds(image,region) == region
+    painter = QPainter(image)
+    painter.scale(scale,scale)
+    painter.fillRect(0,0,176,130,QColor('#444444'))
+    painter.end()
+    assert popup_bounds(image,region) == (591,458,176,130)
 
 
 def test_single_visible_selection():

@@ -606,3 +606,26 @@ def test_review_two_old_paths_preserves_other_playlists(library, tmp_path, monke
     assert not reconcile(batch, store)
     assert len(clicks) == 2 and not store.cleanup_pending()
     assert batch.hierarchy().plan()[0]['correct'] == 1
+
+
+def test_failed_menu_check_does_not_repeat_desktop_actions(library, monkeypatch):
+    cfg, store, batch = library
+    cfg.startup_mode = 'automatic'
+    cfg.auto_import = True
+    service = SyncService(cfg,store.path,logging.getLogger(),ready=lambda:True)
+    service.batch_factory = lambda: batch
+    calls = []
+    def fail_menu(batch, store):
+        calls.append(1)
+        batch.removal_hold = 'Menu not verified'
+        return 'deferred'
+    monkeypatch.setattr(service.monitor,'scan_once',lambda:store.apply_scan(ScanResult()))
+    monkeypatch.setattr(batch,'run',lambda *args,**kw:0)
+    monkeypatch.setattr('engine_dj_auto_sync.removal.reconcile',fail_menu)
+    service.cycle()
+    service.cycle()
+    assert calls == [1]
+    assert 'Run cycle now' in service.runtime.status()['detail']
+    service.run_now()
+    service.cycle()
+    assert calls == [1,1]
