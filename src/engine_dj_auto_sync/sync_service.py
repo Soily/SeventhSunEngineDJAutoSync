@@ -86,6 +86,7 @@ class SyncService:
         self.stop_event, self.wake_event, self.retry_event = Event(), Event(), Event()
         self.on_change = lambda: None
         self.removal_hold = None
+        self._last_removal_reason = None
         self.block_reason = (lambda: None if ready() else 'Interactive desktop unavailable or recent input.') if ready is not None else (lambda: desktop_block_reason(config.minimum_idle_seconds))
         self.ready = lambda: self.block_reason() is None
         self.batch_factory = batch_factory or self.native_batch
@@ -133,6 +134,13 @@ class SyncService:
         store = self.monitor.store
         if isinstance(store, LibraryStore):
             store.activity('Reconcile', 'Deferred' if code else 'Check complete', time.monotonic()-started)
+        if (not code and isinstance(store, LibraryStore) and isinstance(batch, HierarchyBatch)
+                and getattr(batch, 'supports_removal', True) and self.config.remove_missing
+                and self.runtime.mode() == 'automatic'):
+            from .removal import refresh_managed_scope
+            refresh_managed_scope(batch, store)
+            # Registration can discover missing records during this very cycle.
+            counts = store.status()
         verified = 0
         if (not code and getattr(batch, 'supports_removal', True) and self.config.remove_missing
                 and (counts.get('managed_missing') or (isinstance(store, LibraryStore) and store.cleanup_pending()))
@@ -150,8 +158,12 @@ class SyncService:
             counts = store.status()
             verified = before - counts['managed_missing']
             if reason:
+                if reason != self._last_removal_reason:
+                    self.log.info('Removal pending: %s', reason)
+                self._last_removal_reason = reason
                 self.runtime.publish('waiting', reason, counts)
                 return
+            self._last_removal_reason = None
         if verified > 0:
             self.runtime.publish('idle', f'Removal or playlist absence verified for {verified} managed track(s).', counts)
             return

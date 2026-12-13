@@ -49,6 +49,9 @@ class LibraryStore:
             if 'primary_uuid' not in {row[1] for row in db.execute('PRAGMA table_info(managed_tracks)')}:
                 db.execute('ALTER TABLE managed_tracks ADD COLUMN primary_uuid TEXT')
 
+            if 'recovered_history' not in {row[1] for row in db.execute('PRAGMA table_info(managed_tracks)')}:
+                db.execute('ALTER TABLE managed_tracks ADD COLUMN recovered_history INTEGER NOT NULL DEFAULT 0')
+
             db.execute("""CREATE TABLE IF NOT EXISTS activity (
                 at REAL, operation TEXT, detail TEXT, seconds REAL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS removal_attempt (
@@ -177,7 +180,7 @@ class LibraryStore:
                     (SELECT path_key FROM music_files WHERE status='removed')
             """, (now,))
             db.execute("""
-                UPDATE managed_tracks SET missing_since = NULL
+                UPDATE managed_tracks SET missing_since = NULL, recovered_history = 0
                 WHERE missing_since IS NOT NULL AND path_key IN
                     (SELECT path_key FROM music_files WHERE status!='removed')
             """)

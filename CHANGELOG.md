@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Register verified existing source/playlist identities, and recover previously stable missing paths with exact original playlist membership, so earlier imports do not leave unmanaged orphan entries. Preserve the removal grace period and live identity checks.
+
 - Recover interrupted legacy playlist-only moves by transferring verified surviving old identities to the Collection cleanup journal instead of leaving them blocked by stale removal attempts.
 
 - Complete managed move and rename removal using the native Remove from Collection command on Windows and macOS, including additional playlist references. Verify the replacement and complete old identity absence; retain legacy cleanup and unconfirmed-action evidence.

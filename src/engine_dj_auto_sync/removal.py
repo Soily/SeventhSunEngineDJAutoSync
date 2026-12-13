@@ -21,7 +21,7 @@ def candidates(store, cfg, now=None):
     now = time.time() if now is None else now
     with closing(store._connect()) as db:
         rows = db.execute("""
-            SELECT m.*, f.path, f.size, f.modified_ns, a.track AS submitted
+            SELECT m.*, f.path, f.size, f.modified_ns, f.last_seen, a.track AS submitted
             FROM managed_tracks m JOIN music_files f USING(path_key)
             LEFT JOIN removal_attempt a ON a.uuid=m.database_uuid AND a.track=m.track_id
             WHERE m.missing_since IS NOT NULL AND f.status='removed'
@@ -49,6 +49,11 @@ def candidates(store, cfg, now=None):
             new, since = possible[0]
             same_scan = since == row['missing_since'] and missing[row['size'], row['modified_ns']] == 1
             row = dict(row, move_to=new, paired_scan=same_scan)
+            # A recovered historical source was seen before the unique replacement.
+            # It has independent deletion authority (verified scoped missing path),
+            # so the first observed move need not have been journalled in one scan.
+            if row['recovered_history'] and row['last_seen'] < since and missing[row['size'], row['modified_ns']] == 1:
+                row['reviewed_history'] = True
         yield row, reason
 
 
@@ -89,6 +94,83 @@ def check_source(batch, row):
     except FileNotFoundError:
         return ''
     return 'Source present again'
+
+
+def refresh_managed_scope(batch, store, now=None):
+    """Register verified source/playlist identities, including earlier imports.
+
+    Never infer authority from a title, Collection presence, or a foreign playlist.
+    Historical recovery requires a previously stable inventory file, its exact
+    old direct membership, an accessible source and present-day path absence.
+    No Engine DJ database writes or native UI actions occur here.
+    """
+    if not batch.cfg.remove_missing:
+        return 0
+    now = time.time() if now is None else now
+    with batch_lock(batch.state/'batch.lock'):
+        if batch.request.exists() or batch.legacy_request.exists():
+            return 0
+        h = batch.hierarchy()
+        if len(set(h.library_ids)) != len(h.library_ids):
+            raise ValueError('Duplicate Engine database UUID.')
+        registered = recovered = 0
+        with closing(store._connect()) as db, db:
+            managed = db.execute('SELECT path_key,database_uuid,track_id FROM managed_tracks').fetchall()
+            known_paths = {r[0] for r in managed}
+            known_ids = {(r[1], r[2]) for r in managed}
+            known_ids.update((r[0],r[1]) for r in db.execute('SELECT uuid,track FROM move_cleanup UNION SELECT uuid,track FROM removal_attempt'))
+            files = db.execute("SELECT * FROM music_files").fetchall()
+            path_counts = Counter(batch.mapper.comparison_key(f['path']) for f in files)
+            for f in files:
+                if f['status'] not in ('ready', 'removed') or f['size'] <= 0:
+                    continue
+                if path_counts[batch.mapper.comparison_key(f['path'])] != 1:
+                    continue
+                if f['path_key'] in known_paths:
+                    continue
+                key = batch.mapper.comparison_key(f['path'])
+                matches = h.index.get(key, [])
+                if len(matches) != 1 or matches[0].size != f['size'] or matches[0].identity in known_ids:
+                    continue
+                identity = matches[0].identity
+                historical = f['status'] == 'removed'
+                if not historical:
+                    row = h.rows.get(key)
+                    if not row or not h.verified(row):
+                        continue
+                    root = row['root']
+                else:
+                    if f['last_seen'] - f['stable_since'] < batch.cfg.file_stability_seconds:
+                        continue
+                    root = next((r for r,_ in h.roots if r != key and within(key,r,batch.mapper.paths.sep)), None)
+                    if root is None:
+                        continue
+                    paths = batch.mapper.paths
+                    relative = paths.relpath(batch.mapper.map_path(f['path']), root)
+                    parent = paths.dirname(relative)
+                    destination = list(h.base[root]) + (parent.split(paths.sep) if parent else [])
+                    playlist = h.resolve(destination)
+                    if playlist is None or identity not in h.primary.memberships.get(playlist, set()):
+                        continue
+                    try:
+                        if check_source(batch, dict(f, source_root=root)):
+                            continue
+                    except OSError:
+                        continue
+                db.execute("""INSERT INTO managed_tracks
+                    (path_key,database_uuid,track_id,root_id,source_root,primary_uuid,missing_since,recovered_history)
+                    VALUES (?,?,?,?,?,?,?,?)""", (f['path_key'], *identity, h.root, root,
+                        h.primary.uuid.lower(), now if historical else None, int(historical)))
+                known_paths.add(f['path_key'])
+                known_ids.add(identity)
+                registered += 1
+                recovered += int(historical)
+                if historical:
+                    batch.log.info('Recovered previously scanned missing playlist record: %s', f['path'])
+        if registered:
+            batch.log.info('Verified sync scope: %d newly managed tracks (%d historical missing)', registered, recovered)
+            store.activity('Verified sync scope', f'{registered} newly managed tracks; {recovered} historical missing')
+        return registered
 
 
 def native_remove(batch, row):

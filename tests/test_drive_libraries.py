@@ -351,3 +351,25 @@ for stage in ('menu','dialog'):
                                      SimpleNamespace(log=logging.getLogger()), 7, 0)
     assert result.returncode == (0 if allow else 10)
     assert checks == ([7,7] if allow else [7])
+
+def test_existing_windows_track_registered_after_verified_import_check(drives):
+    from engine_dj_auto_sync.removal import refresh_managed_scope
+    batch,store,_,_ = drives
+    assert batch.run(10) == 0  # Old request alone did not establish ownership.
+    assert refresh_managed_scope(batch,store,now=50) == 1
+    assert refresh_managed_scope(batch,store,now=50) == 0
+    store.apply_scan(ScanResult(),now=80)
+    assert store.status()['managed_missing'] == 1
+
+
+def test_windows_historical_missing_requires_exact_membership(drives,monkeypatch):
+    from engine_dj_auto_sync.removal import refresh_managed_scope
+    batch,store,primary,_ = drives
+    assert batch.run(10) == 0
+    store.apply_scan(ScanResult(),now=80)
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_:'')
+    execute(primary,'UPDATE PlaylistEntity SET listId=1')
+    assert refresh_managed_scope(batch,store,now=80) == 0
+    execute(primary,'UPDATE PlaylistEntity SET listId=2')
+    assert refresh_managed_scope(batch,store,now=80) == 1
+    assert store.status()['managed_missing'] == 1

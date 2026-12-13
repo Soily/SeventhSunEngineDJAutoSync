@@ -130,7 +130,9 @@ again during verification, including after a folder import. Explicitly configure
 any additional libraries on network shares. An already submitted import can be
 confirmed when a secondary database is added, provided its exact membership,
 source and primary target still match. A database discovered after submission
-cannot establish that AutoSync created the track, so it remains unmanaged.
+cannot establish that AutoSync created the track from the old request alone.
+The subsequent scope check independently registers exact, verified source and
+playlist identities.
 
 Use any single monitor for the visible Engine DJ window. Other applications
 can run on other monitors. Keep the window stable during native actions.
@@ -168,9 +170,14 @@ selected mode and may import in Automatic Sync. Check the actual operation
 before performing. A mode change does not cancel an in-flight delivery.
 
 Stable files are inventory entries, not verified Engine DJ memberships.
-**Managed missing** counts records from newly verified AutoSync imports whose
-paths have disappeared from a complete scan. Earlier imports have no ownership
-history. A move, a filter change or an empty mount point can also hide a path.
+**Managed missing** counts verified source/playlist identities whose paths have
+disappeared from a complete scan. With removal enabled, existing stable tracks
+that already match their exact destination playlist are also managed. Earlier
+missing paths can be recovered from stable inventory history if the exact old
+identity, byte count and original direct playlist membership are still present
+and the configured source is accessible. The removal grace period starts at
+registration for recovered missing paths. Foreign and unobserved tracks are not
+adopted. A move, a filter change or an empty mount point can also hide a path.
 **Before upgrading a live installation**, select Performance Mode, wait for
 the current operation to end and exit safely. Back up the Engine DJ library.
 
@@ -219,7 +226,9 @@ same byte count and modification time. A rename also requires an unchanged
 extension, a unique old/new pair in one scan, distinct database identities and
 an exclusive old filename match in the playlist. After the grace period it
 verifies the new direct membership and searches inside the old playlist.
-The worker selects only Remove from Collection after verifying the original
+A recovered historical missing path can use a unique, later verified replacement
+with matching size and modification time, even if its move was not journalled
+in one scan. The worker selects only Remove from Collection after verifying the original
 track and replacement again. Success requires the old Track and all PlaylistEntity
 references to disappear and the replacement membership to remain correct.
 Unconfirmed clicks are never automatically repeated.

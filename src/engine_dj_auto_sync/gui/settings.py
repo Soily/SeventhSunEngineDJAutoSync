@@ -159,7 +159,8 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
-        removal_help = ('Automatic Sync removes missing managed tracks. After a verified move, '
+        removal_help = ('Automatic Sync manages verified source and playlist matches, including earlier imports. '
+                        'It removes missing managed tracks. After a verified move, '
                         'the old Collection entry and all of its playlist references are removed. '
                         'Source files are never deleted.')
         if sys.platform == 'darwin':
