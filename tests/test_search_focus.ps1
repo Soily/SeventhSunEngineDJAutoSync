@@ -33,3 +33,14 @@ foreach ($labels in @(@($stems),@($remove,$remove,$stems),@($remove))) {
     try { Get-RemovalPoint $labels } catch { $rejected = $true }
     if (!$rejected) { throw 'Ambiguous or incomplete menu accepted.' }
 }
+
+$sidebar = [Drawing.Rectangle]::new(50,400,280,500)
+$label = [pscustomobject]@{Name='> Collection +';Y=460;Point=[Drawing.Point]::new(120,460)}
+if (!(Find-CollectionLabel @($label) $sidebar 40).Equals($label.Point)) { throw 'Collection with icons missed.' }
+$label.Name = 'My Collection'
+if (Find-CollectionLabel @($label) $sidebar 40) { throw 'Playlist mistaken for Collection.' }
+$label.Name = 'Collection'
+$label.Y = 700
+if (Find-CollectionLabel @($label) $sidebar 40) { throw 'Nested playlist accepted.' }
+if (Test-CollectionFooter @([pscustomobject]@{Raw='NAS Music (11944 Tracks)'})) { throw 'Playlist footer accepted.' }
+if (!(Test-CollectionFooter @([pscustomobject]@{Raw='Collection (15,699 Tracks)'}))) { throw 'Collection footer rejected.' }
