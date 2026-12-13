@@ -62,17 +62,17 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ('sss-tracks-' + [guid]::NewGuid().
 [void][IO.Directory]::CreateDirectory($temp)
 $png = Join-Path $temp 'table.png'
 $json = Join-Path $temp 'words.json'
-$raw = $large = $stream = $bitmap = $null
+$stream = $bitmap = $null
 try {
-    $raw = [Drawing.Bitmap]::new($area.Width,$area.Height)
-    $large = [Drawing.Bitmap]::new($width,$height)
     Assert-TrackView
-    $g = [Drawing.Graphics]::FromImage($raw)
-    try { $g.CopyFromScreen($area.Location,[Drawing.Point]::Empty,$area.Size) } finally { $g.Dispose() }
+    $result = Join-Path $temp 'capture.json'
+    $region = @($area.Left, $area.Top, $area.Width, $area.Height, $width, $height)
+    & .\.venv\Scripts\python.exe .\scripts\Capture-Desktop.py $png $result @region
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $result)) { throw 'Screen capture helper could not run.' }
+    $capture = Get-Content -LiteralPath $result -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (!$capture.success) { throw "Screen capture failed for $area in session $session. $($capture.error)" }
     Assert-TrackView
-    $g = [Drawing.Graphics]::FromImage($large)
-    try { $g.DrawImage($raw,0,0,$width,$height) } finally { $g.Dispose() }
-    $large.Save($png,[Drawing.Imaging.ImageFormat]::Png)
+    "Screen capture: $($capture.width)x$($capture.height) | $($capture.bytes) bytes"
     $file = Await-Ocr ([Windows.Storage.StorageFile]::GetFileFromPathAsync($png)) ([Windows.Storage.StorageFile])
     $stream = Await-Ocr ($file.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
     $decoder = Await-Ocr ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
@@ -92,6 +92,6 @@ try {
     if ($LASTEXITCODE) { throw ($analysis -join [Environment]::NewLine) }
     $analysis
 } finally {
-    foreach ($resource in @($bitmap,$stream,$large,$raw)) { if ($resource) { $resource.Dispose() } }
+    foreach ($resource in @($bitmap,$stream)) { if ($resource) { $resource.Dispose() } }
     Remove-Item -LiteralPath $temp -Recurse -Force
 }

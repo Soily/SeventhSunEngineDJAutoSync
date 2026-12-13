@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0.dev6 - Track OCR capture fix
+
+- Use the existing Screen capture helper for the track table instead of Graphics.CopyFromScreen. Only the table crop is saved temporarily for OCR.
+- Account for negative monitor origins and reject blank or out-of-bounds crops. Retain the original Screen task interface.
+
 ## 0.5.0.dev5 - Read-only track OCR diagnostic
 
 - Add a VS Code task for Windows table recognition using the existing interactive SSH runner and playlist anchors.
