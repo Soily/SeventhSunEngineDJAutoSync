@@ -46,6 +46,9 @@ class LibraryStore:
                 )
             """)
 
+            if 'primary_uuid' not in {row[1] for row in db.execute('PRAGMA table_info(managed_tracks)')}:
+                db.execute('ALTER TABLE managed_tracks ADD COLUMN primary_uuid TEXT')
+
             db.execute("""CREATE TABLE IF NOT EXISTS activity (
                 at REAL, operation TEXT, detail TEXT, seconds REAL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS removal_attempt (
@@ -56,13 +59,13 @@ class LibraryStore:
             db.execute("INSERT INTO activity VALUES (?,?,?,?)",
                        (time.time(), operation, detail, seconds))
 
-    def record_imports(self, records):
+    def record_imports(self, records, primary_uuid=None):
         with closing(self._connect()) as db, db:
             db.executemany("""
                 INSERT OR REPLACE INTO managed_tracks
-                (path_key, database_uuid, track_id, root_id, source_root)
-                VALUES (?, ?, ?, ?, ?)
-            """, records)
+                (path_key, database_uuid, track_id, root_id, source_root, primary_uuid)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, [(*record, primary_uuid) for record in records])
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=30)

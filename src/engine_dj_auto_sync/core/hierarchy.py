@@ -11,6 +11,7 @@ class Hierarchy:
     def __init__(self, cfg, mapper, inventory, snapshots):
         self.cfg, self.mapper = cfg, mapper
         self.primary = snapshots[0]
+        self.library_ids = [s.uuid.lower() for s in snapshots]
         if len(self.primary.playlist_ids) != 1:
             raise ValueError('Expected one configured target playlist.')
         self.root = self.primary.playlist_ids[0]

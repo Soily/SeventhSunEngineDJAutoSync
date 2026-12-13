@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from .core.config import AppConfig
+from .core.config import AppConfig, source_databases
 from .core.library_compare import compare, read_engine, read_inventory
 from .core.path_mapper import PathMapper, PathMapping
 from .core.library_store import LibraryStore
@@ -116,8 +116,12 @@ class ImportBatch:
     def snapshot(self):
         inventory = read_inventory(self.inventory)
         inventory = [r for r in inventory if any(inside(self.mapper.comparison_key(r[0]), root) for root in self.roots)]
+        paths = source_databases(self.cfg.engine_databases, self.cfg.music_folders)
+        if paths != getattr(self, '_paths', self.cfg.engine_databases):
+            self.log.info('Engine database search order: %s', paths)
+        self._paths = paths
         snaps = [read_engine(p, self.mapper, self.cfg.target_playlist if i == 0 else '', self.cfg.target_playlist_id if i == 0 else -1)
-                 for i,p in enumerate(self.cfg.engine_databases)]
+                 for i,p in enumerate(paths)]
         check_target(self.cfg, snaps[0])
         counts, queue = compare(inventory, snaps, self.mapper, self.cfg.music_folders)
         return inventory, snaps, counts, queue

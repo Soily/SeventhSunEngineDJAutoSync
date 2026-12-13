@@ -2,13 +2,27 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-[Version 0.5.0 release notes](ReleaseNotes/v0.5.0.md) · Independent software by Seventh Sun Studio.
+[Version 0.5.1 release notes](ReleaseNotes/v0.5.1.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
 **Settings → Removal**. By default, AutoSync can remove missing tracks it has
 imported from the Collection after a 60-second grace period. This can affect
 all playlists containing those tracks. Windows automation depends on the
 Engine DJ version, language and display setup.
+
+## Local drives and monitors
+
+On Windows, keep the playlist database first. Setup and the worker also look for
+`\Engine Library\Database2\m.db` on each local source drive. The worker checks
+again during verification, including after a folder import. Explicitly configure
+any additional libraries on network shares. An already submitted import can be
+confirmed when a secondary database is added, provided its exact membership,
+source and primary target still match. A database discovered after submission
+cannot establish that AutoSync created the track, so it remains unmanaged.
+
+Use any single monitor for the visible Engine DJ window. Other applications
+can run on other monitors. Keep the window stable during native actions.
+With multiple displays the worker preserves the Windows resolution layout.
 
 ## Desktop dashboard
 

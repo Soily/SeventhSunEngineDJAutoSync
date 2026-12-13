@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from .core.config import source_databases
 from .core.library_compare import compare, read_engine, read_inventory
 from .core.path_mapper import PathMapper, PathMapping
 
@@ -24,7 +25,7 @@ def main(argv=None):
         cfg = json.loads(args.config.read_text(encoding='utf-8-sig'))
         args.database = args.database or Path(cfg.get('inventory_database','data/library.db'))
         mapper = PathMapper([PathMapping(**m) for m in cfg.get('path_mappings',[])])
-        paths = args.engine_db or [Path(p) for p in cfg.get('engine_databases',[])]
+        paths = args.engine_db or [Path(p) for p in source_databases(cfg.get('engine_databases',[]), cfg.get('music_folders',[]))]
         if not paths: raise ValueError('Configure engine_databases (primary database first).')
         playlist = args.playlist or cfg.get('target_playlist','NAS Music')
         if args.queue and args.queue.resolve() in {p.resolve() for p in [args.config,args.database,*paths]}:

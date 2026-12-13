@@ -31,7 +31,7 @@ $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.Aut
 $button = $ui.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
 $bounds = $ui.Current.BoundingRectangle
 $top = [int][Math]::Floor($button.Current.BoundingRectangle.Top)
-$right = [int][Math]::Floor($bounds.Right) - [System.Windows.Forms.SystemInformation]::FrameBorderSize.Width
+$right = ([SssAutoDrop]::ClientArea($app.MainWindowHandle)).Right
 $area = [Drawing.Rectangle]::FromLTRB($sidebar.Right,$top,$right,$sidebar.Bottom)
 $head = $sidebar.Top - $top
 if ($area.Width -le 0 -or $area.Height -le $head -or $head -le 0 -or

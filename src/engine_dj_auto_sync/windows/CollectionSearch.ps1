@@ -64,7 +64,12 @@ function Open-CollectionView([int]$enginePid,$sidebar,$footer,[int]$height) {
 
 function Invoke-CollectionSearch {
     $sidebar = [SssAutoDrop]::PlaylistRegion($processId)
-    $bounds = $window.Current.BoundingRectangle
+    $hwnd = $engine[0].MainWindowHandle
+    $bounds = [SssAutoDrop]::ClientArea($hwnd)
+    $monitor = [Windows.Forms.Screen]::FromHandle($hwnd)
+    if (!$monitor.Bounds.Contains($bounds) -or !$bounds.Contains($sidebar)) {
+        throw 'Keep the Engine DJ client area visible on one monitor.'
+    }
     $height = [int]$box.Height
     $rowPoint = [Drawing.Point]::new(
         [int]($sidebar.Right + ($bounds.Right-$sidebar.Right)/4),
@@ -96,6 +101,7 @@ function Invoke-CollectionSearch {
         }
         Start-Sleep -Milliseconds 700
         Assert-OneTrack @(Read-RegionLabels $processId $footer)
+        if (!([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) { throw 'Engine DJ moved during search.' }
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$false)
         Start-Sleep -Milliseconds 250
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$true)
@@ -104,7 +110,7 @@ function Invoke-CollectionSearch {
         $command = Get-RemovalPoint @(Read-RegionLabels $processId $menu)
         Assert-OneTrack @(Read-RegionLabels $processId $footer)
         $again = Get-RemovalPoint @(Read-RegionLabels $processId $menu)
-        if (!$command.Equals($again) -or !$window.Current.BoundingRectangle.Equals($bounds)) {
+        if (!$command.Equals($again) -or !([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) {
             throw 'Menu or window changed.'
         }
         if ($Probe) {

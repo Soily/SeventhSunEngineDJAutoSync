@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 - Source drives and multiple monitors
+
+- Discover Engine libraries on local Windows source drives and verify pending imports across databases without resubmission.
+- Bind new managed tracks to both the track database and the primary playlist library. Require proof of absence from both before clearing ownership.
+- Use monitor-specific coordinates for native search, capture and drag-and-drop. Preserve resolution when multiple monitors are active.
+- Respect the inventory override in first setup and clarify the optional playlist prefix. New setups start without a preset playlist.
+
 ## 0.5.0 - Dev05 desktop application
 
 - Configure music sources, playlist destinations, database priority and sync settings in the desktop setup assistant and dashboard.

@@ -135,7 +135,7 @@ class Dashboard(QMainWindow):
             grid.setColumnStretch(i, 1)
         line = QHBoxLayout()
         layout.addLayout(line)
-        for title, callback in [('Library & monitoring', self.browse), ('Playlists', self.playlists)]:
+        for title, callback in [('Library and monitoring', self.browse), ('Playlists', self.playlists)]:
             button = QPushButton(title)
             button.clicked.connect(callback)
             line.addWidget(button)
@@ -303,6 +303,10 @@ def run_desktop(config_path, override, logger, background):
             if not config.music_folders:
                 if background:
                     raise ValueError('Run gui to configure music sources before unattended startup.')
+                if override is not None:
+                    config.inventory_database = str(override)
+                if not config_path.exists():
+                    config.target_playlist = ''
                 wizard = Settings(config, config_path, wizard=True)
                 if not wizard.exec():
                     return 0

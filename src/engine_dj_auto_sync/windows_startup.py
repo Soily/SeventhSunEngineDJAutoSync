@@ -45,6 +45,8 @@ def display_resolutions():
 
 def set_resolution(resolution):
     u = c.WinDLL('user32', use_last_error=True)
+    if u.GetSystemMetrics(80) > 1:  # SM_CMONITORS
+        raise OSError('Multiple monitors active, preserving the existing display layout.')
     u.EnumDisplaySettingsW.argtypes = [w.LPCWSTR, w.DWORD, c.POINTER(DEVMODE)]
     u.EnumDisplaySettingsW.restype = w.BOOL
     u.ChangeDisplaySettingsW.argtypes = [c.POINTER(DEVMODE), w.DWORD]

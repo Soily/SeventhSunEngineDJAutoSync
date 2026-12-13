@@ -97,7 +97,33 @@ public static class SssAutoDrop {
         }
     }
 
-    public static void InitializeDpi() { SetProcessDPIAware(); }
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+
+    public static void InitializeDpi() {
+        // UI Automation returns physical pixels. PowerShell may already have set process DPI.
+        try {
+            if (SetThreadDpiAwarenessContext(new IntPtr(-4)) != IntPtr.Zero ||
+                SetThreadDpiAwarenessContext(new IntPtr(-3)) != IntPtr.Zero) return;
+        } catch (EntryPointNotFoundException) { }
+        SetProcessDPIAware();
+    }
+
+    public static Rectangle ClientArea(IntPtr hwnd) {
+        NativeRect rect;
+        Point origin = Point.Empty;
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin) ||
+            rect.Right <= 0 || rect.Bottom <= 0 || IsIconic(hwnd))
+            throw new InvalidOperationException("Engine DJ client area unavailable.");
+        return new Rectangle(origin.X, origin.Y, rect.Right, rect.Bottom);
+    }
+
+    public static Point SourcePosition(Rectangle work, Point target, Size size) {
+        if (!work.Contains(target) || size.Width > work.Width || size.Height > work.Height)
+            throw new InvalidOperationException("Import target outside usable monitor area.");
+        return new Point(target.X < work.Left + work.Width/2 ? work.Right-size.Width : work.Left, work.Top);
+    }
     public static bool OwnsPoint(int pid, Point p) { return Owner(p) == (uint)pid; }
     static AutomationElement Anchor(AutomationElement root, string id) {
         var a = root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,id));
@@ -196,7 +222,7 @@ public static class SssAutoDrop {
             form.Text = "Seventh Sun - Automatic Import Probe";
             form.Size = new Size(460,160); form.StartPosition = FormStartPosition.Manual;
             Rectangle initialArea = Screen.FromPoint(target).WorkingArea;
-            form.Location = new Point(target.X < initialArea.Left + initialArea.Width/2 ? initialArea.Right-form.Width : initialArea.Left, initialArea.Top);
+            form.Location = SourcePosition(initialArea, target, form.Size);
             form.TopMost = true;
             Label label = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
             form.Controls.Add(label);
@@ -211,13 +237,14 @@ public static class SssAutoDrop {
                 if (Owner(target) != (uint)enginePid) { result = "Cancelled: target is not Engine DJ"; form.Close(); return; }
                 // Move the small source window away from the captured target.
                 Rectangle area = Screen.FromPoint(target).WorkingArea;
-                form.Location = new Point(target.X < area.Left + area.Width/2 ? area.Right-form.Width : area.Left, area.Top);
+                try { form.Location = SourcePosition(area, target, form.Size); }
+                catch (InvalidOperationException ex) { result = "Cancelled: " + ex.Message; form.Close(); return; }
                 form.Refresh();
                 Point start = label.PointToScreen(new Point(label.Width/2,label.Height/2));
                 if (Owner(start) != (uint)System.Diagnostics.Process.GetCurrentProcess().Id || Owner(target) != (uint)enginePid) {
                     result = "Cancelled: source or target obscured"; form.Close(); return;
                 }
-                if (Control.MouseButtons != MouseButtons.None || !SetCursorPos(start.X,start.Y)) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
+                if (Control.MouseButtons != MouseButtons.None || !SetCursorPos(start.X,start.Y) || Cursor.Position != start) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
                 armed = true; watchdog.Start(); Mouse(2);
             };
             label.MouseDown += delegate(object sender, MouseEventArgs e) {

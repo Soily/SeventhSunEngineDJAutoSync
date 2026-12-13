@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from .core.config import source_databases
 from .core.engine_library import EngineLibraryReader
 from .engine_import import batch_lock, inside
 
@@ -40,13 +41,23 @@ def candidates(store, cfg, now=None):
 
 
 def absent(cfg, row):
-    reader = EngineLibraryReader(cfg.engine_databases[0])
-    with reader.connection() as db:
-        if reader._read_info(db).uuid.lower() != row['database_uuid']:
-            return False
-        return (db.execute('SELECT 1 FROM Track WHERE id=?', (row['track_id'],)).fetchone() is None
-                and db.execute('SELECT 1 FROM PlaylistEntity WHERE lower(databaseUuid)=? AND trackId=?',
-                               (row['database_uuid'], row['track_id'])).fetchone() is None)
+    owner = row['database_uuid']
+    found = False
+    for i, path in enumerate(source_databases(cfg.engine_databases, cfg.music_folders)):
+        reader = EngineLibraryReader(path)
+        with reader.connection() as db:
+            uuid = reader._read_info(db).uuid.lower()
+            if i == 0:
+                if uuid != (row['primary_uuid'] or owner):
+                    return False
+                if db.execute('SELECT 1 FROM PlaylistEntity WHERE lower(databaseUuid)=? AND trackId=?',
+                              (owner, row['track_id'])).fetchone():
+                    return False
+            if uuid == owner:
+                if found or db.execute('SELECT 1 FROM Track WHERE id=?', (row['track_id'],)).fetchone():
+                    return False
+                found = True
+    return found
 
 
 def check_source(batch, row):
@@ -86,7 +97,7 @@ def search_target(cfg, mapper, row=None):
     """Use the verified DB identity for removal. A probe picks a unique sample."""
     from collections import Counter
     tracks = []
-    for path in cfg.engine_databases:
+    for path in source_databases(cfg.engine_databases, cfg.music_folders):
         tracks.extend(EngineLibraryReader(path).tracks())
     def normalized(text):
         return ' '.join(text.casefold().split())
@@ -169,7 +180,7 @@ def reconcile(batch, store, deliver=native_remove):
             if h is None:
                 h = batch.hierarchy()
             identity = (row['database_uuid'], row['track_id'])
-            if h.primary.uuid.lower() != identity[0] or h.root != row['root_id']:
+            if h.primary.uuid.lower() != (row['primary_uuid'] or identity[0]) or h.root != row['root_id']:
                 note = 'Different target library or playlist'
                 continue
             if not absent(cfg, row):

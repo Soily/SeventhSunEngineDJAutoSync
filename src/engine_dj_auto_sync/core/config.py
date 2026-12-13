@@ -1,3 +1,5 @@
+import ntpath
+import os
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,3 +90,38 @@ class AppConfig:
 
         with path.open("w", encoding="utf-8") as file:
             json.dump(asdict(self), file, indent=4)
+
+
+def source_databases(configured, folders):
+    """Keep playlist authority explicit. Discover only local Windows source volumes."""
+    paths = list(configured)
+    if os.name != 'nt' or not paths:
+        return paths
+    return append_drive_databases(paths, folders, local_database)
+
+
+def local_database(path):
+    import ctypes
+    # Avoid probing mapped network drives. Removable media can hold Engine tracks.
+    if ctypes.windll.kernel32.GetDriveTypeW(ntpath.splitdrive(path)[0] + '\\') not in (2, 3):
+        return False
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def append_drive_databases(paths, folders, available):
+    result = list(paths)
+    seen = {ntpath.normcase(ntpath.normpath(p)) for p in paths}
+    for folder in folders:
+        drive, tail = ntpath.splitdrive(folder)
+        if len(drive) != 2 or not drive.endswith(':') or not tail.startswith(('\\', '/')):
+            continue
+        path = drive + r'\Engine Library\Database2\m.db'
+        key = ntpath.normcase(path)
+        if key not in seen and available(path):
+            result.append(path)
+        seen.add(key)
+    return result

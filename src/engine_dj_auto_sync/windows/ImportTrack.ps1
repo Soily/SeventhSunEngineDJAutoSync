@@ -8,7 +8,7 @@ try {
     $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
     $engine = @(Get-Process -Name 'Engine DJ' | Where-Object SessionId -eq $session)
     if ($session -eq 0 -or $engine.Count -ne 1) { throw 'Expected one Engine DJ process in the interactive session.' }
-    Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
+    Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs = @('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
     Add-Type -Path (Join-Path $PSScriptRoot 'AutoDrop.cs') -ReferencedAssemblies $refs
     [SssAutoDrop]::InitializeDpi()
@@ -46,6 +46,8 @@ try {
         $resolver = [Func[int,string,System.Drawing.Point]] { param($pidValue,$nameValue) Find-OcrTarget $pidValue $nameValue }
     }
     Write-Output "Preflight target: $point"
+    $display = [Windows.Forms.Screen]::FromPoint($point)
+    Write-Output "Engine DJ monitor: $($display.DeviceName) $($display.Bounds)"
     $started = $true
     $result = [SssAutoDrop]::Run($file.FullName, $engine[0].Id, $item.playlist, $resolver)
     Write-Output $result

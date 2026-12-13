@@ -55,11 +55,12 @@ class HierarchyBatch(ImportBatch):
         for row in item['rows']:
             if row['key'] in new_keys:
                 uuid, track_id = hierarchy.index[row['key']][0].identity
-                if uuid == hierarchy.primary.uuid.lower():
+                # Never infer ownership from a database first seen after delivery.
+                if uuid in item.get('checked_libraries', [hierarchy.primary.uuid.lower()]):
                     records.append((LibraryStore.path_key(row['path']), uuid, track_id,
                                     hierarchy.root, row['root']))
         if records:
-            LibraryStore(self.inventory).record_imports(records)
+            LibraryStore(self.inventory).record_imports(records, hierarchy.primary.uuid.lower())
         LibraryStore(self.inventory).activity('Verified import', f"{len(item['rows'])} memberships • {len(records)} new managed tracks")
 
 
@@ -88,9 +89,16 @@ class HierarchyBatch(ImportBatch):
                 self.log.info('Hierarchy: %s',counts)
                 if self.request.exists():
                     item=json.loads(self.request.read_text(encoding='utf-8'))
-                    if item['binding']!=self.binding or item['database_uuid']!=h.primary.uuid or item['root_id']!=h.root:
+                    prior = item['binding']
+                    old_paths = prior['engine_databases']
+                    # Extra read-only libraries may confirm a delivery, never authorize replay.
+                    verified = bool(item['rows']) and all(h.verified(r) for r in item['rows'])
+                    compatible = (old_paths and self.binding['engine_databases'][:len(old_paths)] == old_paths
+                                  and prior == dict(self.binding, engine_databases=old_paths))
+                    if (item['database_uuid'] != h.primary.uuid or item['root_id'] != h.root
+                            or (prior != self.binding and not (compatible and verified))):
                         raise ValueError('Pending hierarchy request belongs to another configuration; retained.')
-                    if all(h.verified(r) for r in item['rows']):
+                    if verified:
                         self.remember_verified(item, h)
                         self.request.unlink(); completed+=len(item['rows']); self.log.info('SUCCESS: pending hierarchy delivery verified.'); continue
                     if item['phase']=='submitted' and not retry_unconfirmed:
@@ -112,6 +120,7 @@ class HierarchyBatch(ImportBatch):
                     self.log.info('Hierarchy changed before submission; replanning.'); return 0
                 if not self.can_submit(): return 0
                 item['navigation']=matches[0]['navigation']
+                item['checked_libraries'] = fresh.library_ids
                 item['new_keys'] = [r['key'] for r in item['rows'] if not fresh.index.get(r['key'])]
                 item['phase']='submitted'; atomic_json(self.request,item)
                 self.log.info('Submitting %s %s to %s',item['kind'],item['music_file'],' / '.join(n['name'] for n in item['navigation']))

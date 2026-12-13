@@ -44,3 +44,14 @@ $label.Y = 700
 if (Find-CollectionLabel @($label) $sidebar 40) { throw 'Nested playlist accepted.' }
 if (Test-CollectionFooter @([pscustomobject]@{Raw='NAS Music (11944 Tracks)'})) { throw 'Playlist footer accepted.' }
 if (!(Test-CollectionFooter @([pscustomobject]@{Raw='Collection (15,699 Tracks)'}))) { throw 'Collection footer rejected.' }
+
+foreach ($origin in @([Drawing.Point]::new(-1920,0),[Drawing.Point]::new(0,-1440),[Drawing.Point]::new(3840,300))) {
+    $work = [Drawing.Rectangle]::new($origin,[Drawing.Size]::new(1920,1040))
+    $size = [Drawing.Size]::new(460,160)
+    foreach ($dx in @(150,1700)) {
+        $target = [Drawing.Point]::new($origin.X+$dx,$origin.Y+80)
+        $location = [SssAutoDrop]::SourcePosition($work,$target,$size)
+        $form = [Drawing.Rectangle]::new($location,$size)
+        if (!$work.Contains($form) -or $form.Contains($target)) { throw 'Import window misplaced.' }
+    }
+}

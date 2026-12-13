@@ -8,12 +8,16 @@ from datetime import datetime
 
 def capture(region=None):
     from PIL import ImageGrab
-    if region is None:
-        return ImageGrab.grab(all_screens=True).convert('RGB')
-
     import ctypes
     user = ctypes.windll.user32
-    user.SetProcessDPIAware()
+    try:
+        user.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        if not user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4)):
+            user.SetProcessDPIAware()
+    except AttributeError:
+        user.SetProcessDPIAware()
+    if region is None:
+        return ImageGrab.grab(all_screens=True).convert('RGB')
     origin = (user.GetSystemMetrics(76), user.GetSystemMetrics(77))
     desktop = ImageGrab.grab(all_screens=True)
     return crop_table(desktop, origin, region)

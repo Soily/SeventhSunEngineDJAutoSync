@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from .browser import Playlists
 from ..core.engine_library import EngineLibraryReader
+from ..core.config import source_databases
 from ..core.setup import discover_executable, validate, save_settings
 
 
@@ -124,7 +125,7 @@ class Settings(QDialog):
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.fields = {}
 
-        form = self.page('Music sources', 'Add local or mounted folders. An optional playlist prefix uses / between existing playlist levels.')
+        form = self.page('Music sources', 'Add local or mounted folders. Leave Playlist prefix empty for the target itself. Only enter existing subplaylists below it, separated by /.')
         self.prefixes = cfg.source_playlist_paths
         self.sources = Rows(['Music folder', 'Playlist prefix'],
                             [[p, '/'.join(cfg.source_playlist_paths.get(p, []))] for p in cfg.music_folders], 'folder')
@@ -252,8 +253,19 @@ class Settings(QDialog):
         db = Path(music)/'Engine Library'/'Database2'/'m.db'
         if not self.databases.table.rowCount() and db.is_file():
             self.databases.add([str(db)])
+        self.detect_sources()
         if not silent and not self.databases.table.rowCount():
             QMessageBox.information(self, 'Discovery', 'No database found in Music. Browse to your m.db file.')
+
+    def detect_sources(self):
+        try:
+            paths = [r[0] for r in self.databases.values()]
+            folders = [r[0] for r in self.sources.values()]
+            for path in source_databases(paths, folders)[len(paths):]:
+                self.databases.add([path])
+        except (ValueError, OSError):
+            # Incomplete edits are validated on submit.
+            return
 
     def playlists(self):
         try:
@@ -275,6 +287,8 @@ class Settings(QDialog):
             QMessageBox.warning(self, 'Database check', str(exc))
 
     def step(self, i):
+        if self.wizard and i == 1:
+            self.detect_sources()
         self.back.setEnabled(i > 0)
         self.save.setText(('Next' if i < self.pages.count()-1 else 'Save and start')
                           if self.wizard else 'Save and restart worker')
