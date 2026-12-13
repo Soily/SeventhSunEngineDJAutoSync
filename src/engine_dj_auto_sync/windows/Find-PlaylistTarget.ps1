@@ -59,6 +59,13 @@ function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$P
             $words = @($line.Words)
             if ($words.Count -eq 0) { continue }
             $name = ($line.Text.Trim() -replace '\s+',' ')
+            $disclosure = $null
+            if ($Playlist -and $words.Count -gt 1 -and $words[0].Text -in @('>','›','▸')) {
+                $arrow = $words[0].BoundingRect
+                $disclosure = [Drawing.Point]::new(
+                    [int]($region.X+($arrow.X+$arrow.Width/2)/$scale),
+                    [int]($region.Y+($arrow.Y+$arrow.Height/2)/$scale))
+            }
             # OCR sometimes recognizes the disclosure arrow as a separate token.
             if ($words.Count -gt 1 -and $words[0].Text -in @('>','<','›','⌄','∨','▸','▾')) {
                 $name = ($words[1..($words.Count-1)] | ForEach-Object {$_.Text}) -join ' '
@@ -71,7 +78,7 @@ function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$P
             $bottom = ($words | ForEach-Object {$_.BoundingRect.Y+$_.BoundingRect.Height} | Measure-Object -Maximum).Maximum
             $point = [Drawing.Point]::new([int]($region.X+($left+$right)/(2*$scale)),[int]($region.Y+($top+$bottom)/(2*$scale)))
             if ($region.Contains($point) -and [SssAutoDrop]::OwnsPoint($enginePid,$point)) {
-                $rows += [pscustomobject]@{Name=$name; Raw=$line.Text.Trim(); X=[int]($region.X+$left/$scale); Y=$point.Y; Point=$point}
+                $rows += [pscustomobject]@{Name=$name; Raw=$line.Text.Trim(); X=[int]($region.X+$left/$scale); Y=$point.Y; Point=$point; Disclosure=$disclosure}
             }
         }
         if (!$Playlist) { return $rows }
@@ -151,11 +158,49 @@ function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$di
     }
     throw "Playlist not visible in expanded tree: $name"
 }
+function Find-ChildInView([int]$enginePid,$parent,$childNode) {
+    if (!$childNode.unique) { return }
+    $original = $script:PlaylistScale
+    $scales = @($original) + @(3,2,1 | Where-Object { $_ -ne $original })
+    foreach ($factor in $scales) {
+        $script:PlaylistScale = $factor
+        $matchesInView = @(Read-OcrRows $enginePid | Where-Object {
+            $_.Name -ceq $childNode.name -or $_.Raw -ceq $childNode.name
+        })
+        if ($matchesInView.Count -gt 1) { throw "Ambiguous visible playlist: $($childNode.name)" }
+        if ($matchesInView.Count -eq 1 -and $matchesInView[0].X -gt $parent.X+3) {
+            return $matchesInView[0]
+        }
+    }
+    $script:PlaylistScale = $original
+}
+
 function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
-    # Right arrow expands the selected playlist. Use exact sibling labels from SQLite.
+    # Never toggle a branch if the child is already readable at another scale.
+    $visible = Find-ChildInView $enginePid $parent $childNode
+    if ($visible) { return $visible }
     [SssAutoDrop]::ExpandTreeRow($enginePid,$parent.Point)
     Start-Sleep -Milliseconds 350
-    return Find-ExpandedChild $enginePid $parent $parentNode $childNode $limit
+    $visible = Find-ChildInView $enginePid $parent $childNode
+    if ($visible) { return $visible }
+    $rows = @(Read-OcrRows $enginePid)
+    $same = @($rows | Where-Object { Same-TreeRow $_ $parent })
+    $arrowClicked = $false
+    if ($same.Count -eq 1 -and $same[0].Disclosure) {
+        $below = @($rows | Where-Object { $_.Y -gt $same[0].Y })
+        if (!$below.Count -or $below[0].X -le $same[0].X+3) {
+            # Click only a freshly located right-facing disclosure arrow.
+            [SssAutoDrop]::LibraryClick($enginePid,$same[0].Disclosure,$false)
+            $arrowClicked = $true
+            Start-Sleep -Milliseconds 500
+            $visible = Find-ChildInView $enginePid $parent $childNode
+            if ($visible) { return $visible }
+        }
+    }
+    try { return Find-ExpandedChild $enginePid $parent $parentNode $childNode $limit }
+    catch {
+        throw "$($_.Exception.Message) (parent hits=$($same.Count), rows=$($rows.Count), arrow click=$arrowClicked, scale=$script:PlaylistScale)"
+    }
 }
 
 function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {

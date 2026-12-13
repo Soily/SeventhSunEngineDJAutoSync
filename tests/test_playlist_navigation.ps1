@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -81,4 +81,14 @@ function Scroll-Tree([int]$enginePid,$rows,[int]$delta) { throw 'Window lost foc
 $rejected = $false
 try { $null = Find-HierarchyTarget 1 $script:pathNodes 5 } catch { $rejected = $_.Exception.Message -eq 'Window lost focus' }
 Assert-True $rejected 'Preserve the actual navigation error'
+$script:PlaylistScale = 3
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'NAS Music' 40 100
+    if ($script:PlaylistScale -eq 2) { New-Row 'NAS-Music' 60 140 }
+}
+$hit = Find-DirectChild 1 (New-Row 'NAS Music' 40 100) $rootNode $branch 5
+Assert-True ($hit.Name -ceq 'NAS-Music' -and $script:PlaylistScale -eq 2) 'Child can require a different scale from its visible parent'
+function Read-OcrRows([int]$enginePid) { New-Row 'NAS-Music' 40 140 }
+$hit = Find-ChildInView 1 (New-Row 'NAS Music' 40 100) $branch
+Assert-True (!$hit -and $script:PlaylistScale -eq 2) 'Restore parent scale when no indented child matches'
 Write-Host 'Playlist navigation tests passed.'

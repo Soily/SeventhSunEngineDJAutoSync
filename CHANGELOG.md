@@ -2,6 +2,7 @@
 
 ## 0.5.0rc1 - Dev05 Windows collection workflow
 
+- Resolve child rows independently before and after expansion and retry a visible collapsed disclosure arrow when keyboard expansion fails.
 - Retry unreadable playlist navigation at alternate image scales, preserve distinct hyphenated names and report navigation errors.
 - Recover foreground focus via a visible, verified Engine DJ title bar when ordinary activation fails. Defer delivery if focus remains unavailable.
 - Add native search, database ambiguity checks, single-result checks, and context-menu verification for Qt views. The fallback copies only the search text and changes selection.
