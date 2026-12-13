@@ -102,7 +102,7 @@ disappeared after each removal.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,
-with Title followed by Artist and the complete unique title visible in Collection.
+with Title followed by Artist, Length visible to their right and the complete unique title visible in Collection.
 In the local Mac Terminal, from the checkout, run:
 
 ```sh

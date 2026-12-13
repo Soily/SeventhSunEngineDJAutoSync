@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- macOS uses the Length column for track selection and context clicks to avoid editing titles. Check the missing-file menu for same-title cleanup.
 - Recognize a strong bright majority on a protected macOS title even with mixed red pixels. Keep the missing-row criteria unchanged.
 
 - macOS distinguishes dim neutral titles and isolated colour fringes on the protected row. Log pixel counts and selection stage when ambiguous.

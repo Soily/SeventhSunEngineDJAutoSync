@@ -124,7 +124,7 @@ class Screen:
         with tempfile.TemporaryDirectory() as tmp:
             raw, scaled = Path(tmp)/'screen.png', Path(tmp)/'ocr.png'
             digest = capture(region, raw)
-            subprocess.run(['sips', '-Z', str(4*max(w, h)), raw, '--out', scaled],
+            subprocess.run(['sips', '-Z', str(min(4096, 4*max(w, h))), raw, '--out', scaled],
                            check=True, timeout=10, stdout=subprocess.DEVNULL)
             rows = json.loads(subprocess.check_output(
                 ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
@@ -259,7 +259,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if len(hits) != 1 or hits[0]['confidence'] < .9:
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
-    region = (x+265, y+220, min(680, w-265), h-278)
+    region = (x+265, y+220, w-265, h-278)
     def positions(rows, stage):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
@@ -267,15 +267,21 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         right, second = artist['point']
         if abs(top-second) > 8 or right <= left:
             raise ValueError('Show Title followed by Artist in Engine DJ.')
+        # A second left click on an already selected title starts inline editing.
+        # Use the read-only duration column, including for the context click.
+        duration = exact([r for r in rows if abs(r['point'][1]-top) <= 8], 'Length')
+        column = duration['point'][0]
+        if not right+30 < column < x+w-240:
+            raise ValueError('Keep Length visible to the right of Artist with room for the menu.')
         tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
         if probe:
             print('Visible titles:', [r['text'] for r in tracks], flush=True)
         if not cleanup_count:
-            return [exact(tracks, title)['point']]
+            return [(column, exact(tracks, title)['point'][1])]
         hits = [r for r in tracks if r['text'].strip().casefold() == title.casefold()]
         if len(hits) != cleanup_count + int(live) or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
             raise ValueError('Collection title count or confidence mismatch.')
-        points = sorted((r['point'] for r in hits), key=lambda p: p[1])
+        points = sorted(((column, r['point'][1]) for r in hits), key=lambda p: p[1])
         if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
             raise ValueError('Ambiguous Collection rows.')
         if live:
@@ -283,7 +289,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
             if len(stale) != cleanup_count or sum(r.get('ink') == 'white' for r in hits) != 1:
                 samples = [(r['point'], r.get('ink'), r.get('pixels')) for r in hits]
                 raise ValueError(f'Cannot distinguish missing and current titles ({stage}): {samples}')
-            return sorted((r['point'] for r in stale), key=lambda p: p[1])
+            return sorted(((column, r['point'][1]) for r in stale), key=lambda p: p[1])
         return points
     options = {'ink': title} if live else {}
     rows, view = screen.read(region, **options)
@@ -297,8 +303,10 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
         raise ValueError('Track moved after selection.')
     screen.verify(view)
-    left = min(point[0]-15, x+w-400)
-    menu_region = (left, y+35, 400, h-40)
+    # Isolate the popup from underlying track titles on its left.
+    bottom = y+h-4
+    start = point[1] if bottom-point[1] >= 260 else max(y+35, point[1]-260)
+    menu_region = (point[0], start, min(330, x+w-point[0]), min(bottom-start, point[1]+260-start))
     before, previous = screen.read(menu_region)
     if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
@@ -310,7 +318,17 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     menu, view = screen.read(menu_region)
     if probe:
         print('Menu region:', [r['text'] for r in menu], flush=True)
-    command = exact(menu, command_text)['point']
+    try:
+        command = exact(menu, command_text)['point']
+        if live:
+            stems = exact(menu, 'Remove stems from Collection')['point']
+            missing = exact(menu, 'Relocate Missing File')['point']
+            if not (12 <= stems[1]-command[1] <= 45 and 12 <= missing[1]-stems[1] <= 45
+                    and max(abs(stems[0]-command[0]), abs(missing[0]-command[0])) < 45):
+                raise ValueError('Unexpected missing-track menu layout.')
+    except ValueError as exc:
+        labels = [(r['text'], r['confidence']) for r in menu]
+        raise ValueError(f'{exc} Menu OCR: {labels}') from exc
     if previous == view:
         raise ValueError('No new context menu detected.')
     return command, view

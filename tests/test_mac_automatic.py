@@ -51,8 +51,8 @@ def test_mac_menu_probe_never_clicks_command(monkeypatch):
 
     title = 'Perc2 04.aif'
     track = entry(title, 620, 355)
-    column = [entry('Title', 590, 285), entry('Artist', 800, 285), track]
-    command = entry('Remove from Collection', 728, 503)
+    column = [entry('Title', 590, 285), entry('Artist', 800, 285), entry('Length',1070,285), track]
+    command = entry('Remove from Collection', 1140, 503)
     clicks = []
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: clicks.append((pos,right)))
@@ -61,10 +61,10 @@ def test_mac_menu_probe_never_clicks_command(monkeypatch):
         views = iter([([entry('• Collection', 99,365)],1),(column,2),(column,3),([],4),(menu,5)])
         return SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
                                read=lambda _: next(views), verify=lambda _: None)
-    assert removal.open_menu(screen([command]), title, probe=True) == ((728,503),5)
-    assert clicks == [((99,365),False),((620,355),False),((620,355),True)]
-    for menu in ([command,command], [entry('Remove from Playlist',728,503)],
-                 [entry('Delete from Disk',728,503)], [dict(command,confidence=.5)]):
+    assert removal.open_menu(screen([command]), title, probe=True) == ((1140,503),5)
+    assert clicks == [((99,365),False),((1070,355),False),((1070,355),True)]
+    for menu in ([command,command], [entry('Remove from Playlist',1140,503)],
+                 [entry('Delete from Disk',1140,503)], [dict(command,confidence=.5)]):
         with pytest.raises(ValueError):
             removal.open_menu(screen(menu),title)
     assert not any(pos == command['point'] for pos, _ in clicks)
@@ -78,9 +78,9 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
 
     sidebar = [entry('Collection', 99,365), entry('Techno',120,535)]
     title = 'Perc2 02.aif'
-    column = [entry('Title', 590,285), entry('Artist',800,285), entry(title,620,355)]
-    command = entry('Remove from Playlist',728,503)
-    collection = entry('Remove from Collection',728,530)
+    column = [entry('Title', 590,285), entry('Artist',800,285), entry('Length',1070,285), entry(title,620,355)]
+    command = entry('Remove from Playlist',1140,503)
+    collection = entry('Remove from Collection',1140,530)
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda *args, **kwargs: None)
 
@@ -91,7 +91,7 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
                                  read=lambda _: next(views), verify=lambda _: None)
         return removal.open_menu(screen,title,playlist='Techno')
 
-    assert run('Techno',[command,collection]) == ((728,503),6)
+    assert run('Techno',[command,collection]) == ((1140,503),6)
     for name, menu in [('House',[command]), ('Techno',[collection]), ('Techno',[command,command])]:
         with pytest.raises(ValueError):
             run(name,menu)
@@ -109,11 +109,11 @@ def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
     monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: calls.append((pos,right)))
 
     def run(second):
-        column = [entry('Title', 540,285), entry('Artist',795,285),
+        column = [entry('Title', 540,285), entry('Artist',795,285), entry('Length',1070,285),
                   entry(title,590,355), second, entry('Perc2 02_Furz.aif',615,425)]
         views = iter([([entry('Collection',99,365)],1),
                       ([entry('Collection (7 Tracks - 22m36s)',960,970)],2),
-                      (column,3),(column,4),([],5),([entry('Remove from Collection',790,450)],6)])
+                      (column,3),(column,4),([],5),([entry('Remove from Collection',1140,450)],6)])
         screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
                                  read=lambda _: next(views), verify=lambda _: None)
         return removal.open_menu(screen, title, cleanup_count=2)
@@ -123,8 +123,8 @@ def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
         with pytest.raises(ValueError):
             run(second)
     assert all(pos == (99,365) for pos, _ in calls)
-    assert run(entry(title,590,390)) == ((790,450),6)
-    assert calls[-1] == ((590,355),True)
+    assert run(entry(title,590,390)) == ((1140,450),6)
+    assert calls[-1] == ((1070,355),True)
 
 
 @pytest.mark.parametrize('inks', [('red','white'), ('white','red'), ('red','red'),
@@ -134,11 +134,11 @@ def test_same_title_move_selects_only_missing_row(monkeypatch, inks):
     title = 'Perc2 02_Furz.aif'
     def row(text, x, y):
         return dict(text=text, point=(x,y), confidence=1)
-    columns = [row('Title',540,285), row('Artist',795,285)]
+    columns = [row('Title',540,285), row('Artist',795,285), row('Length',1070,285)]
     columns.extend(dict(row(title,590,y),ink=ink) for y,ink in zip((456,490),inks))
     views = iter([([row('Collection',99,365)],1),
                   ([row('Collection (6 Tracks - 22m36s)',960,970)],2),
-                  (columns,3),(columns,4),([],5),([row('Remove from Collection',790,545)],6)])
+                  (columns,3),(columns,4),([],5),([row('Remove from Collection',1140,545),row('Remove stems from Collection',1156,571),row('Relocate Missing File',1136,597)],6)])
     screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
                              read=lambda _, **kw: next(views), verify=lambda _: None)
     calls = []
@@ -146,7 +146,7 @@ def test_same_title_move_selects_only_missing_row(monkeypatch, inks):
     monkeypatch.setattr(removal, 'click', lambda pid,pos,right=False: calls.append((pos,right)))
     if sorted(inks) == ['red','white']:
         removal.open_menu(screen,title,cleanup_count=1,live=True)
-        assert calls[-1] == ((590,(456,490)[inks.index('red')]),True)
+        assert calls[-1] == ((1070,(456,490)[inks.index('red')]),True)
     else:
         with pytest.raises(ValueError):
             removal.open_menu(screen,title,cleanup_count=1,live=True)
@@ -198,3 +198,19 @@ def test_mac_same_name_pixel_counts(red, white, height, expected):
         image.setPixelColor(300+i%50, 240+i//50, QColor('#e44242' if i < red else '#eeeeee'))
     assert title_colour(image,row) == expected
     assert row['pixels']['red'] == red and row['pixels']['white'] == white
+
+
+def test_mac_no_track_click_without_duration_header(monkeypatch):
+    from engine_dj_auto_sync.macos import removal
+    def entry(text,x,y):
+        return dict(text=text,point=(x,y),confidence=1)
+    views = iter([([entry('Collection',99,365)],1),
+                  ([entry('Title',540,285),entry('Artist',795,285),entry('Song',590,355)],2)])
+    screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
+                             read=lambda _: next(views), verify=lambda _: None)
+    calls = []
+    monkeypatch.setattr(removal.time,'sleep',lambda *_: None)
+    monkeypatch.setattr(removal,'click',lambda pid,pos,right=False: calls.append(pos))
+    with pytest.raises(ValueError,match='Length'):
+        removal.open_menu(screen,'Song')
+    assert calls == [(99,365)]
