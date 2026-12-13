@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0.dev8 - Directory OCR diagnostics
+
+- Compare noisy path prefixes against filename or title candidates and report near matches as advisory evidence only.
+- Report unmatched directory lengths and separator counts without logging paths. Strict matching and collection removal are unchanged.
+
 ## 0.5.0.dev7 - Track OCR evidence
 
 - Report per-field candidate counts and distinguish text, clipping, punctuation and prefix matches without printing music metadata.

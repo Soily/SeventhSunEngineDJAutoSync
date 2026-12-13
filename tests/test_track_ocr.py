@@ -137,3 +137,27 @@ def test_shared_path_with_different_metadata_is_not_exact():
     b = replace(a, id=2, title='Different')
     index = ocr.TrackIndex({t.identity:t for t in (a,b)},PathMapper())
     assert index.match({'directory':a.resolved_path,'title':a.title})[0] == 'candidate'
+
+
+@pytest.mark.parametrize('folder', ['Examp1e', 'Exmple', 'Exaample'])
+def test_directory_ocr_error_is_advisory_only(folder):
+    copies = [track(i, f'D:/{root}/Example/Example Song.wav')
+              for i, root in enumerate(('Local', 'Network', 'Archive'))]
+    index = ocr.TrackIndex({t.identity: t for t in copies}, PathMapper())
+    row = {'directory': f'D:/Network/{folder}/Exa...', 'filename': 'Example Song.wav'}
+    counts, leaders, support = index.evidence(row)
+    assert 'directory:1(near)' in counts
+    assert leaders == {copies[1].identity} and support == 2
+    assert index.match(row)[0] == 'conflict'
+
+
+def test_near_directory_keeps_duplicate_paths_and_checks_suffix():
+    copies = [track(i, 'D:/Network/Example/Example Song.wav') for i in range(2)]
+    index = ocr.TrackIndex({t.identity: t for t in copies}, PathMapper())
+    row = {'directory': 'D:/Network/Examp1e…wav', 'filename': 'Example Song.wav'}
+    counts, leaders, _ = index.evidence(row)
+    assert 'directory:2(near)' in counts and len(leaders) == 2
+    row['directory'] = 'D:/Network/Examp1e…mp3'
+    counts, leaders, _ = index.evidence(row)
+    assert not leaders and 'Network' not in str(counts)
+    assert 'separators=2' in str(counts)

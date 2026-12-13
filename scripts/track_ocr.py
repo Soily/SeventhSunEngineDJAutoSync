@@ -127,6 +127,18 @@ def alternatives(values, keys, prefix, suffix):
     return found
 
 
+def near_prefix(observed, expected):
+    """Allow one OCR insertion, deletion or substitution before a clipped tail."""
+    if len(observed) < 12:
+        return False
+    i = 0
+    while i < min(len(observed), len(expected)) and observed[i] == expected[i]:
+        i += 1
+    return (expected[i:].startswith(observed[i+1:]) or
+            expected[i+1:].startswith(observed[i:]) or
+            expected[i+1:].startswith(observed[i+1:]))
+
+
 class TrackIndex:
     def __init__(self, tracks, mapper):
         self.tracks = tracks
@@ -165,13 +177,30 @@ class TrackIndex:
         prefix, suffix = key.split('...', 1)
         return alternatives(values, self.keys[field], prefix, suffix)
 
+    def directory_evidence(self, text, candidates):
+        # Recheck only identities supported by a filename or title.
+        parts = re.split(r'\.{2,}|…', compact(text), maxsplit=1)
+        prefix = relaxed_key(parts[0])
+        suffix = relaxed_key(parts[1]) if len(parts) == 2 else ''
+        matches = set()
+        for identity in candidates:
+            for path in path_variants(self.tracks[identity].resolved_path, self.mapper):
+                expected = relaxed_key(path)
+                if suffix and not expected.endswith(suffix):
+                    continue
+                if near_prefix(prefix, expected[:len(expected)-len(suffix)]):
+                    matches.add(identity)
+                    break
+        return matches
+
     def evidence(self, row):
         # Advisory only. Keep strict intersections and exact path checks separate.
         scores = Counter()
         support = Counter()
         counts = []
         path_hits = set()
-        for field in FIELDS:
+        candidates = set()
+        for field in ('filename', 'title', 'artist', 'directory'):
             text = row.get(field, '')
             if not text:
                 continue
@@ -195,6 +224,14 @@ class TrackIndex:
                         hits = alternatives(self.relaxed[field], self.relaxed_keys[field], prefix, '')
                         if hits:
                             method = 'prefix'
+            if field in ('filename', 'title'):
+                candidates.update(hits)
+            if field == 'directory' and not hits:
+                hits = self.directory_evidence(text, candidates)
+                if hits:
+                    method = 'near'
+                else:
+                    method = f'none,chars={len(relaxed_key(text))},separators={compact(text).count(chr(92))}'
             counts.append(f'{field}:{len(hits)}({method})')
             if field in ('directory', 'filename'):
                 path_hits.update(hits)

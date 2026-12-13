@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev7), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev8), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
 ## Desktop dashboard (Dev05c)
 
@@ -117,6 +117,10 @@ Directory, filename, title and artist have descending weights. Single means one
 highest scoring candidate, tie means several and none means insufficient evidence.
 Support counts contributing fields. The strict result is reported separately.
 A conflict can have a suggestion without a verified match. Nothing is selected.
+A near Directory hint tolerates one OCR error in a path prefix of at least 12
+alphanumeric characters among filename or title candidates. Any visible suffix
+must still match after punctuation removal. Unmatched cells report alphanumeric
+length and separator count without displaying private paths.
 
 ## Quick start (development installation)
 
