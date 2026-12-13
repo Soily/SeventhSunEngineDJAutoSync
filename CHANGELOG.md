@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize a strong bright majority on a protected macOS title even with mixed red pixels. Keep the missing-row criteria unchanged.
+
 - macOS distinguishes dim neutral titles and isolated colour fringes on the protected row. Log pixel counts and selection stage when ambiguous.
 
 - Fix macOS same-name moves by distinguishing the verified live replacement from missing Collection rows in the default view.

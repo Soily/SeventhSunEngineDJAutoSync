@@ -179,3 +179,22 @@ def test_mac_live_title_tolerates_fringe_only_on_protected_row():
     for x in range(300,350):
         image.setPixelColor(x,241,QColor('#e44242'))
     assert title_colour(image,row) == 'unknown'
+
+
+@pytest.mark.parametrize('red,white,height,expected', [
+    (165, 0, 0.0218023261, 'red'),
+    (42, 63, 0.0232558139, 'white'),
+    (63, 63, 0.0232558139, 'unknown'),
+    (10, 30, 0.0232558139, 'unknown'),
+    (165, 1, 0.0218023261, 'unknown'),
+])
+def test_mac_same_name_pixel_counts(red, white, height, expected):
+    from PySide6.QtGui import QImage, QColor
+    from engine_dj_auto_sync.macos.removal import title_colour
+    image = QImage(680,682,QImage.Format.Format_RGB32)
+    image.fill(QColor('#171717'))
+    row = dict(x=.4788629737,y=.3546511628,width=.1530612272,height=height)
+    for i in range(red + white):
+        image.setPixelColor(300+i%50, 240+i//50, QColor('#e44242' if i < red else '#eeeeee'))
+    assert title_colour(image,row) == expected
+    assert row['pixels']['red'] == red and row['pixels']['white'] == white

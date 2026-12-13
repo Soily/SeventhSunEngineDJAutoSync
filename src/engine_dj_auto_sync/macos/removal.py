@@ -100,10 +100,11 @@ def title_colour(image, row):
                     white += 1
     minimum = max(10, dx*dy//10)
     row['pixels'] = dict(red=red, white=white, neutral=neutral, minimum=minimum)
-    # Only the protected row may tolerate isolated colour fringes.
+    # Only the protected row may contain mixed bright and red pixels.
     if red >= minimum and white == 0 and neutral < minimum:
         return 'red'
-    if neutral >= minimum and red < minimum and 10*red <= neutral:
+    bright_majority = white >= 2*minimum and 3*red <= 2*white
+    if bright_majority or (neutral >= minimum and red < minimum and 10*red <= neutral):
         return 'white'
     return 'unknown'
 
