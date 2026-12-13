@@ -1,5 +1,6 @@
 """Read-only inventory comparison. Results are advisory, never import commands."""
 import ntpath
+from .path_mapper import PosixPathMapper
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -30,6 +31,11 @@ class EngineSnapshot:
 def local_path(path, base, mapper):
     if not isinstance(path, str) or not path or '\x00' in path or '://' in path:
         return None
+    if isinstance(mapper, PosixPathMapper):
+        if ntpath.splitdrive(path)[0] or '\\' in path:
+            return None
+        resolved = mapper.resolve_engine_path(path, base)
+        return resolved if mapper.paths.isabs(resolved) else None
     drive, tail = ntpath.splitdrive(path)
     if drive and not ntpath.isabs(path):
         return None

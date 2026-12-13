@@ -6,6 +6,7 @@ import logging
 import os
 from pathlib import Path
 import platform
+import posixpath
 from threading import Thread
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QTimer, QUrl
@@ -128,11 +129,26 @@ def preview(service):
     cfg = service.config
     rows = [('Managed missing', reason or 'Check before removal', row['path'])
             for row, reason in candidates(service.monitor.store, cfg)]
-    if os.name != 'nt' and any(Path(p).is_absolute() for p in cfg.music_folders):
-        return ['Action', 'Reason', 'Path'], rows, 'Native playlist planning requires Windows library paths.'
-    batch = HierarchyBatch(cfg, service.database, service.runtime.directory,
-                           logging.getLogger(__name__), None)
-    h = batch.hierarchy()
+    if os.name != 'nt' and any(posixpath.isabs(p) for p in cfg.music_folders):
+        from ..core.hierarchy import Hierarchy
+        from ..core.library_compare import read_engine, read_inventory
+        from ..core.path_mapper import PosixPathMapper
+        from ..engine_import import check_target
+
+        if cfg.path_mappings or not all(posixpath.isabs(p) for p in cfg.music_folders):
+            raise ValueError('Use absolute local music folders without Windows aliases.')
+        if not cfg.engine_databases:
+            raise ValueError('Select an Engine DJ database.')
+        mapper = PosixPathMapper()
+        snapshots = [read_engine(Path(path).absolute(), mapper, cfg.target_playlist,
+                                 cfg.target_playlist_id if i == 0 else -1)
+                     for i, path in enumerate(cfg.engine_databases)]
+        check_target(cfg, snapshots[0])
+        h = Hierarchy(cfg, mapper, read_inventory(service.database), snapshots)
+    else:
+        batch = HierarchyBatch(cfg, service.database, service.runtime.directory,
+                               logging.getLogger(__name__), None)
+        h = batch.hierarchy()
     counts, actions = h.plan()
     for action in actions:
         rows.append((action['kind'].title(), ' / '.join([cfg.target_playlist]+action['target']), action['path']))

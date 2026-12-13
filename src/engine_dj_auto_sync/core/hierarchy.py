@@ -1,10 +1,9 @@
 """Plan native imports from the physical tree; never write to Engine DJ."""
 from collections import defaultdict, Counter
-import ntpath
 
 
-def within(key, root):
-    return key == root or key.startswith(root.rstrip('\\') + '\\')
+def within(key, root, sep='\\'):
+    return key == root or key.startswith(root.rstrip(sep) + sep)
 
 
 class Hierarchy:
@@ -43,16 +42,16 @@ class Hierarchy:
             key = mapper.comparison_key(path)
             if key in self.rows: raise ValueError(f'Duplicate canonical inventory path: {path}')
             for root,_ in self.roots:
-                if key != root and within(key,root):
+                if key != root and within(key,root,mapper.paths.sep):
                     # Use original case in display labels and physical paths.
-                    rel = ntpath.relpath(mapper.map_path(path),root)
-                    folders = tuple(ntpath.dirname(rel).split('\\')) if ntpath.dirname(rel) else ()
+                    rel = mapper.paths.relpath(mapper.map_path(path),root)
+                    folders = tuple(mapper.paths.dirname(rel).split(mapper.paths.sep)) if mapper.paths.dirname(rel) else ()
                     dest = self.base[root] + folders
                     row = dict(path=path,size=size,status=status,destination=list(dest),key=key,root=root)
                     self.rows[key] = row
                     for i in range(len(self.base[root])+1,len(dest)+1):
                         folder = path
-                        for _ in range(len(dest)-i+1): folder = ntpath.dirname(folder)
+                        for _ in range(len(dest)-i+1): folder = mapper.paths.dirname(folder)
                         self.groups[(root,tuple(n.casefold() for n in dest[:i]), mapper.comparison_key(folder))].append(row)
                     break
 
@@ -117,7 +116,7 @@ class Hierarchy:
                 continue
             prefix=tuple(n.casefold() for n in dest[:missing+1])
             folder = row['path']
-            for _ in range(len(dest)-missing): folder=ntpath.dirname(folder)
+            for _ in range(len(dest)-missing): folder=self.mapper.paths.dirname(folder)
             group=(row['root'],prefix,self.mapper.comparison_key(folder))
             if group in seen: continue
             seen.add(group); counts['missing_folders'] += 1

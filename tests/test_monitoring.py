@@ -220,3 +220,32 @@ def test_external_removal_dashboard(library, monkeypatch):
     service.cycle()
     assert 'absence verified' in service.runtime.status()['detail']
     assert service.runtime.status()['inventory']['managed_missing'] == 0
+
+
+def test_local_playlist_preview(library, monkeypatch):
+    from types import SimpleNamespace
+    import engine_dj_auto_sync.gui.browser as browser
+
+    cfg, store, _ = library
+    root = '/Users/test/Music/DJ-Music-Test'
+    cfg.music_folders = [root + '/']
+    cfg.target_playlist = 'AutoSync Test'
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("UPDATE Playlist SET title='AutoSync Test' WHERE id=2")
+    folders = ['House', 'Techno', 'Trance/Progressive', 'Trance/Uplifting']
+    files = [MusicFile(f'{root}/{folder}/song.wav', 45, 99) for folder in folders]
+    for now in (100, 102):
+        store.apply_scan(ScanResult(files), stability_seconds=1, now=now)
+    service = SimpleNamespace(config=cfg, database=store.path, monitor=SimpleNamespace(store=store))
+    monkeypatch.setattr(browser, 'os', SimpleNamespace(name='posix'))
+    _, rows, summary = preview(service)
+    assert '4 missing tracks' in summary
+    assert {row for row in rows if row[0]=='Folder'} == {
+        ('Folder', 'AutoSync Test', root + '/' + name) for name in ('House','Techno','Trance')}
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("INSERT INTO Playlist VALUES (5,'House',2)")
+        db.execute("UPDATE Track SET path=?, isAvailable=1 WHERE id=7", (files[0].path,))
+        db.execute("INSERT INTO PlaylistEntity VALUES (5,7,'library')")
+    _, rows, summary = preview(service)
+    assert '1 correct' in summary and '3 missing tracks' in summary
+    assert len([r for r in rows if r[0]=='Folder']) == 2

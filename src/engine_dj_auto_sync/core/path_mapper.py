@@ -1,4 +1,5 @@
 import ntpath
+import posixpath
 from dataclasses import dataclass
 
 
@@ -14,6 +15,8 @@ class PathMapping:
 
 
 class PathMapper:
+    paths = ntpath
+
     def __init__(self, mappings=None):
         self.mappings = sorted(mappings or [], key=lambda m: len(ntpath.normpath(m.source)), reverse=True)
 
@@ -39,3 +42,13 @@ class PathMapper:
 
     def comparison_key(self, path):
         return ntpath.normcase(self.map_path(path))
+
+
+class PosixPathMapper:
+    """Local macOS paths for read-only playlist planning."""
+    paths = posixpath
+    map_path = staticmethod(posixpath.normpath)
+    comparison_key = map_path
+
+    def resolve_engine_path(self, stored_path, library_directory):
+        return self.map_path(posixpath.join(library_directory, stored_path))
