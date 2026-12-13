@@ -1,8 +1,21 @@
 # Changelog
 
+## 0.4.1 - In Development
+
+- Add optional `engine_render_backend` and `display_resolution` to the central config. Existing configurations retain default rendering and the current display mode.
+- Apply the requested supported display mode in the interactive tray startup, then launch the configured Engine DJ executable if not already running. Qt software rendering is scoped to the launched process. No global graphics, power, login or security settings are changed by the application.
+- Add the VS Code Screen task: capture the interactive desktop via an ephemeral scheduled task, report capture size and uniform/black image diagnostics, and open the screenshot in the remote workspace.
+- Retain the successful unique-child navigation fix after expanding a playlist; ambiguous children still require verified parent hierarchy. Replace stale OCR text when no rows are read.
+- Detect LockApp/LogonUI as foreground processes and defer imports with a specific runtime message. No automatic unlocking.
+- Add tests for configuration, display-mode selection, startup ordering, process-scoped rendering and navigation.
+
+- Add the Install All development setup, first-run local configuration discovery and VS Code task; preserve existing configuration, mode and inventory.
+- Refresh the README with complete setup, operation, privacy and troubleshooting instructions. Remove machine-specific legacy paths and broaden local-only ignore patterns.
+- Dev04e: 163 Windows automated tests passed; unattended Wake-on-LAN startup, supported Full HD mode, process-local software rendering and successful hierarchy comparison verified on one Windows system. Dev04f Windows installation validation pending.
+
 ## 0.4.0 - In Development
 
-### Dev04 / Dev05 tray foundation - Continuous AutoSync
+### Dev04 tray foundation - Continuous AutoSync
 - Integrated continuous scan, stabilization, comparison, bounded native import and verification cycles.
 - Retained the validated native OCR/OLE worker; added active-session, unlocked-desktop and optional input-idle checks before new deliveries.
 - Added persistent Automatic Sync, Performance Mode and Paused modes, graceful stop, runtime status and remote mode commands.
@@ -65,9 +78,8 @@
 - Engine DJ database schema 3.0.3 verified.
 - Windows-to-UNC path mapping successfully validated.
 - Recursive playlist membership verified.
-- Production comparison of 11,859 stable NAS files completed.
-- 6,229 existing tracks correctly identified.
-- 5,630 missing tracks identified as advisory import candidates.
+- Production comparison of a large stable NAS library completed.
+- Existing tracks and missing-track advisory candidates correctly identified.
 - Zero missing playlist memberships.
 - Zero unavailable tracks.
 - Zero file size mismatches.
@@ -88,7 +100,7 @@ Automatic import remains pending for Dev03e.
 - Verified target playlist membership and automatic audio analysis.
 - Repeated import did not create an additional track.
 - No direct modifications to the Engine DJ database.
-- Unified Windows development directory under D:/Development.
+- Validated a consistent project-relative Windows development layout.
 
 Manual native import validation completed.
 Fully automated file delivery remains pending for Dev03e.2.
@@ -182,8 +194,7 @@ Fully automated file delivery remains pending for Dev03e.2.
 ### Validation
 - All 29 automated tests passed on Windows with Python 3.13.
 - Successful real-world SMB music library scan.
-- 11,848 audio files across 1,226 directories.
-- 109.46 GiB of music scanned in approximately 10.55 seconds.
+- Large real-world music library scanned recursively.
 - Zero scan errors.
 - No audio files copied or modified.
 - Dev01 completed.

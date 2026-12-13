@@ -10,7 +10,7 @@ from .core.library_store import LibraryStore
 from .core.music_monitor import MusicMonitor
 from .engine_import import atomic_json, batch_lock, native_delivery
 from .hierarchy_import import HierarchyBatch
-from .windows_desktop import desktop_ready
+from .windows_desktop import desktop_block_reason
 
 MODES = ('automatic', 'performance', 'paused')
 
@@ -56,7 +56,8 @@ class SyncService:
         self.monitor = monitor or MusicMonitor(config, LibraryStore(self.database), logger)
         self.stop_event, self.wake_event, self.retry_event = Event(), Event(), Event()
         self.on_change = lambda: None
-        self.ready = ready or (lambda: desktop_ready(config.minimum_idle_seconds))
+        self.block_reason = (lambda: None if ready() else 'Interactive desktop unavailable or recent input.') if ready is not None else (lambda: desktop_block_reason(config.minimum_idle_seconds))
+        self.ready = lambda: self.block_reason() is None
         self.batch_factory = batch_factory or (lambda: HierarchyBatch(config, self.database, self.runtime.directory,
                                          logger, native_delivery(logger), can_submit=self.can_submit))
 
@@ -81,8 +82,10 @@ class SyncService:
         if self.runtime.mode() == 'performance' or not self.config.auto_import:
             self.runtime.publish('monitoring', 'Import disabled; inventory monitored.', counts)
             return
-        if not self.ready():
-            self.runtime.publish('waiting', 'Interactive desktop unavailable or recent input.', counts)
+        reason = self.block_reason()
+        if reason:
+            self.log.info('Import deferred: %s', reason)
+            self.runtime.publish('waiting', reason, counts)
             return
         self.runtime.publish('importing', 'Import/check in progress; wait for completion before DJ performance.', counts)
         retry = self.retry_event.is_set()

@@ -19,18 +19,14 @@ def choose(report, config, requested=None):
         if item['action'] != 'IMPORT_CANDIDATE' or (requested and key(item['path']) != key(requested)):
             continue
         path = ntpath.normpath(item['path'])
-        for mapping in config.get('path_mappings', []):
-            source, target = map(ntpath.normpath, (mapping['source'], mapping['target']))
-            if key(source) != key(r'C:\NAS-Music'):
-                continue
-            if key(path).startswith(key(target.rstrip('\\') + '\\')) and key(path) != key(target):
-                # Preserve a component boundary (normpath strips trailing slash).
-                if not key(path).startswith(key(target).rstrip('\\') + '\\'):
-                    continue
-                relative = path[len(target.rstrip('\\')) + 1:]
-                return {'path': path, 'music_file': ntpath.join(source, relative),
+        from engine_dj_auto_sync.core.path_mapper import PathMapper, PathMapping
+        from engine_dj_auto_sync.engine_import import source_candidates
+        mapper = PathMapper([PathMapping(**m) for m in config.get('path_mappings', [])])
+        for candidate in source_candidates(path, mapper):
+            if key(candidate) != key(path):
+                return {'path': path, 'music_file': candidate,
                         'size': int(item['size']), 'playlist': report['playlist']}
-        raise ValueError('No matching C:\\NAS-Music path mapping')
+        raise ValueError('No matching configured path alias')
     raise ValueError('No missing tracks available for requested path')
 
 def verified(item, inventory, snapshots, mapper):

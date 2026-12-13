@@ -6,7 +6,7 @@ if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { th
 if (-not (Get-Process -Name 'Engine DJ' -ErrorAction SilentlyContinue | Where-Object SessionId -eq ([System.Diagnostics.Process]::GetCurrentProcess().SessionId))) { throw 'Engine DJ must run in this same interactive Windows session.' }
 if (-not $MusicFile) {
     $picker = New-Object System.Windows.Forms.OpenFileDialog
-    $picker.InitialDirectory = 'C:\NAS-Music'
+    $picker.InitialDirectory = [Environment]::GetFolderPath('MyMusic')
     $picker.Filter = 'Audio files|*.mp3;*.wav;*.flac;*.aiff;*.aif;*.m4a;*.aac;*.ogg;*.opus|All files|*.*'
     if ($picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { $picker.Dispose(); return }
     $MusicFile = $picker.FileName

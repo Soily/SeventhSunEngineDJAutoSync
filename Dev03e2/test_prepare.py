@@ -3,11 +3,11 @@ from prepare import choose
 
 class SelectionTests(unittest.TestCase):
     def setUp(self):
-        self.cfg = {'target_playlist':'NAS Music','path_mappings':[{'source':r'C:\NAS-Music','target':r'\\Nas-server\Volume_1\Music'}]}
-        self.item = {'action':'IMPORT_CANDIDATE','path':r'\\Nas-server\Volume_1\Music\Artist\song.mp3','size':123}
+        self.cfg = {'target_playlist':'NAS Music','path_mappings':[{'source':r'C:\AudioAlias','target':r'\\example-server\share\Music'}]}
+        self.item = {'action':'IMPORT_CANDIDATE','path':r'\\example-server\share\Music\Artist\song.mp3','size':123}
         self.report = {'dry_run':True,'playlist':'NAS Music','candidates':[self.item]}
     def test_select(self):
-        self.assertEqual(choose(self.report,self.cfg)['music_file'],r'C:\NAS-Music\Artist\song.mp3')
+        self.assertEqual(choose(self.report,self.cfg)['music_file'],r'C:\AudioAlias\Artist\song.mp3')
     def test_wrong_playlist(self):
         self.report['playlist']='Other'
         with self.assertRaises(ValueError): choose(self.report,self.cfg)
@@ -15,7 +15,7 @@ class SelectionTests(unittest.TestCase):
         self.report['candidates']=[]
         with self.assertRaises(ValueError): choose(self.report,self.cfg)
     def test_wrong_root(self):
-        self.item['path']=r'\\Nas-server\Volume_1\MusicBackup\song.mp3'
+        self.item['path']=r'\\example-server\share\MusicBackup\song.mp3'
         with self.assertRaises(ValueError): choose(self.report,self.cfg)
     def test_skip_membership(self):
         self.report['candidates'].insert(0,{'action':'PLAYLIST_CANDIDATE'})
@@ -38,7 +38,7 @@ class VerificationTests(unittest.TestCase):
     def test_requested_path_not_replaced(self):
         t=SelectionTests(); t.setUp()
         with self.assertRaises(ValueError):
-            choose(t.report,t.cfg,r'\\Nas-server\Volume_1\Music\other.mp3')
+            choose(t.report,t.cfg,r'\\example-server\share\Music\other.mp3')
     def test_duplicate_not_verified(self):
         from types import SimpleNamespace as N
         from prepare import verified, key

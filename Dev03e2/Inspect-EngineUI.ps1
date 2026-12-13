@@ -46,6 +46,6 @@ function Read-UIElement {
 
 Read-UIElement $root
 
-$report | Set-Content `
-    "D:\Development\SeventhSunEngineDJAutoSync\data\engine-ui-tree.txt" `
-    -Encoding UTF8
+$data = Join-Path (Split-Path $PSScriptRoot -Parent) 'data'
+New-Item -ItemType Directory -Path $data -Force | Out-Null
+$report | Set-Content -LiteralPath (Join-Path $data 'engine-ui-tree.txt') -Encoding UTF8

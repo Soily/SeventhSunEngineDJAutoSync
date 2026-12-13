@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow')
+$names = @('Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -35,4 +35,19 @@ function Read-OcrRows([int]$enginePid) { (New-Row 'Exact target' 40 100); (New-R
 $rejected = $false
 try { $null = Find-UniqueTreeRow 1 'Exact target' 5 } catch { $rejected = $_.Exception.Message -like '*Ambiguous visible playlist*' }
 Assert-True $rejected 'Reject duplicate visible target names'
-Write-Host '6 navigation regression tests passed.'
+# The unique child can be located despite missing/shifted parent OCR.
+function Read-OcrRows([int]$enginePid) { New-Row 'Exact target' 60 140 }
+$parent = New-Row 'Parent' 40 100
+$parentNode = [pscustomobject]@{children=@('Exact target')}
+$child = [pscustomobject]@{name='Exact target';unique=$true}
+$hit = Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Name -ceq 'Exact target') 'Unique child survives parent OCR change after expansion'
+function Read-OcrRows([int]$enginePid) { New-Row 'Exact target' 40 140 }
+$rejected = $false
+try { $null = Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected = $_.Exception.Message -like '*unexpected indentation*' }
+Assert-True $rejected 'Reject unique child at parent indentation'
+$child.unique = $false
+$rejected = $false
+try { $null = Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected = $_.Exception.Message -like '*Parent row changed*' }
+Assert-True $rejected 'Ambiguous child still requires verified parent'
+Write-Host '9 navigation regression tests passed.'

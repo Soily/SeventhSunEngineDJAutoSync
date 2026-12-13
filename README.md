@@ -1,301 +1,164 @@
-# Seventh Sun Engine DJ Auto Sync
+# Seventh Sun Engine DJ AutoSync
 
-An independent open-source utility designed to automatically
-synchronize local and network music folders with Engine DJ.
+A Windows companion for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-Developed by Seventh Sun Studio.
+This is an early development release (v0.4.1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
-## Current Features
+## Quick start (development installation)
 
-- Recursive music folder scanning.
-- Local folder, network drive and UNC path support.
-- Configurable audio file extensions.
-- Duplicate file path prevention.
-- File metadata detection.
-- JSON configuration.
-- Rotating application logs.
-- Command-line interface.
-- VS Code development tasks.
-- Automated tests and GitHub Actions.
+### Prerequisites
 
-- Persistent SQLite music inventory.
-- Automatic detection of new and changed files.
-- File stability tracking.
-- Protection against failed network scans.
+- Windows with Engine DJ Desktop installed and launched at least once under the Windows account that will run AutoSync. Create a uniquely named target playlist in the intended primary Engine DJ library.
+- Python 3.12 or newer (3.12 and 3.13 are the project's CI targets), Git and an internet connection to install Python packages. Download Python from [python.org](https://www.python.org/downloads/windows/) if needed.
+- Access to your music folders and Engine DJ database files under that account. For network shares, configure access in Windows before setup; never place network credentials in the repository or config.
+- An active, unlocked interactive Windows desktop for native imports, with a working display and Windows OCR language support. VS Code is optional; the status-bar controls use the [Tasks extension](https://marketplace.visualstudio.com/items?itemName=actboy168.tasks).
 
-- Native Engine DJ import, database verification and continuous AutoSync.
-- Windows system tray controls and per-user logon startup.
+### 1. Get the source
 
-## Planned Features
+Clone this repository using its GitHub Code button, then open the cloned directory in VS Code or a PowerShell terminal. On a dedicated DJ computer, install there, not on the computer from which you control it remotely. The Windows account used to install the task must be the one that runs Engine DJ. No fixed drive or installation directory is required.
 
-- Packaged graphical installer and broader production compatibility validation.
+### 2. Run Install All
 
-## Requirements
-
-- Windows 10 or later.
-- Python 3.12 or later.
-- Engine DJ Desktop for native import integration.
-
-## Development Setup
-
-Open the repository in Visual Studio Code or PowerShell.
-
-    py -3.13 -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-
-## Configuration
-
-Create a local configuration:
-
-    .\.venv\Scripts\python.exe -m engine_dj_auto_sync init-config --folder "C:\Music"
-
-Edit config.json to customize music folders and scanner settings.
-
-## Scan Music Folders
-
-    .\.venv\Scripts\python.exe -m engine_dj_auto_sync scan
-
-The scanner does not copy, modify or import audio files.
-
-## Music Folder Monitoring
-
-Start continuous AutoSync (requires the interactive Windows desktop for imports):
-
-    .\.venv\Scripts\python.exe -m engine_dj_auto_sync watch
-
-For scan-only monitoring, use `watch --scan-only`. Perform one monitoring scan:
-
-    .\.venv\Scripts\python.exe -m engine_dj_auto_sync watch --once
-
-Show the persistent inventory:
-
-    .\.venv\Scripts\python.exe -m engine_dj_auto_sync status
-
-The inventory is stored locally in data/library.db.
-Ready status indicates observed file stability, not a confirmed
-Engine DJ import.
-
-Use one monitoring instance per inventory and keep the configured
-source folders unchanged while using that inventory.
-
-## VS Code Tasks
-
-- Setup Development Environment
-- Install Dependencies
-- Run Application
-- Run All Tests
-- Check Python Syntax
-- Show Project Version
-- Git Status
-- Create Local Configuration
-- Scan Music Folders
-- Watch Music Folders
-- Run Monitoring Scan
-- Show Library Status
-
-## Run Tests
-
-    .\.venv\Scripts\python.exe -m pytest -v
-
-## Development Status
-
-Version 0.3.0 - Engine DJ Integration (in development).
-
-Automatic Engine DJ import is not implemented yet.
-Current functionality includes persistent music folder monitoring.
-
-## Privacy
-
-Local configuration files, application logs and databases are excluded
-from Git. No telemetry is implemented.
-
-## Disclaimer
-
-This independent project is not affiliated with or endorsed by
-Denon DJ, Engine DJ or inMusic.
-
-## License
-
-MIT - see LICENSE.
-
-## Engine DJ inspection (Dev03c)
-
-Run on the computer that contains the Engine DJ database:
+In VS Code, choose **Tasks: Run Task → Install All** (or the **Install All** status-bar task). Alternatively, run this from the repository root:
 
 ```powershell
-python -m engine_dj_auto_sync engine-inspect --engine-db "C:\path\Engine Library\Database2\m.db" --playlist "NAS Music"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-All.ps1
 ```
 
-Set `engine_databases` and `path_mappings` in local `config.json` as needed.
-The VS Code inspection tasks accept a local database path. For a relocated
-snapshot use `--library-directory` to specify its original Engine Library directory.
-The reader and comparison are read-only; native imports are available through the import worker.
+This development setup creates or reuses `.venv`, installs the editable package and development dependencies, checks dependencies, initializes `config.json` if absent, validates required configuration fields, and registers the per-user interactive logon task. It attempts to detect the Engine DJ executable in common installation directories and the primary database in the Windows Music folder. The first run prompts for local source folders, an existing target playlist, and database paths. Enter each source/database separately and press Enter on an empty line to finish. If detection fails, enter the actual path. No credentials are requested.
 
-## Library comparison (Dev03d)
+Existing configuration and inventory are preserved on reruns, as is the previously requested mode. Exit AutoSync safely from its tray first if it is running; the installer will not interrupt an import. Use `-NoStart` to register startup without launching immediately. If setup reports missing configuration, edit `config.json` and rerun. Install All does not install Engine DJ or Python itself or change Windows security, power, network, or sign-in settings. The end-user GUI/installer is planned separately.
 
-Run on the Engine DJ computer with configured `engine_databases` (primary first), `path_mappings` and `target_playlist`. Use a consistent inventory snapshot from the NAS scanner if the scanner runs on another computer.
+### 3. Review your local configuration
 
-```powershell
-python -m engine_dj_auto_sync engine-compare --database data/compare-library.db --queue data/import-queue.json
+`config.json` is the only application configuration. `config.example.json` documents defaults and is safe to commit; your actual `config.json` is ignored. Never copy a real configuration, database, log, screenshot, OCR output, credential or library export into Git.
+
+Example (fictional local paths; replace them with your own existing paths and playlist):
+
+```json
+{
+    "music_folders": ["D:\\ExampleMusic"],
+    "target_playlist": "My Music Library",
+    "engine_databases": ["C:\\Users\\ExampleUser\\Music\\Engine Library\\Database2\\m.db"],
+    "inventory_database": "data/library.db",
+    "startup_mode": "performance",
+    "engine_executable": "C:\\Program Files\\Engine DJ\\Engine DJ.exe"
+}
 ```
 
-Compare is a dry run. The report lists candidates, not executable import instructions. Existing tracks are matched by canonical path, not filename; playlist membership includes descendants and uses database UUID plus track ID. The primary database defines the target playlist. Folder hints do not create playlists. Pending and removed files are excluded. Live imports can make results stale; recheck after import finishes.
+For SMB use UNC paths, such as `\\\\example-server\\share\\Music` in JSON. Confirm that the paths are accessible in the actual Engine DJ desktop session. SSH access can differ from desktop access (Windows credential delegation); do not run a second scanner from SSH to work around this.
 
-### Integrated import batch (Dev03e.4)
+| Setting | Purpose |
+| --- | --- |
+| `music_folders` | One or more actual local or UNC source folders. |
+| `target_playlist` | Existing uniquely identifiable root playlist in the primary Engine DJ database. |
+| `engine_databases` | Ordered list of `m.db` paths. First is the primary target library; additional databases may provide track references. |
+| `path_mappings` | Map aliases recorded by Engine DJ to the equivalent monitored source paths. |
+| `source_playlist_paths` | Optional existing playlist prefix per configured source folder (relative to target). |
+| `inventory_database` | AutoSync's own persistent SQLite inventory, not Engine DJ's database. Reuse it for updates. |
+| `scan_interval_seconds`, `file_stability_seconds` | Scan interval and unchanged-file interval before a nonempty audio file is ready. |
+| `recursive`, `audio_extensions` | Directory recursion and supported file extensions. |
+| `auto_import`, `import_batch_size` | Enable native import and bound batches; a complete missing subtree can exceed the batch size. |
+| `startup_mode`, `minimum_idle_seconds` | Initial mode and keyboard/mouse idle threshold. Previously requested mode persists. |
+| `engine_executable` | Optional executable path to launch Engine DJ if absent; empty means manual/external launch. |
+| `engine_render_backend`, `display_resolution` | Optional process-local software rendering and display mode. Defaults preserve existing behavior. |
 
-Configure `music_folders` (one or more Windows paths), `target_playlist` (one existing, uniquely named, visible Engine DJ playlist), `engine_databases` (primary first), and optional `path_mappings` (Engine-visible alias `source` to inventory path `target`) in `config.json`. No alias is required for a directly accessible path. `inventory_database` defaults to `data/library.db`; `import_batch_size` defaults to 10. Existing configurations remain valid. `auto_import: false` disables the integrated batch. CLI options can override the inventory path and batch size for testing. Run from the project directory.
+For example, if Engine DJ uses a local alias for a network share, use the same path mapping consistently:
 
-`python -m engine_dj_auto_sync engine-import --scan` refreshes the inventory and imports stable missing tracks, up to the configured batch size. Without `--scan`, the existing inventory is used. It must run in an unlocked interactive Windows desktop with Engine DJ open and the configured target visible. Use an interactive scheduled task when initiating from SSH. Do not run the legacy prototype task concurrently. Continuous scheduling is now provided by v0.4.0 (see below).
-
-Logs: `logs/engine_dj_auto_sync.log`. The request and OCR diagnostics are stored in the `<inventory filename>.import` directory next to the inventory. Known preflight failures retain a prepared request for the next run. Unconfirmed submissions are rechecked on subsequent runs and not blindly repeated; `--retry-unconfirmed` explicitly permits another attempt if the track is still absent. Existing tracks lacking target membership are reported, not reimported. No Engine DJ database writes or custom playlist hierarchy creation are performed. Native import needs Windows; arbitrary real-world source/target combinations, locked desktop and reboot behavior are not yet validated.
-
-
-## Continuous AutoSync and Windows tray (v0.4.0)
-
-### One-time setup
-
-Install in the existing virtual environment, then edit `config.json` once. All source folders,
-path mappings, database paths, target playlist, scan interval, stability interval and batch size
-are taken from that file. Multiple source folders can feed one existing uniquely named target
-playlist per configuration. No separate settings file is required. Paths relative to the project
-are resolved from the working directory. Keep the primary Engine DJ database first.
-
-New optional settings:
-
-- `startup_mode`: `performance` (default), `automatic`, or `paused`. This is the initial mode
-  only; the most recently selected mode is persisted separately as operational state next to the inventory.
-- `minimum_idle_seconds`: 5 by default. A keyboard/mouse idle check is a convenience, **not**
-  a detector of controller activity or live performance. Set to 0 to disable the idle delay.
-- `engine_executable`: optional absolute path to Engine DJ.exe. If set, tray startup attempts to
-  launch it once if not running in the same session. Leave empty when an existing Engine DJ autostart
-  is already configured. Never configure two independent Engine DJ startup mechanisms.
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e .
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-AutoSync.ps1
+```json
+{
+    "music_folders": ["\\\\example-server\\share\\Music"],
+    "path_mappings": [
+        {"source": "X:\\Music", "target": "\\\\example-server\\share\\Music"}
+    ],
+    "source_playlist_paths": {
+        "\\\\example-server\\share\\Music": ["Existing Source Folder"]
+    }
+}
 ```
 
-The setup registers a per-user interactive logon task, starts the tray, and does not change Windows
-passwords, autologon, network, power or RDP settings. The optional `-InventoryDatabase` parameter
-updates only that setting in the existing config (for reuse of a validated inventory); `-Mode automatic`
-explicitly selects automatic operation. `-NoStart` registers without launching. Do not start legacy
-probe or finite batch tasks concurrently. Use the same user account for Engine DJ and AutoSync.
+These are example fragments, not complete replacement configurations. The alias must actually exist and point to the same files. The prefix playlist must already exist beneath the target; omit `source_playlist_paths` to use the target directly. Static configuration changes require a safe tray exit and restart.
 
-### Operation
+### 4. Verify before enabling automatic imports
 
-- **Automatic Sync:** scan, stabilize, compare, import and verify in bounded batches. Recheck on
-  subsequent cycles, including after a source outage or a known preflight failure. No manual start per batch.
-- **Performance Mode:** continue scanning but never begin a new native delivery. Before DJing, select
-  it and wait until Show status no longer reports `importing`. A previously started delivery/verification
-  finishes rather than being interrupted mid-drag. The scanner can still use CPU/network resources;
-  use Paused if you want no AutoSync scanning activity. Engine DJ's own ongoing analysis is not controlled.
-- **Paused:** no new scans or imports; finish an existing operation first.
-- **Exit safely:** finish the current operation and close the tray. Logon startup remains configured.
+Start Engine DJ if not configured for integrated startup. Use **Run** if the scheduled task is not already running. New installations start in Performance Mode, which scans without initiating imports. Wait for a successful scan in **Log**, inspect **DB**, **Playlist** and **Compare**, and verify the source paths, database order and target. Correct any configuration problems before proceeding. After allowing the stability interval and another scan, use **Auto** or the tray's Automatic Sync option and test with a small new music folder. Do not interact with Engine DJ during native delivery.
 
-Mode and status can also be requested through SSH:
+## Operation
+
+The Windows tray and the VS Code tasks control the same continuous worker:
+
+| Control | Function |
+| --- | --- |
+| Install All | Development setup/update. |
+| Run | Start the existing interactive task if not running; preserve mode. |
+| Status | Scheduled task status, runtime snapshot and inventory counts. |
+| Log | Follow the log; Ctrl+C closes only the viewer. Reopen after log rotation if needed. |
+| Screen | Capture the interactive desktop in ignored `data/desktop-screenshot.png`. |
+| Auto | Scan, compare, import and verify new stable files and missing assignments. |
+| Perf | Continue scanning; do not begin new imports. |
+| Pause | Stop new scans/imports; finish current operation first. |
+| DB / Playlist / Compare | Read-only Engine DJ inspection and library comparison. |
+| Tests / Git | Run automated tests / show working tree status. |
+
+Before DJing, select Performance Mode or Pause and confirm that the current operation has finished. Performance Mode still scans and can consume CPU/network resources; Pause avoids new scans. AutoSync does not detect controller playback or control Engine DJ's own analysis. Tray **Exit safely** finishes current work and exits without removing the logon task.
+
+Native folder delivery creates missing subtrees; individual file delivery repairs missing direct memberships in existing playlists. Every delivery is verified against the read-only Engine DJ database. Existing unrelated playlists, root memberships and source music are not deleted. Ambiguous OCR/playlist paths, pending files and conflicting database entries are deferred. Failed preflight operations can be retried on later cycles. Unconfirmed delivery is rechecked rather than blindly repeated; use the explicit tray retry only after reviewing the comparison.
+
+## Optional unattended Windows operation
+
+A scheduled task runs in the configured user's interactive session at logon. It cannot perform GUI imports while Windows is logged off, locked or asleep. For a dedicated, physically secured computer only:
+
+1. Configure Windows automatic sign-in separately if unattended startup is required. Microsoft's [Sysinternals Autologon](https://learn.microsoft.com/en-us/sysinternals/downloads/autologon) is one option. Enter credentials only in the official application. Automatic sign-in leaves the desktop accessible locally, and administrators can recover the stored credentials. Do not enable it on an unsecured or shared computer.
+2. If using a closed laptop, independently configure supported AC power/lid settings so Windows remains awake, with adequate ventilation. Test on your hardware. AutoSync does not change Windows power or locking policies.
+3. Set `engine_executable` to your actual executable. Disable any redundant, separately configured Engine DJ autostart when using integrated startup. The existing Engine DJ process is never killed by AutoSync.
+4. If Qt fails to render with the lid closed, try `"engine_render_backend": "software"` and `"display_resolution": [1920, 1080]` in the local config. Only supported display modes are applied; defaults are `"default"` and `null`. Software rendering applies to the next Engine DJ launch and may affect performance and waveforms; test playback separately.
+5. Shut down and restart (Wake-on-LAN if supported and configured separately). Without opening RDP or manually starting programs, use Status, Log and Screen to verify automatic sign-in, task startup, rendering, scan and hierarchy comparison.
+
+The closed-lid, Wake-on-LAN cold-start sequence has been validated on one Windows system with Engine DJ 5.4.0, software rendering and a supported 1920 × 1080 desktop. Other hardware/configurations are not guaranteed. Wake-on-LAN is a computer/network feature, not implemented by AutoSync. SSH is suitable for remote status and control; native imports still occur in the local interactive session. RDP disconnect may leave that session locked or unavailable. Where appropriate, an authenticated administrator can hand an RDP session back to the local console using Windows `tscon`; this is not performed automatically by AutoSync.
+
+## CLI and troubleshooting
+
+Run commands from the repository root using the installed virtual environment:
 
 ```powershell
-.\.venv\Scripts\python.exe -m engine_dj_auto_sync sync-mode performance
+.\.venv\Scripts\python.exe -m engine_dj_auto_sync --help
 .\.venv\Scripts\python.exe -m engine_dj_auto_sync sync-status
-.\.venv\Scripts\python.exe -m engine_dj_auto_sync sync-mode automatic
+.\.venv\Scripts\python.exe -m engine_dj_auto_sync engine-inspect --list-playlists
+.\.venv\Scripts\python.exe -m engine_dj_auto_sync engine-compare --hierarchy
+.\.venv\Scripts\python.exe -m engine_dj_auto_sync sync-mode performance
 ```
 
-`sync-status` shows the requested mode and last published state/timestamp; verify that the startup
-task is still running when interpreting an old status. The tray provides the same modes, status,
-configuration file and log access. Changes to static `config.json` settings require restarting the tray.
-The runtime mode/status and durable request are stored beside the inventory, not in Git.
+The finite `scan`, `watch` and `engine-import` commands remain available for independent diagnostics. Do not run competing scanners or native import workers against the same inventory while continuous AutoSync is running. Native import requires the intended interactive session, not a noninteractive SSH process.
 
-### Windows desktop and live sets
+- Task `Ready` after reboot: check `quser`, the task's logon trigger, and whether the intended account has signed in. Old runtime snapshots are not evidence of a current worker.
+- Missing network files: confirm permissions and the exact local/UNC path in the interactive account. Failed scans do not mark the library removed.
+- Blank screenshot or OCR failure: verify the rendered desktop, Engine DJ foreground window, resolution and Windows OCR language. Keep the desktop unlocked. Use Screen only for local diagnostics; screenshots and OCR may contain private information.
+- Incorrect playlist hierarchy: check the exact target and configured source prefixes, primary database order and aliases. Do not delete playlists or reimport a folder blindly.
+- Pending files: zero-length files and files still changing are not ready. Compare after the stability window and another successful scan.
+- Import uncertain: inspect logs and compare before using explicit retry. The importer does not directly edit Engine DJ database records.
 
-The native GUI import requires Engine DJ running with the target playlist visible in an active,
-unlocked interactive desktop. A logged-off computer cannot perform GUI imports. A locked/disconnected
-session or recent keyboard/mouse input defers new deliveries; the monitor can continue while logged on.
-A normal RDP disconnect may make the desktop unavailable; the tested console handover (`tscon ... /dest:console`)
-is a separate administrative action and leaves the physical desktop unlocked. AutoSync never runs that action.
-An optional Windows automatic login can be configured independently by the owner using Microsoft's
-[Sysinternals Autologon](https://learn.microsoft.com/en-us/sysinternals/downloads/autologon).
-This leaves the desktop accessible locally and the stored credentials recoverable by administrators;
-no credentials are accepted or stored by AutoSync. With autologon disabled, the user must log in once.
-Keep the laptop awake; operation with lid closed, monitor off, automatic login and after reboot needs
-real-world validation. The importer does not run in standby. No automatic detection of Denon controller
-playback is claimed; explicitly select Performance Mode or Paused before a set.
+## Updates, removal and development tests
 
-### Recovery
-
-Known failures before native delivery are retried on subsequent cycles. An unconfirmed delivery is
-rechecked without resending; if it remains absent, the tray offers an explicitly confirmed retry
-(or the existing `engine-import --retry-unconfirmed` command when the continuous worker is stopped).
-Database writes are never used. The existing target must be visible and uniquely recognizable by OCR;
-this release does not create playlist hierarchies. Existing tracks without membership remain reported,
-not reimported. Native desktop integration, tray startup and the logon task are pending Windows validation.
-
-Remove autostart after exiting the tray safely:
+Exit AutoSync safely, update the source using Git, then rerun Install All. Existing `config.json`, mode and inventory data are preserved. To remove the logon task, exit safely and run:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Uninstall-AutoSync.ps1
 ```
 
-This removes only the registered AutoSync task, not configuration, music or databases.
+This removes only the AutoSync task; it does not delete music, configuration, libraries, or the virtual environment. If separately enabled, disable Windows Autologon through the official tool when it is no longer needed.
 
+Use the **Tests** task, or:
 
-### VS Code status-bar controls
-
-Use the DJ laptop workspace via Remote SSH (the same account and project directory as the registered tray task).
-The status-bar extension displays Run, Status, Log, Auto, Perf, Pause, DB, Playlist, Compare, Tests and Git.
-Run starts the existing interactive logon task only if ready; it preserves the requested mode. Status shows the
-scheduled task, runtime snapshot and inventory counts. Log follows the existing log without starting another
-scanner; Ctrl+C closes the viewer only. Auto/Perf/Pause request modes; verify Status before starting a DJ set.
-DB, Playlist and Compare use config.json and are read-only against Engine DJ. Compare is a live snapshot, not
-an import command. Tests runs pytest and the Dev03e2 prototype tests. Git displays the working tree status.
-The legacy direct Scan/Watch tasks are deliberately no longer exposed: AutoSync already scans on its configured
-interval, and SSH may lack NAS access. The CLI diagnostic commands remain available. Setup, dependency install,
-configuration initialization, version/syntax checks, full playlist listing and logon install/removal remain in
-Tasks: Run Task. Restart the tray safely after changing static config settings; this task-only update needs no
-tray restart. Do not start legacy probe/batch tasks alongside continuous AutoSync.
-
-### Folder hierarchy synchronization (v0.4.0)
-
-AutoSync uses the real directory tree, not artist/album tags. The configured
-`target_playlist` is the primary Engine collection anchor; each source folder
-can optionally map to an **existing** relative playlist path beneath that anchor.
-For example, to keep a preexisting imported wrapper playlist:
-
-```json
-{
-  "music_folders": ["D:\\Music", "E:\\Music"],
-  "target_playlist": "My Library",
-  "source_playlist_paths": {
-    "D:\\Music": ["First Source"],
-    "E:\\Music": ["Second Source"]
-  }
-}
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m unittest discover -s Dev03e2 -v
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test_playlist_navigation.ps1
 ```
 
-Without a mapping, files and directory playlists are placed relative to the
-configured target itself. Existing wrapper playlists must be specified explicitly;
-AutoSync does not guess. Configured prefixes must exist. Sources can share a
-prefix; identical relative folder paths then share the same playlist. For nested
-source roots, the most specific configured root determines each file's destination.
-Restart AutoSync after changing configuration.
+The legacy Dev03e1/Dev03e2 probes are retained for development reference, not required for normal operation. Do not schedule them alongside AutoSync. Windows task registration, OCR, native OLE and actual playback need Windows integration testing in addition to automated tests.
 
-The Compare task now shows missing folders, missing tracks, missing direct
-memberships and conflicts as well as the previous library statistics. For a
-read-only detailed plan, run `python -m engine_dj_auto_sync engine-compare --hierarchy`.
-The planner sends a complete stable missing directory natively to its existing
-parent, and sends individual missing tracks/memberships to an already existing
-playlist. The physical folder contents and timestamps are rechecked before delivery.
-All planned tracks must be verified in the exact destination playlist; a root
-membership alone is not sufficient. The folder is one indivisible native delivery
-and may exceed `import_batch_size`. Pending files defer delivery of their containing
-new subtree. Existing playlist entries and unrelated playlists are not deleted.
-Root membership may remain in addition to the correct child membership.
+## Privacy and contributions
 
-Native navigation uses the observed Qt sidebar, OCR, exact names and Windows
-scroll/expand actions. Identical names require a verifiable ancestor and child
-indentation/viewport continuity; an unreadable or ambiguous path is deferred, not
-guessed. Native navigation and folder drop need live Windows validation. Keep the
-local interactive desktop unlocked, with Engine DJ's playlist tree available;
-use Performance or Pause and confirm that the current delivery has finished before
-performing. An uncertain native delivery is retained and rechecked, not blindly
-repeated. Explicit retry replans from current database state rather than recreating
-an already existing folder. No Engine DJ database writes or physical file moves.
+Use fictional examples in source, tests and documentation. Keep `config.json`, `data/`, `logs/`, database files, credentials, private keys, local screenshots and library metadata out of Git. Review staged changes and Git history before publishing; `.gitignore` does not remove tracked or historical files. Consider GitHub's privacy-protecting commit email and secret scanning. If a credential was ever committed, revoke/rotate it and address the historical exposure separately. See [CHANGELOG.md](CHANGELOG.md) and [ReleaseNotes](ReleaseNotes/) for development history.
+
+MIT license. See [LICENSE](LICENSE).

@@ -23,5 +23,7 @@
     "startup_mode": "performance",
     "minimum_idle_seconds": 5,
     "engine_executable": "",
-    "source_playlist_paths": {}
+    "source_playlist_paths": {},
+    "engine_render_backend": "default",
+    "display_resolution": null
 }

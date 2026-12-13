@@ -18,6 +18,8 @@ class AppConfig:
     startup_mode: str = "performance"
     minimum_idle_seconds: int = 5
     engine_executable: str = ""
+    engine_render_backend: str = "default"
+    display_resolution: list[int] | None = None
     source_playlist_paths: dict[str, list[str]] = field(default_factory=dict)
     audio_extensions: list[str] = field(default_factory=lambda: [
         ".mp3", ".flac", ".wav", ".aiff", ".aif",
@@ -47,6 +49,13 @@ class AppConfig:
             raise ValueError("minimum_idle_seconds must be a nonnegative integer.")
         if not isinstance(config.engine_executable, str):
             raise ValueError("engine_executable must be a string.")
+
+        if config.engine_render_backend not in ("default", "software"):
+            raise ValueError("engine_render_backend must be default or software.")
+        resolution = config.display_resolution
+        if resolution is not None and (not isinstance(resolution, list) or len(resolution) != 2 or
+                any(type(n) is not int or n <= 0 for n in resolution)):
+            raise ValueError("display_resolution must be null or [width, height] in pixels.")
 
         if not isinstance(config.source_playlist_paths, dict) or any(
             not isinstance(k, str) or not isinstance(v, list) or any(not isinstance(n, str) or not n.strip() for n in v)

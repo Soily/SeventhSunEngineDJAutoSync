@@ -12,3 +12,19 @@ config.json
 *.db-shm
 .env
 data/
+# Local-only credentials, databases, and diagnostic artifacts
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+config.local.json
+config.json.*

@@ -2,7 +2,7 @@ import pytest
 from engine_dj_auto_sync.core.path_mapper import PathMapper, PathMapping
 
 @pytest.mark.parametrize('stored,base,expected', [
- ('../../../../NAS-Music/Artist/track.mp3', r'C:\Users\User\Music\Engine Library', r'C:\NAS-Music\Artist\track.mp3'),
+ ('../../../../AudioAlias/Artist/track.mp3', r'C:\Users\User\Music\Engine Library', r'C:\AudioAlias\Artist\track.mp3'),
  ('../Music/Artist/track.mp3', r'D:\Engine Library', r'D:\Music\Artist\track.mp3'),
 ])
 def test_relative(stored,base,expected):

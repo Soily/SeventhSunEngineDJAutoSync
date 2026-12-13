@@ -55,7 +55,7 @@ function Read-OcrRows([int]$enginePid) {
             }
         }
         $raw.Save((Join-Path $project 'playlist-ocr.png'),[Drawing.Imaging.ImageFormat]::Png)
-        $lines | Set-Content (Join-Path $project 'playlist-ocr.txt') -Encoding UTF8
+        Set-Content (Join-Path $project 'playlist-ocr.txt') -Value ($lines -join [Environment]::NewLine) -Encoding UTF8
         return ($rows | Sort-Object Y)
     } finally {
         if ($bitmap) { $bitmap.Dispose() }; if ($stream) { $stream.Dispose() }
@@ -132,17 +132,30 @@ function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$di
 function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
     # Right arrow expands the selected playlist. Use exact sibling labels from SQLite.
     [SssAutoDrop]::ExpandTreeRow($enginePid,$parent.Point)
-    $rows = @(Read-OcrRows $enginePid)
-    $parentHits = @($rows | Where-Object { Same-TreeRow $_ $parent })
-    if ($parentHits.Count -ne 1) { throw "Parent row changed while expanding: $($parent.Name)" }
-    $parent = $parentHits[0]
+    Start-Sleep -Milliseconds 350
+    return Find-ExpandedChild $enginePid $parent $parentNode $childNode $limit
+}
+
+function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit) {
     if ($childNode.unique) {
-        # The parent is now expanded. Search down first; avoid traversing
-        # every intervening OCR row for an exact, database-unique child.
+        # Exact globally unique database title, even if parent OCR changed.
         $found = Find-UniqueTreeRow $enginePid $childNode.name $limit @(-120,120)
-        if ($found.X -le $parent.X+3) { throw "Unique child has unexpected indentation: $($childNode.name)" }
+        if ($found.X -le $parent.X+3) {
+            throw "Unique child has unexpected indentation: $($childNode.name)"
+        }
         return $found
     }
+    # Ambiguous titles still require the verified parent branch.
+    for ($attempt=0; $attempt -lt 4; $attempt++) {
+        $rows = @(Read-OcrRows $enginePid)
+        $parentHits = @($rows | Where-Object { Same-TreeRow $_ $parent })
+        if ($parentHits.Count -eq 1) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($parentHits.Count -ne 1) {
+        throw "Parent row changed while expanding: $($parent.Name)"
+    }
+    $parent = $parentHits[0]
     $after = @($rows | Where-Object {$_.Y -gt $parent.Y})
     # If the parent is at the viewport bottom, scroll down once and reacquire it.
     if ($after.Count -eq 0) {

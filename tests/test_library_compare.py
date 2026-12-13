@@ -6,7 +6,7 @@ from engine_dj_auto_sync.core.path_mapper import PathMapper, PathMapping
 from engine_dj_auto_sync.engine_compare import main
 
 ROOT=r'\\server\share\Music'
-M=PathMapper([PathMapping(r'C:\NAS-Music',ROOT)])
+M=PathMapper([PathMapping(r'C:\AudioAlias',ROOT)])
 def path(name): return ROOT+'\\'+name
 
 def track(name,id=1,uuid='a',analyzed=True,available=True,size=100):
@@ -56,7 +56,7 @@ def test_duplicate_uuid():
     with pytest.raises(ValueError): run([], [snap(),snap()])
 
 def test_alias_and_case():
-    c,q=run([(r'C:\NAS-Music\X.MP3',100,'ready')],[snap([track('x.mp3')],[('a',1)])])
+    c,q=run([(r'C:\AudioAlias\X.MP3',100,'ready')],[snap([track('x.mp3')],[('a',1)])])
     assert c['imported']==1 and not q
 
 def test_stream_uri():

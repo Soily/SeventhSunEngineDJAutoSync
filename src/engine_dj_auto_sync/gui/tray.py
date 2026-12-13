@@ -2,7 +2,6 @@
 import ctypes
 import os
 from pathlib import Path
-import subprocess
 from threading import Thread
 
 
@@ -89,21 +88,8 @@ def run_tray(service, config_path):
 
     def worker():
         try:
-            # Optional, explicit configuration; do not start a second Engine DJ process.
-            if service.config.engine_executable:
-                try:
-                    exe = Path(service.config.engine_executable)
-                    if not exe.is_file():
-                        raise OSError(f'Engine DJ executable not found: {exe}')
-                    check = subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',
-                        "if (Get-Process -Name 'Engine DJ' -ErrorAction SilentlyContinue | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId) { exit 0 }; exit 1"],
-                        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=15)
-                    if check.returncode == 1:
-                        subprocess.Popen([str(exe)], cwd=str(exe.parent))
-                    elif check.returncode != 0:
-                        raise OSError('Could not inspect Engine DJ process.')
-                except (OSError, subprocess.SubprocessError) as error:
-                    service.log.warning('Optional Engine DJ startup failed: %s', error)
+            from ..windows_startup import prepare_engine
+            prepare_engine(service.config, service.log)
             service.run()
         except Exception as error:
             errors.append(error)
