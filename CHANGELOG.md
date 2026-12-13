@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0.dev9 - Native collection search
+
+- Search by title for managed missing tracks and check the accessible selection before requesting collection removal on Windows.
+- Add a VS Code search probe without selection or removal. Live Engine DJ compatibility remains unverified.
+
 ## 0.5.0.dev8 - Directory OCR diagnostics
 
 - Compare noisy path prefixes against filename or title candidates and report near matches as advisory evidence only.

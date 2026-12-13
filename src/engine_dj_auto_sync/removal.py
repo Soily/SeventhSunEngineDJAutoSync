@@ -82,12 +82,54 @@ def native_remove(batch, row):
         return 'deferred'
 
 
+def search_target(cfg, mapper, row=None):
+    """Use the verified DB identity for removal. A probe picks a unique sample."""
+    from collections import Counter
+    tracks = []
+    for path in cfg.engine_databases:
+        tracks.extend(EngineLibraryReader(path).tracks())
+    titles = Counter(t.title.strip().casefold() for t in tracks)
+    paths = Counter(mapper.comparison_key(t.resolved_path) for t in tracks)
+    for t in tracks:
+        if row is not None and (t.database_uuid.lower(), t.id) != (row['database_uuid'], row['track_id']):
+            continue
+        key = mapper.comparison_key(t.resolved_path)
+        if row is not None and (key != mapper.comparison_key(row['path']) or t.size != row['size']):
+            return None
+        title = t.title.strip()
+        if (title and title.isprintable() and titles[title.casefold()] == 1 and paths[key] == 1
+                and t.filename and (row is not None or t.available)):
+            return dict(title=title, filename=t.filename, path=t.resolved_path)
+    return None
+
+
+def search_payload(target):
+    import base64
+    import json
+    return base64.b64encode(json.dumps(target).encode()).decode('ascii')
+
+
+def probe_payload():
+    from .core.config import AppConfig
+    from .core.path_mapper import PathMapper, PathMapping
+    cfg = AppConfig.load(Path('config.json'))
+    target = search_target(cfg, PathMapper([PathMapping(**m) for m in cfg.path_mappings]))
+    if not target:
+        raise ValueError('No unique sample track available.')
+    print(search_payload(target))
+
+
 def invoke(batch, row):
+    target = search_target(batch.cfg, batch.mapper, row)
+    if not target or not batch.can_submit():
+        batch.log.warning('No unique search target or desktop no longer idle.')
+        return 'deferred'
     script = Path(__file__).parent/'windows'/'RemoveTrack.ps1'
     try:
         result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
                                  '-ExecutionPolicy', 'Bypass', '-File', str(script),
-                                 row['path'], str(batch.state/'mode.json')],
+                                 '-Target', search_payload(target), '-TrackPath', row['path'],
+                                 '-ModeFile', str(batch.state/'mode.json')],
                                 capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         return 'unconfirmed'

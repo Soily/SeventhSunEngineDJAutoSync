@@ -153,3 +153,30 @@ def test_preflight_deferred_is_retryable(library,monkeypatch):
     monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_:'')
     assert 'deferred' in reconcile(batch,store,lambda *_:'deferred')
     assert next(candidates(store,cfg))[0]['submitted'] is None
+
+
+def test_native_search_identity_and_duplicates(library):
+    from engine_dj_auto_sync.removal import search_target, search_payload
+    import base64
+    import json
+    cfg, store, batch = library
+    row, _ = next(candidates(store, cfg))
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute('ALTER TABLE Track ADD COLUMN title TEXT')
+        db.execute('ALTER TABLE Track ADD COLUMN filename TEXT')
+        db.execute('ALTER TABLE Track ADD COLUMN artist TEXT')
+        db.execute("UPDATE Track SET title='Über + {Test}', filename='old.wav'")
+        db.commit()
+        target = search_target(cfg, batch.mapper, row)
+        assert json.loads(base64.b64decode(search_payload(target))) == {
+            'title': 'Über + {Test}', 'filename': 'old.wav', 'path': r'D:\Source\old.wav'}
+        assert search_target(cfg, batch.mapper) is None  # unavailable sample
+        for changes in (dict(track_id=9), dict(database_uuid='other'), dict(size=1),
+                        dict(path=r'D:\Source\new.wav')):
+            assert search_target(cfg, batch.mapper, dict(row, **changes)) is None
+        db.execute("INSERT INTO Track VALUES (8,'D:/new.wav',1,1,77,'über + {Test}','new.wav','DJ')")
+        db.commit()
+        assert search_target(cfg, batch.mapper, row) is None
+        db.execute("UPDATE Track SET title='Other' WHERE id=8")
+        db.commit()
+        assert search_target(cfg, batch.mapper)['title'] == 'Other'
