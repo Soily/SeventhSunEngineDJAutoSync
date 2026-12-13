@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- macOS Collection cleanup uses default Title and Artist columns. Verify every matching old ID and the actual removed ID for duplicates, with no row-order assumptions.
+
 - Windows and macOS now verify and clean up unreferenced Collection records after managed moves and renames. Add explicit historical path review and persistent verification of submitted cleanup actions.
 
 - Verify macOS moves and renames before retiring the old playlist membership. Preserve the Collection record.

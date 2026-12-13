@@ -497,6 +497,8 @@ def cleanup_moves(batch, store, deliver):
             with closing(store._connect()) as db, db:
                 db.execute('UPDATE move_cleanup SET submitted=1 WHERE uuid=? AND track=?', identity)
             result = deliver(batch, row)
+            if result == 'verified-group':
+                return ''
             store.activity('Move cleanup', result + ' • ' + row['path'])
             if result.startswith('deferred'):
                 with closing(store._connect()) as db, db:

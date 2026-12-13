@@ -92,9 +92,11 @@ is deleted. Keep move detection enabled. For moves and renames within one source
 keep the old playlist visible and uniquely named. AutoSync checks its footer and
 requires the exact visible title (old filename for renames). Once the new direct
 membership is verified it uses Remove from Playlist. A separate Collection
-cleanup checks all configured libraries for other playlist links. Duplicate
-titles require a full visible path in a recognized path column on macOS.
-If Engine DJ cannot show the exact path, cleanup waits for review.
+cleanup checks all configured libraries for other playlist links. No extra path or filename column is required on macOS.
+When several visible entries share a title, all matching database identities must
+be queued for the same verified replacement. Any protected match blocks the group.
+AutoSync submits one removal at a time and checks which ID disappeared before
+continuing. A live replacement with the same title requires manual review.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,

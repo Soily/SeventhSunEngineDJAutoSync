@@ -97,31 +97,31 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
             run(name,menu)
 
 
-def test_cleanup_duplicate_titles_require_visible_full_path(monkeypatch):
+def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
     from engine_dj_auto_sync.macos import removal
 
     def entry(text, x, y):
         return dict(text=text, point=(x, y), confidence=1)
 
-    path = '/Music/Techno/Perc2 02.aif'
+    title = 'Perc2 02.aif'
     calls = []
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: calls.append((pos,right)))
 
-    def run(label, displayed):
-        column = [entry(label, 600,285), entry('Perc2 02.aif',350,355),
-                  entry('Perc2 02.aif',350,390), entry(displayed,720,355),
-                  entry('/Music/House/Perc2 02.aif',720,390)]
+    def run(second):
+        column = [entry('Title', 540,285), entry('Artist',795,285),
+                  entry(title,590,355), second, entry('Perc2 02_Furz.aif',615,425)]
         views = iter([([entry('Collection',99,365)],1),
                       ([entry('Collection (7 Tracks - 22m36s)',960,970)],2),
                       (column,3),(column,4),([],5),([entry('Remove from Collection',790,450)],6)])
         screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
                                  read=lambda _: next(views), verify=lambda _: None)
-        return removal.open_menu(screen, None, cleanup_path=path)
+        return removal.open_menu(screen, title, cleanup_count=2)
 
-    for label, displayed in [('Title',path), ('Path','.../Perc2 02.aif'), ('Path',path.lower())]:
+    for second in [entry('Perc2 ...',590,390), entry(title,590,356),
+                   dict(entry(title,590,390),confidence=.5)]:
         with pytest.raises(ValueError):
-            run(label,displayed)
+            run(second)
     assert all(pos == (99,365) for pos, _ in calls)
-    assert run('File Path',path) == ((790,450),6)
-    assert calls[-1] == ((720,355),True)
+    assert run(entry(title,590,390)) == ((790,450),6)
+    assert calls[-1] == ((590,355),True)

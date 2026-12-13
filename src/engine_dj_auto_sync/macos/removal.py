@@ -10,9 +10,11 @@ import tempfile
 import time
 
 from ..core.library_store import LibraryStore
+from ..core.engine_library import EngineLibraryReader
+from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
-from ..removal import check_source, move_plan, search_target, validate_cleanup
+from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup
 from .drag import Point
 from .vision import capture, label_key, window
 
@@ -125,7 +127,78 @@ def verified_playlist(batch, row):
     return name
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
+def cleanup_group(batch, row):
+    """Only interchangeable candidates may share a visible Collection title."""
+    tracks = {}
+    for path in source_databases(batch.cfg.engine_databases, batch.cfg.music_folders):
+        for track in EngineLibraryReader(path, batch.mapper).tracks():
+            key = (track.database_uuid.lower(), track.id)
+            if key in tracks:
+                raise ValueError('Duplicate database identity.')
+            tracks[key] = track
+    identity = (row['database_uuid'], row['track_id'])
+    if identity not in tracks:
+        raise ValueError('Old track unavailable.')
+    def caption(track):
+        return track.title.strip() or track.filename.strip()
+    title = caption(tracks[identity])
+    if not title or not title.isprintable():
+        raise ValueError('No complete title.')
+    normalized = ' '.join(title.casefold().split())
+    with closing(sqlite3.connect(batch.inventory)) as db:
+        pending = {(u, i): json.loads(data) for u, i, data in db.execute(
+            'SELECT uuid,track,evidence FROM move_cleanup WHERE submitted=0')}
+    pending[identity] = row
+    group = {}
+    for key, track in tracks.items():
+        name = caption(track)
+        if ' '.join(name.casefold().split()) != normalized:
+            continue
+        item = pending.get(key)
+        if (not item or name != title or item['replacement'] != row['replacement']
+                or item['move_to'] != row['move_to'] or item['path'] != track.resolved_path
+                or key != (item['database_uuid'], item['track_id'])):
+            raise ValueError('Same title belongs to a protected or unverified track.')
+        validate_cleanup(batch, item)
+        group[key] = item
+    return title, group
+
+
+def submit_group(batch, group, current, screen, command, view):
+    # Journal every possible ID before ONE click. Only a verified ID difference
+    # releases the surviving candidates for another cycle.
+    others = [key for key in group if key != current]
+    with closing(sqlite3.connect(batch.inventory)) as db, db:
+        for key in others:
+            if db.execute('UPDATE move_cleanup SET submitted=1 WHERE uuid=? AND track=? AND submitted=0',
+                          key).rowcount != 1:
+                raise ValueError('Cleanup queue changed.')
+        screen.verify(view)
+        if not batch.can_submit():
+            raise ValueError('Automatic session paused.')
+    try:
+        click(screen.pid, command)
+        for _ in range(12):
+            gone = [key for key, item in group.items()
+                    if absent(batch.cfg, item) and unreferenced(batch.cfg, key)]
+            if gone:
+                break
+            time.sleep(.25)
+        if len(gone) != 1:
+            return 'unconfirmed'
+        with closing(sqlite3.connect(batch.inventory)) as db, db:
+            db.execute('DELETE FROM move_cleanup WHERE uuid=? AND track=?', gone[0])
+            db.executemany('UPDATE move_cleanup SET submitted=0 WHERE uuid=? AND track=?',
+                           [key for key in group if key != gone[0]])
+        LibraryStore(batch.inventory).activity('Verified move cleanup', group[gone[0]]['path'])
+        batch.log.info('Verified old Collection record absent: %s', group[gone[0]]['path'])
+        return 'verified-group'
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        batch.log.warning('Group submission unconfirmed: %s', exc)
+        return 'unconfirmed'
+
+
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
@@ -139,7 +212,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
-    if playlist is not None or cleanup_path is not None:
+    if playlist is not None or cleanup_count:
         footer, footer_view = screen.read((x+w//2-300, y+h-48, 600, 48))
         pattern = re.compile(re.escape(playlist or 'Collection') + r'\s*\(\s*\d+\s+Tracks?\b', re.I)
         hits = [r for r in footer if pattern.match(r['text'].strip())]
@@ -147,23 +220,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
     region = (x+265, y+220, min(680, w-265), h-278)
-    if cleanup_path and title is None:
-        # A duplicate title can only be targeted by its full visible path.
-        region = (x+265, y+220, w-265, h-278)
-        rows, view = screen.read(region)
-        headers = [r for r in rows if r['text'].strip().casefold() in
-                   ('file path', 'path', 'location', 'file location') and r['point'][1] < y+270]
-        if len(headers) != 1 or headers[0]['confidence'] < .9:
-            raise ValueError('Show the full file path column for duplicate titles.')
-        left, top = headers[0]['point']
-        right = min((r['point'][0] for r in rows if abs(r['point'][1]-top) < 8
-                     and r['point'][0] > left), default=x+w)
-        title = cleanup_path
-        point = exact(rows, title, str)['point']
-        if not (left-18 <= point[0] < right-10 and point[1] > top+14):
-            raise ValueError('Cannot verify full path in the path column.')
-    else:
-        rows, view = screen.read(region)
+    def positions(rows):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
         left, top = header['point']
@@ -173,13 +230,24 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
         tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
         if probe:
             print('Visible titles:', [r['text'] for r in tracks], flush=True)
-        point = exact(tracks, title)['point']
+        if not cleanup_count:
+            return [exact(tracks, title)['point']]
+        hits = [r for r in tracks if r['text'].strip().casefold() == title.casefold()]
+        if len(hits) != cleanup_count or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
+            raise ValueError('Collection title count or confidence mismatch.')
+        points = sorted((r['point'] for r in hits), key=lambda p: p[1])
+        if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
+            raise ValueError('Ambiguous Collection rows.')
+        return points
+    rows, view = screen.read(region)
+    points = positions(rows)
+    point = points[0]
     screen.verify(view)
     click(screen.pid, point)
     time.sleep(.35)
     selected, view = screen.read(region)
-    selected_point = exact(selected, title, str if cleanup_path else str.casefold)['point']
-    if any(abs(a-b) > 3 for a, b in zip(point, selected_point)):
+    selected_points = positions(selected)
+    if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
         raise ValueError('Track moved after selection.')
     screen.verify(view)
     left = min(point[0]-15, x+w-400)
@@ -188,7 +256,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
     if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
-    if playlist is not None or cleanup_path is not None:
+    if playlist is not None or cleanup_count:
         screen.verify(footer_view)
     click(screen.pid, point, right=True)
     time.sleep(.4)
@@ -221,15 +289,16 @@ def remove(batch, row):
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
             if 'cleanup' in row.keys():
-                validate_cleanup(batch, row)
-                target = search_target(batch.cfg, batch.mapper, row)
+                title, group = cleanup_group(batch, row)
                 screen = Screen()
-                command, view = open_menu(screen, target['title'] if target else None,
-                                          cleanup_path=row['path'])
-                recheck_files(batch, row)
-                validate_cleanup(batch, row)
-                if search_target(batch.cfg, batch.mapper, row) != target:
-                    raise ValueError('Collection title changed.')
+                command, view = open_menu(screen, title, cleanup_count=len(group))
+                for item in group.values():
+                    recheck_files(batch, item)
+                if cleanup_group(batch, row) != (title, group):
+                    raise ValueError('Collection group changed.')
+                if len(group) > 1:
+                    current = (row['database_uuid'], row['track_id'])
+                    return submit_group(batch, group, current, screen, command, view)
             elif 'move_target' in row.keys():
                 playlist = verified_playlist(batch, row)
                 screen = Screen()

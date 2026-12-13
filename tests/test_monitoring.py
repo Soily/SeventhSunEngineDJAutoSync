@@ -502,9 +502,8 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
             review(batch, store, [old,new], queue=True)
             assert store.cleanup_pending()
 
-        def collection_menu(screen, title, *, cleanup_path):
-            assert cleanup_path == str(old)
-            assert title == (old.name if case == 'rename' else None)
+        def collection_menu(screen, title, *, cleanup_count):
+            assert cleanup_count == 1 and title == old.name
             return (600,400), 'menu'
 
         def remove_old(pid, point):
@@ -514,6 +513,10 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
 
         monkeypatch.setattr(mac, 'open_menu', collection_menu)
         monkeypatch.setattr(mac, 'click', remove_old)
+        if case == 'move':
+            assert 'protected' in reconcile(batch, store)
+            assert store.cleanup_pending()
+            return
         assert not reconcile(batch, store)
         assert not store.cleanup_pending()
         assert new.read_bytes() == b'123'
@@ -526,7 +529,10 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-def test_review_two_old_paths_preserves_other_playlists(library, tmp_path):
+@pytest.mark.parametrize('first', [7, 8, None])
+def test_review_two_old_paths_preserves_other_playlists(library, tmp_path, monkeypatch, first):
+    from engine_dj_auto_sync.macos import removal as mac
+    from pathlib import Path
     from engine_dj_auto_sync.move_review import review
     from engine_dj_auto_sync.macos.backend import MacHierarchyBatch
     cfg, _, _ = library
@@ -564,3 +570,41 @@ def test_review_two_old_paths_preserves_other_playlists(library, tmp_path):
     review(batch, store, paths, queue=True)
     with closing(store._connect()) as db:
         assert [r[0] for r in db.execute('SELECT track FROM move_cleanup ORDER BY track')] == [7,8]
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        for column in ('title','artist','filename'):
+            db.execute(f'ALTER TABLE Track ADD COLUMN {column} TEXT')
+        db.executemany('UPDATE Track SET filename=? WHERE id=?',
+                       [(p.name,i) for i,p in enumerate(paths,7)])
+    clicks = []
+
+    class Screen:
+        pid = 123
+        def verify(self, view):
+            assert view == 'menu'
+
+    def menu(screen, title, *, cleanup_count):
+        assert title == paths[0].name and cleanup_count == 2-len(clicks)
+        return (500,300), 'menu'
+
+    def click(pid, point):
+        clicks.append(point)
+        if first:
+            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+                db.execute('DELETE FROM Track WHERE id=?',(first if len(clicks)==1 else 15-first,))
+
+    monkeypatch.setattr(mac.time, 'sleep', lambda *_: None)
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(mac, 'Screen', Screen)
+    monkeypatch.setattr(mac, 'open_menu', menu)
+    monkeypatch.setattr(mac, 'click', click)
+    if first is None:
+        assert 'unconfirmed' in reconcile(batch, store)
+        assert 'unconfirmed' in reconcile(batch, store)
+        assert len(clicks) == 1
+        return
+    assert not reconcile(batch, store)
+    with closing(store._connect()) as db:
+        assert [r[0] for r in db.execute('SELECT track FROM move_cleanup')] == [15-first]
+    assert not reconcile(batch, store)
+    assert len(clicks) == 2 and not store.cleanup_pending()
+    assert batch.hierarchy().plan()[0]['correct'] == 1
