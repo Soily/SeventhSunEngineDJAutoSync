@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev4), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev5), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
 ## Desktop dashboard (Dev05c)
 
@@ -81,6 +81,31 @@ after switching libraries. A typed name requires a unique match.
 Linux and macOS support monitoring. The Windows setup and native import
 instructions below apply to Windows only.
 
+
+## Track OCR diagnostic (Windows)
+
+Run **Track OCR - read only** in the VS Code window connected to the DJ computer.
+The SSH task uses the locally installed `scripts/Invoke-InteractiveDiagnostic.ps1`
+helper and the existing virtual environment. For a direct interactive desktop run,
+use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-TrackRecognition.ps1`.
+Leave the Engine DJ library visible on one screen with no overlay. The diagnostic
+uses the existing Windows UI anchors and OCR language pack. Run Engine DJ at the
+same privilege level as the interactive diagnostic. It does not start AutoSync.
+
+The task reads the visible table and configured Engine databases. It groups word
+positions under English column headers. Unrecognized headers appear as other.
+It reports aggregate counts and row numbers without printing raw OCR or library
+paths. Temporary picture and word files are removed on normal completion and
+handled errors. A forced termination may leave temporary files.
+
+- full-path and directory+file indicate a unique path match in the configured
+  libraries. Only those matches are checked for presence under configured roots.
+- candidate means a single metadata or partial match. ambiguous means multiple
+  compatible tracks. conflict means cells disagree or OCR failed on some fields.
+- missing-at-path means a file lookup failed while the root was reachable. It does
+  not prove deletion. DB available is the separately stored Engine DJ flag.
+- A row number is an OCR group, not a clickable object. No result triggers any
+  worker action. This diagnostic never navigates, imports, selects or removes.
 
 ## Quick start (development installation)
 

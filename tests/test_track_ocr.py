@@ -1,0 +1,92 @@
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+import importlib.util
+import sqlite3
+
+import pytest
+
+from engine_dj_auto_sync.core.config import AppConfig
+from engine_dj_auto_sync.core.engine_library import EngineTrack
+from engine_dj_auto_sync.core.path_mapper import PathMapper
+
+spec = importlib.util.spec_from_file_location('track_ocr', Path(__file__).parents[1]/'scripts'/'track_ocr.py')
+ocr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ocr)
+
+
+def track(i, path):
+    return EngineTrack(i, 'db', path, path, 'Example Song.wav', 'Example', 'DJ', 42, False, False)
+
+
+@pytest.fixture
+def index():
+    rows = [track(1, r'D:\A\Example Song.wav'), track(2, r'D:\B\Example Song.wav')]
+    return ocr.TrackIndex({t.identity: t for t in rows}, PathMapper())
+
+
+def test_reordered_headers_and_unknown_column():
+    headers,rows = ocr.table([(250,4,10,'File'),(280,5,10,'name'),(120,5,10,'Unknown'),
+        (0,5,10,'Directory'),(290,35,10,'Song.wav'),(12,35,10,'D:/A'),(250,35,10,'Example'),
+        (124,35,10,'Noise')], 22)
+    assert headers == ['directory', 'other','filename']
+    assert rows == [{'directory':'D:/A','filename':'Example Song.wav'}]
+
+
+def test_two_sources_and_conflicting_metadata(index):
+    assert index.match({'filename':'Example Song.wav'})[0]=='ambiguous'
+    assert index.match({'directory':'D:/A/Example Song.wav','title':'Other'})[0]=='conflict'
+    assert index.match({'artist':'DJ','title':'Example'})[0]=='ambiguous'
+
+
+def test_full_path_and_split(index):
+    assert index.match({'directory':'D:/A/Example Song.wav'}) == ('full-path',{('db',1)})
+    assert index.match({'directory':'D:/B','filename':'Example Song.wav'}) == ('directory+file',{('db',2)})
+
+
+def test_partial_is_never_exact(index):
+    for text in ['D:/A/Exa...', 'D:/A/Ex…wav','D:/A/ExampleSong.wav']:
+        assert index.match({'directory':text}) == ('candidate',{('db',1)})
+    assert index.match({'filename':'Example...'})[0]=='ambiguous'
+    assert index.match({'directory':'D:/C/Example Song.wav'})[0]=='no-match'
+
+
+def test_same_path_multiple_libraries():
+    t = track(1, r'D:\A\Example Song.wav')
+    other = replace(t,database_uuid='different')
+    idx = ocr.TrackIndex({t.identity:t,other.identity:other},PathMapper())
+    assert idx.match({'directory':t.stored_path})[0]=='ambiguous'
+
+
+def test_no_guess_without_headers():
+    with pytest.raises(ValueError):
+        ocr.table([(2,3,7,'noise'),(5,50,12,'Title')],21)
+
+
+def test_source_access(monkeypatch):
+    t = track(1, r'D:\A\Example Song.wav')
+    roots = [r'D:\A']
+    assert ocr.source_status(t, PathMapper(), []) == 'outside-sources'
+    with monkeypatch.context() as m:
+        def missing(*args, **kwargs):
+            raise FileNotFoundError()
+        m.setattr(Path,'stat',missing)
+        m.setattr(Path,'is_dir',lambda _: False)
+        assert ocr.source_status(t, PathMapper(), roots) == 'unknown'
+        m.setattr(Path,'is_dir',lambda _: True)
+        assert ocr.source_status(t, PathMapper(), roots) == 'missing-at-path'
+
+
+def test_read_only(tmp_path):
+    p = tmp_path/'m.db'
+    with closing(sqlite3.connect(p)) as db,db:
+        db.executescript("""
+            CREATE TABLE Information(uuid,schemaVersionMajor,schemaVersionMinor,schemaVersionPatch);
+            INSERT INTO Information VALUES('test',1,0,0);
+            CREATE TABLE Track(id,path,filename,title,artist,fileBytes,isAnalyzed,isAvailable);
+            INSERT INTO Track VALUES(1,'D:/music/song.wav','song.wav','Song','Artist',42,1,1);
+        """)
+    before = p.read_bytes()
+    tracks,mapper = ocr.databases(AppConfig(engine_databases=[str(p)]))
+    assert ocr.TrackIndex(tracks,mapper).match({'directory':'D:/music/song.wav'})[0]=='full-path'
+    assert p.read_bytes()==before

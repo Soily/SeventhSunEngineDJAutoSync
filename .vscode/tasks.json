@@ -2,6 +2,22 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Track OCR - read only",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/Test-TrackRecognition.ps1"],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(search) Track OCR",
+                    "detail": "Inspect visible Engine DJ tracks without selecting or changing them"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        },
+        {
             "label": "AutoSync Dashboard",
             "type": "process",
             "command": "${workspaceFolder}/.venv/bin/python",

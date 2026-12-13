@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0.dev5 - Read-only track OCR diagnostic
+
+- Add a VS Code task for Windows table recognition using the existing interactive SSH runner and playlist anchors.
+- Compare visible text with configured libraries in read-only mode. Separate complete paths, tentative matches, ambiguity and conflicts. Report source availability only for unique path matches.
+- Leave the production scanner, import and removal logic unchanged.
+
 ## 0.5.0.dev4 - Playlist OCR spacing
 
 - Allow whitespace variation in hierarchical import navigation when the primary library has one corresponding title. Preserve punctuation and case. Reject multiple visible candidates.
