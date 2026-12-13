@@ -162,3 +162,20 @@ def test_title_colour_original_pixels():
         image.fill(QColor(colour))
         assert title_colour(image,row) == expected
     assert title_colour(image,dict(x=.5,y=.5)) == 'unknown'
+
+
+def test_mac_live_title_tolerates_fringe_only_on_protected_row():
+    from PySide6.QtGui import QImage, QColor
+    from engine_dj_auto_sync.macos.removal import title_colour
+    image = QImage(680,682,QImage.Format.Format_RGB32)
+    image.fill(QColor('#171717'))
+    row = dict(x=.47886297368946196,y=.35465116277940845,
+               width=.153061227237477,height=.02325581385592912)
+    for x in range(300,350):
+        image.setPixelColor(x,242,QColor('#909090'))
+    image.setPixelColor(302,241,QColor('#e44242'))
+    assert title_colour(image,row) == 'white'
+    assert row['pixels']['red'] == 1 and row['pixels']['neutral'] == 50
+    for x in range(300,350):
+        image.setPixelColor(x,241,QColor('#e44242'))
+    assert title_colour(image,row) == 'unknown'

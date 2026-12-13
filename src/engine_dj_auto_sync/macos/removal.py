@@ -88,18 +88,22 @@ def title_colour(image, row):
     dy = round(h*row.get('height', 0)/2)
     if dx < 3 or dy < 2 or x-dx < 0 or y-dy < 0 or x+dx > w or y+dy > h:
         return 'unknown'
-    red = white = 0
+    red = white = neutral = 0
     for j in range(y-dy, y+dy):
         for i in range(x-dx, x+dx):
             r, g, b, _ = image.pixelColor(i, j).getRgb()
             if r >= 125 and r-max(g,b) >= 55:
                 red += 1
-            elif min(r,g,b) >= 150 and max(r,g,b)-min(r,g,b) < 55:
-                white += 1
+            elif min(r,g,b) >= 110 and max(r,g,b)-min(r,g,b) < 55:
+                neutral += 1
+                if min(r,g,b) >= 150:
+                    white += 1
     minimum = max(10, dx*dy//10)
-    if red >= minimum and white == 0:
+    row['pixels'] = dict(red=red, white=white, neutral=neutral, minimum=minimum)
+    # Only the protected row may tolerate isolated colour fringes.
+    if red >= minimum and white == 0 and neutral < minimum:
         return 'red'
-    if white >= minimum and red == 0:
+    if neutral >= minimum and red < minimum and 10*red <= neutral:
         return 'white'
     return 'unknown'
 
@@ -255,7 +259,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
     region = (x+265, y+220, min(680, w-265), h-278)
-    def positions(rows):
+    def positions(rows, stage):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
         left, top = header['point']
@@ -276,18 +280,19 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if live:
             stale = [r for r in hits if r.get('ink') == 'red']
             if len(stale) != cleanup_count or sum(r.get('ink') == 'white' for r in hits) != 1:
-                raise ValueError('Cannot distinguish missing and current titles.')
+                samples = [(r['point'], r.get('ink'), r.get('pixels')) for r in hits]
+                raise ValueError(f'Cannot distinguish missing and current titles ({stage}): {samples}')
             return sorted((r['point'] for r in stale), key=lambda p: p[1])
         return points
     options = {'ink': title} if live else {}
     rows, view = screen.read(region, **options)
-    points = positions(rows)
+    points = positions(rows, 'before selection')
     point = points[0]
     screen.verify(view)
     click(screen.pid, point)
     time.sleep(.35)
     selected, view = screen.read(region, **options)
-    selected_points = positions(selected)
+    selected_points = positions(selected, 'after selection')
     if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
         raise ValueError('Track moved after selection.')
     screen.verify(view)

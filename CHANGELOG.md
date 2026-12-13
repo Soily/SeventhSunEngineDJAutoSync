@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- macOS distinguishes dim neutral titles and isolated colour fringes on the protected row. Log pixel counts and selection stage when ambiguous.
+
 - Fix macOS same-name moves by distinguishing the verified live replacement from missing Collection rows in the default view.
 
 - macOS Collection cleanup uses default Title and Artist columns. Verify every matching old ID and the actual removed ID for duplicates, with no row-order assumptions.
