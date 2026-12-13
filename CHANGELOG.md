@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Handle isolated leading OCR glyphs in macOS Collection context-menu captions. Require a unique exact normalized command and corroborating missing-file menu layout before removal; preserve track identity and selection checks.
+
 - Launch the configured Engine DJ application bundle at macOS desktop worker startup, including LaunchAgent login startup. Preserve manual startup when no application is configured; document permissions for the standalone Python session.
 
 - Recognize explicitly abbreviated macOS track captions against the complete read-only database title scope. Reject prefix collisions and recheck the selected scope before Collection removal. Include visible OCR titles in failed-match diagnostics.

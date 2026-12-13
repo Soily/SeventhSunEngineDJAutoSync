@@ -28,6 +28,15 @@ def exact(rows, text, key=str.casefold):
     return matches[0]
 
 
+def menu_label_key(text):
+    """Normalize an isolated OCR glyph before a menu caption, not track titles.
+
+    Vision occasionally includes a standalone zero or O from the menu edge.
+    Do not use substring or fuzzy matching: the rest must be an exact caption.
+    """
+    return re.sub(r'^[0o]\s+', '', text.strip().casefold(), count=1)
+
+
 def track_title_scope(batch, playlist_id=None):
     """Snapshot all captions in the selected view, including unmanaged tracks.
 
@@ -529,7 +538,7 @@ def inspect_row(screen, point, view, header, command_text, live, probe, *, direc
     bottom = min(y+h-4, point[1]+420)
     menu_region = (left, top, right-left, bottom-top)
     before, previous = screen.read(menu_region)
-    if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
+    if any(menu_label_key(r['text']) == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
     click(screen.pid, point, right=True)
@@ -538,25 +547,27 @@ def inspect_row(screen, point, view, header, command_text, live, probe, *, direc
     if probe:
         print('Menu region:', [r['text'] for r in menu], flush=True)
     try:
-        command = exact(menu, command_text)['point']
+        command_row = exact(menu, command_text, key=menu_label_key)
+        command = command_row['point']
+        repaired = command_row['text'].strip().casefold() != command_text.casefold()
         if direct:
             # Both commands appear in a playlist. Require the missing-file menu.
-            unlink = exact(menu, PLAYLIST_COMMAND)['point']
+            unlink = exact(menu, PLAYLIST_COMMAND, key=menu_label_key)['point']
             if not 12 <= command[1]-unlink[1] <= 45 or abs(unlink[0]-command[0]) > 45:
                 raise ValueError('Unexpected playlist menu layout.')
-        if live or direct:
+        if live or direct or repaired:
             # The replacement has the same title. Only inspect the live menu;
             # never invoke any command in it.
-            labels = {r['text'].strip().casefold() for r in menu}
+            labels = {menu_label_key(r['text']) for r in menu}
             if 'show in finder' in labels or 're-import track information' in labels:
                 if 'relocate missing file' in labels:
                     raise ValueError('Contradictory menu.')
-                if direct:
-                    raise ValueError('Old playlist row is still available.')
+                if direct or (repaired and not live):
+                    raise ValueError('Old track row is still available.')
                 screen.close_menu(view)
                 return None
-            stems = exact(menu, 'Remove stems from Collection')['point']
-            missing = exact(menu, 'Relocate Missing File')['point']
+            stems = exact(menu, 'Remove stems from Collection', key=menu_label_key)['point']
+            missing = exact(menu, 'Relocate Missing File', key=menu_label_key)['point']
             if not (12 <= stems[1]-command[1] <= 45 and 12 <= missing[1]-stems[1] <= 45
                     and max(abs(stems[0]-command[0]), abs(missing[0]-command[0])) < 45):
                 raise ValueError('Unexpected missing-track menu layout.')
