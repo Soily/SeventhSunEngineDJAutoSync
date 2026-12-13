@@ -89,10 +89,13 @@ Review Settings → Removal before enabling Automatic Sync. This also applies
 to an existing configuration with removal enabled. Removing a missing managed
 track from Collection affects every playlist that uses it. No source file
 is deleted. Keep move detection enabled. For moves and renames within one source,
-keep the old playlist visible and uniquely named. AutoSync checks its footer and
-requires the exact visible title (old filename for renames). Once the new direct
-membership is verified it uses Remove from Playlist. A separate Collection
-cleanup checks all configured libraries for other playlist links. No extra path or filename column is required on macOS.
+AutoSync verifies the replacement's direct membership. If the old playlist is
+the only reference across connected libraries, macOS opens Collection and
+uses Remove from Collection directly. It checks the references again before
+clicking and verifies the old record is gone and the replacement remains.
+If additional playlist links exist, keep the old playlist visible and uniquely
+named for Remove from Playlist. This preserves the other links.
+No extra path or filename column is required on macOS.
 For duplicate titles, every missing entry must be queued for the same verified
 replacement. One matching live entry is allowed only if its ID, path and size
 match that replacement. AutoSync distinguishes same-name rows using the context menu.
@@ -210,7 +213,7 @@ in an isolated collection. Import it through AutoSync, wait for verification,
 then move the source outside the test folder. Keep another file in the folder.
 After the delay check Activity, the collection and all affected playlists.
 Unconfirmed native actions are rechecked without automatic resubmission.
-For a move within one source, AutoSync checks for one stable destination with the
+On Windows, for a move within one source, AutoSync checks for one stable destination with the
 same byte count and modification time. A rename also requires an unchanged
 extension, a unique old/new pair in one scan, distinct database identities and
 an exclusive old filename match in the playlist. After the grace period it

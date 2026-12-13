@@ -14,7 +14,7 @@ from ..core.engine_library import EngineLibraryReader
 from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
-from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup
+from ..removal import absent, only_old_playlist, unreferenced, check_source, move_plan, search_target, validate_cleanup
 from .drag import Point
 from .vision import capture, label_key, window
 
@@ -228,6 +228,9 @@ def cleanup_group(batch, row):
     with closing(sqlite3.connect(batch.inventory)) as db:
         pending = {(u, i): json.loads(data) for u, i, data in db.execute(
             'SELECT uuid,track,evidence FROM move_cleanup WHERE submitted=0')}
+    direct = row.get('direct_collection', False)
+    if direct:
+        pending.clear()
     pending[identity] = row
     group = {}
     live = False
@@ -244,7 +247,18 @@ def cleanup_group(batch, row):
                 or item['move_to'] != row['move_to'] or item['path'] != track.resolved_path
                 or key != (item['database_uuid'], item['track_id'])):
             raise ValueError('Same title belongs to a protected or unverified track.')
-        validate_cleanup(batch, item)
+        if direct:
+            h = batch.hierarchy()
+            if (not batch.cfg.detect_moves or not batch.cfg.remove_missing or not batch.can_submit()
+                    or h.library_ids != row['libraries'] or h.root != row['root_id']
+                    or h.primary.uuid != (row['primary_uuid'] or identity[0])
+                    or move_plan(batch, h, row) != row['move_target']
+                    or list(h.index[batch.mapper.comparison_key(row['move_to'])][0].identity)
+                       != row['replacement']
+                    or not only_old_playlist(batch.cfg, identity, row['move_target']['playlist_id'])):
+                raise ValueError('Move destination or playlist references changed.')
+        else:
+            validate_cleanup(batch, item)
         group[key] = item
     return title, group, live
 
@@ -405,7 +419,7 @@ def remove(batch, row):
     submitted = False
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
-            if 'cleanup' in row.keys():
+            if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
                 title, group, live = cleanup_group(batch, row)
                 screen = Screen()
                 command, view = open_menu(screen, title, cleanup_count=len(group), live=live)

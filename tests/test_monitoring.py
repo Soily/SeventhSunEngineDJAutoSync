@@ -428,7 +428,7 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused'])
+@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late'])
 def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
     from pathlib import Path
     from engine_dj_auto_sync.macos import removal as mac
@@ -457,6 +457,8 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         db.execute('UPDATE Track SET path=?,title=?,filename=?,fileBytes=3',
                    (str(old),old.name,old.name))
         db.execute('INSERT INTO Track VALUES (8,?,1,1,3,?,NULL,?)',(str(new),new.name,new.name))
+        if case == 'protected':
+            db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")
         if case != 'missing':
             db.execute("INSERT INTO PlaylistEntity VALUES (?,8,'library')",(5 if case=='rename' else 2,))
     batch = MacHierarchyBatch(cfg,store.path,tmp_path/'state',logging.getLogger(),lambda: True)
@@ -467,8 +469,15 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist):
-        assert title == old.name and playlist == 'Techno'
+    def menu(screen, title, *, playlist=None, cleanup_count=0, live=False):
+        assert title == old.name
+        if case == 'protected':
+            assert playlist == 'Techno'
+        else:
+            assert playlist is None and cleanup_count == 1 and live == (case != 'rename')
+        if case == 'late':
+            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+                db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")
         if case == 'changed':
             new.unlink()
         if case == 'paused':
@@ -481,41 +490,21 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
                 db.execute('DELETE FROM PlaylistEntity WHERE trackId=7 AND listId=5')
 
+                if case != 'protected':
+                    db.execute('DELETE FROM Track WHERE id=7')
+
+    monkeypatch.setattr(mac.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(Path, 'home', lambda: tmp_path)
     monkeypatch.setattr(mac, 'Screen', Screen)
     monkeypatch.setattr(mac, 'open_menu', menu)
     monkeypatch.setattr(mac, 'click', click)
     result = reconcile(batch, store)
-    if case in ('move','rename'):
+    if case in ('move','rename','protected'):
         assert not result and store.status()['managed_missing'] == 0
-        assert calls == [(500,300)]
+        assert calls == [(500,300)] and not store.cleanup_pending()
         with closing(sqlite3.connect(cfg.engine_databases[0])) as db:
-            assert db.execute('SELECT count(*) FROM Track').fetchone()[0] == 2
-        assert store.cleanup_pending()
-        if case == 'rename':
-            from engine_dj_auto_sync.move_review import review
-            store.record_imports([(store.path_key(new),'library',8,1,str(root))], 'library')
-            with closing(store._connect()) as db, db:
-                db.execute('DELETE FROM move_cleanup')
-            review(batch, store, [old,new])
-            assert not store.cleanup_pending()
-            review(batch, store, [old,new], queue=True)
-            assert store.cleanup_pending()
-
-        def collection_menu(screen, title, *, cleanup_count, live):
-            assert live == (case == "move")
-            assert cleanup_count == 1 and title == old.name
-            return (600,400), 'menu'
-
-        def remove_old(pid, point):
-            assert point == (600,400)
-            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
-                db.execute('DELETE FROM Track WHERE id=7')
-
-        monkeypatch.setattr(mac, 'open_menu', collection_menu)
-        monkeypatch.setattr(mac, 'click', remove_old)
-        assert not reconcile(batch, store)
-        assert not store.cleanup_pending()
+            assert db.execute('SELECT count(*) FROM Track WHERE id=7').fetchone()[0] == int(case=='protected')
+            assert db.execute('SELECT count(*) FROM PlaylistEntity WHERE trackId=7').fetchone()[0] == int(case=='protected')
         assert new.read_bytes() == b'123'
         assert batch.hierarchy().plan()[0]['correct'] == 1
     elif case == 'uncertain':

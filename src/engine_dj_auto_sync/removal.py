@@ -323,6 +323,18 @@ def move_plan(batch, h, row):
                 move_to=new, move_size=row['size'], limit=len(h.tree)*2+50)
 
 
+def only_old_playlist(cfg, identity, playlist_id):
+    """Include references outside the configured tree and in secondary libraries."""
+    links = []
+    for i, path in enumerate(source_databases(cfg.engine_databases, cfg.music_folders)):
+        with EngineLibraryReader(path).connection() as db:
+            links.extend((i, r[0], r[1]) for r in db.execute(
+                """SELECT listId,lower(databaseUuid) FROM PlaylistEntity WHERE trackId=?
+                   AND (lower(databaseUuid)=? OR coalesce(databaseUuid,'')='')""",
+                (identity[1], identity[0])))
+    return links == [(0, playlist_id, identity[0])]
+
+
 def reconcile_move(batch, store, row, h, deliver):
     identity = (row['database_uuid'], row['track_id'])
     plan = move_plan(batch, h, row)
@@ -336,14 +348,28 @@ def reconcile_move(batch, store, row, h, deliver):
             return 'Waiting for desktop'
         with closing(store._connect()) as db, db:
             db.execute('INSERT INTO removal_attempt VALUES (?,?)', identity)
-        batch.log.info('Move: removing old membership only: %s (ID %s)',
-                       ' / '.join(n['name'] for n in plan['navigation']), plan['playlist_id'])
-        result = deliver(batch, dict(row, move_target=plan))
-        batch.log.info('Remove from Playlist %s (move): %s', result, row['path'])
+        direct = (isinstance(batch.mapper, PosixPathMapper)
+                  and only_old_playlist(batch.cfg, identity, plan['playlist_id']))
+        action = 'Remove from Collection' if direct else 'Remove from Playlist'
+        request = dict(row, move_target=plan)
+        if direct:
+            target = h.rows[batch.mapper.comparison_key(row['move_to'])]
+            request.update(direct_collection=True, libraries=h.library_ids,
+                           replacement=list(h.index[target['key']][0].identity))
+        batch.log.info('Move: %s for %s (old playlist ID %s)', action, identity, plan['playlist_id'])
+        result = deliver(batch, request)
+        batch.log.info('%s %s (move): %s', action, result, row['path'])
         if result.startswith('deferred'):
             with closing(store._connect()) as db, db:
                 db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
-            return 'Playlist removal ' + result
+            return action + ' ' + result
+        if direct:
+            for _ in range(10):
+                if absent(batch.cfg, row):
+                    break
+                time.sleep(.2)
+            if not absent(batch.cfg, row) or not unreferenced(batch.cfg, identity):
+                return 'Collection removal unconfirmed • review Engine DJ'
         fresh = batch.hierarchy()
         if fresh.primary.uuid != h.primary.uuid or fresh.root != h.root:
             return 'Target changed during playlist removal'
@@ -352,6 +378,8 @@ def reconcile_move(batch, store, row, h, deliver):
             return 'Playlist removal unconfirmed • review Engine DJ'
     current = h if plan.get('done') else fresh
     evidence = cleanup_evidence(batch, current, row)
+    if evidence and row['submitted'] is not None and isinstance(batch.mapper, PosixPathMapper):
+        return 'Previous move unconfirmed • review Engine DJ'
     with closing(store._connect()) as db, db:
         if evidence:
             enqueue_cleanup(db, evidence)
