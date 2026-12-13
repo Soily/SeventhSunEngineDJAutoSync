@@ -425,3 +425,74 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
         assert 'deferred' in result and not calls
         assert next(candidates(store,cfg))[0]['submitted'] is None
     assert other.read_bytes() == b'keep'
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused'])
+def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
+    from pathlib import Path
+    from engine_dj_auto_sync.macos import removal as mac
+    from engine_dj_auto_sync.macos.backend import MacHierarchyBatch
+    cfg, _, _ = library
+    root = tmp_path/'Music'
+    old = root/'Techno'/'Perc2 02.aif'
+    old.parent.mkdir(parents=True)
+    (root/'House').mkdir()
+    old.write_bytes(b'123')
+    stamp = old.stat().st_mtime_ns
+    cfg.music_folders = [str(root)]
+    cfg.target_playlist, cfg.target_playlist_id = 'Music', 1
+    store = LibraryStore(tmp_path/'move.db')
+    store.apply_scan(ScanResult([MusicFile(str(old),3,stamp)]), now=1)
+    store.record_imports([(store.path_key(old),'library',7,1,str(root))], 'library')
+    new = old.with_name('new.aif') if case == 'rename' else root/'House'/old.name
+    old.rename(new)
+    for now in (10,12):
+        store.apply_scan(ScanResult([MusicFile(str(new),3,stamp)]), stability_seconds=1, now=now)
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("INSERT INTO Playlist VALUES (5,'Techno',1)")
+        db.execute('UPDATE PlaylistEntity SET listId=5')
+        for column in ('title','artist','filename'):
+            db.execute(f'ALTER TABLE Track ADD COLUMN {column} TEXT')
+        db.execute('UPDATE Track SET path=?,title=?,filename=?,fileBytes=3',
+                   (str(old),old.name,old.name))
+        db.execute('INSERT INTO Track VALUES (8,?,1,1,3,?,NULL,?)',(str(new),new.name,new.name))
+        if case != 'missing':
+            db.execute("INSERT INTO PlaylistEntity VALUES (?,8,'library')",(5 if case=='rename' else 2,))
+    batch = MacHierarchyBatch(cfg,store.path,tmp_path/'state',logging.getLogger(),lambda: True)
+    calls = []
+
+    class Screen:
+        pid = 123
+        def verify(self, view):
+            assert view == 'menu'
+
+    def menu(screen, title, *, playlist):
+        assert title == old.name and playlist == 'Techno'
+        if case == 'changed':
+            new.unlink()
+        if case == 'paused':
+            batch.can_submit = lambda: False
+        return (500,300), 'menu'
+
+    def click(pid, point):
+        calls.append(point)
+        if case != 'uncertain':
+            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+                db.execute('DELETE FROM PlaylistEntity WHERE trackId=7 AND listId=5')
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(mac, 'Screen', Screen)
+    monkeypatch.setattr(mac, 'open_menu', menu)
+    monkeypatch.setattr(mac, 'click', click)
+    result = reconcile(batch, store)
+    if case in ('move','rename'):
+        assert not result and store.status()['managed_missing'] == 0
+        assert calls == [(500,300)]
+        with closing(sqlite3.connect(cfg.engine_databases[0])) as db:
+            assert db.execute('SELECT count(*) FROM Track').fetchone()[0] == 2
+    elif case == 'uncertain':
+        assert 'unconfirmed' in result and 'unconfirmed' in reconcile(batch, store)
+        assert calls == [(500,300)]
+    else:
+        assert ('unverified' if case == 'missing' else 'deferred') in result and not calls

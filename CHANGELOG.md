@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Add experimental managed Collection removal for visible macOS tracks, an inspection-only menu probe and read-only absence verification. Hold possible moves and unconfirmed submissions for review.
+- Verify macOS moves and renames before retiring the old playlist membership. Preserve the Collection record.
+- Add experimental managed Collection removal for visible macOS tracks, an inspection-only menu probe and read-only absence verification. Hold ambiguous moves and unconfirmed submissions for review.
 
 - Integrate experimental macOS folder and file delivery into Automatic Sync. Recheck the visible playlist before dragging, verify direct database memberships and retain unconfirmed deliveries. Mark managed removal unavailable on macOS.
 

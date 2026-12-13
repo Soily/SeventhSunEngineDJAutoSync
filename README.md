@@ -88,8 +88,11 @@ available for diagnostics and is not required by Automatic Sync.
 Review Settings → Removal before enabling Automatic Sync. This also applies
 to an existing configuration with removal enabled. Removing a missing managed
 track from Collection affects every playlist that uses it. No source file
-is deleted. Keep move detection enabled to hold possible moves for review.
-Automatic move and rename cleanup remain unavailable on macOS.
+is deleted. Keep move detection enabled. For moves and renames within one source,
+keep the old playlist visible and uniquely named. AutoSync checks its footer and
+requires the exact visible title (old filename for renames). Once the new direct
+membership is verified it uses only Remove from Playlist. The old Collection
+record remains. Ambiguous changes require review.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,

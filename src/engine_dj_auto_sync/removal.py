@@ -203,9 +203,12 @@ def move_plan(batch, h, row):
     root = row['source_root']
     if root not in h.base:
         return 'Original source no longer configured'
-    rename = ntpath.basename(old).casefold() != ntpath.basename(new).casefold()
+    paths = batch.mapper.paths
+    if isinstance(batch.mapper, PosixPathMapper) and not row.get('paired_scan'):
+        return 'Move not uniquely paired in the same scan'
+    rename = paths.basename(old).casefold() != paths.basename(new).casefold()
     if rename and (not row.get('paired_scan') or
-                   ntpath.splitext(old)[1].casefold() != ntpath.splitext(new)[1].casefold()):
+                   paths.splitext(old)[1].casefold() != paths.splitext(new)[1].casefold()):
         return 'Rename not uniquely paired in the same scan'
     target = h.rows.get(batch.mapper.comparison_key(new))
     if not target or target['root'] != root or target['size'] != row['size'] or not h.verified(target):
@@ -216,9 +219,9 @@ def move_plan(batch, h, row):
     info = os.stat(new)
     if (info.st_size, info.st_mtime_ns) != (row['size'], row['modified_ns']):
         return 'Destination size or timestamp changed'
-    parent = ntpath.dirname(batch.mapper.map_path(old))
-    relative = ntpath.relpath(parent, batch.mapper.map_path(batch.cfg.music_folders[batch.roots.index(root)]))
-    destination = list(h.base[root]) + ([] if relative == '.' else relative.split('\\'))
+    parent = paths.dirname(batch.mapper.map_path(old))
+    relative = paths.relpath(parent, batch.mapper.map_path(batch.cfg.music_folders[batch.roots.index(root)]))
+    destination = list(h.base[root]) + ([] if relative == '.' else relative.split(paths.sep))
     playlist = h.resolve(destination)
     if playlist is None:
         return 'Old playlist not found'
@@ -327,9 +330,6 @@ def reconcile(batch, store, deliver=native_remove):
                 note = 'Different target library or playlist'
                 continue
             if 'move_to' in row.keys():
-                if isinstance(batch.mapper, PosixPathMapper):
-                    note = 'Possible move or rename • review in Engine DJ'
-                    continue
                 note = reconcile_move(batch, store, row, h, deliver)
                 if note and note.startswith('Possible move'):
                     continue

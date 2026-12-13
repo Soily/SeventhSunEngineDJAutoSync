@@ -68,3 +68,30 @@ def test_mac_menu_probe_never_clicks_command(monkeypatch):
         with pytest.raises(ValueError):
             removal.open_menu(screen(menu),title)
     assert not any(pos == command['point'] for pos, _ in clicks)
+
+
+def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
+    from engine_dj_auto_sync.macos import removal
+
+    def entry(text, x, y):
+        return dict(text=text, point=(x, y), confidence=1)
+
+    sidebar = [entry('Collection', 99,365), entry('Techno',120,535)]
+    title = 'Perc2 02.aif'
+    column = [entry('Title', 590,285), entry('Artist',800,285), entry(title,620,355)]
+    command = entry('Remove from Playlist',728,503)
+    collection = entry('Remove from Collection',728,530)
+    monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
+    monkeypatch.setattr(removal, 'click', lambda *args, **kwargs: None)
+
+    def run(name, menu):
+        footer = [entry(name + ' (1 Track - 0s)',960,970)]
+        views = iter([(sidebar,1),(footer,2),(column,3),(column,4),([],5),(menu,6)])
+        screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
+                                 read=lambda _: next(views), verify=lambda _: None)
+        return removal.open_menu(screen,title,playlist='Techno')
+
+    assert run('Techno',[command,collection]) == ((728,503),6)
+    for name, menu in [('House',[command]), ('Techno',[collection]), ('Techno',[command,command])]:
+        with pytest.raises(ValueError):
+            run(name,menu)

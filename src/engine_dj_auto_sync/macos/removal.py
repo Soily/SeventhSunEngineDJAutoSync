@@ -1,8 +1,9 @@
-"""Conservative visible-row Collection removal. Engine databases stay read-only."""
+"""Conservative visible-row Collection and playlist removal. Engine databases stay read-only."""
 from contextlib import closing
 import ctypes as c
 import json
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -11,11 +12,12 @@ import time
 from ..core.library_store import LibraryStore
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
-from ..removal import check_source, search_target
+from ..removal import check_source, move_plan, search_target
 from .drag import Point
 from .vision import capture, label_key, window
 
 COMMAND = 'Remove from Collection'
+PLAYLIST_COMMAND = 'Remove from Playlist'
 
 
 def exact(rows, text, key=str.casefold):
@@ -106,13 +108,43 @@ class Screen:
                 raise ValueError('Engine DJ view changed.')
 
 
-def open_menu(screen, title, probe=False):
+def verified_playlist(batch, row):
+    plan = row['move_target']
+    h = batch.hierarchy()
+    if (not batch.cfg.detect_moves or not batch.cfg.remove_missing or not batch.can_submit()
+            or h.root != row['root_id'] or h.primary.uuid.lower() != (row['primary_uuid'] or row['database_uuid'])
+            or move_plan(batch, h, row) != plan):
+        raise ValueError('Move target or automatic session changed.')
+    node = plan['navigation'][-1]
+    name = node['name']
+    key = label_key(name)
+    if (not node['space_unique'] or key in ('collection', 'stems', 'engine library')
+            or sum(label_key(n) == key for n, _ in h.tree.values()) != 1
+            or plan['filename'] != Path(row['path']).name):
+        raise ValueError('Ambiguous old playlist or filename.')
+    return name
+
+
+def open_menu(screen, title, probe=False, *, playlist=None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
+    target = collection
+    command_text = COMMAND
+    if playlist is not None:
+        target = exact(sidebar, playlist, label_key)
+        if target['point'][1] <= collection['point'][1]:
+            raise ValueError('Old playlist not visible under Collection.')
+        command_text = PLAYLIST_COMMAND
     screen.verify(view)
-    click(screen.pid, collection['point'])
+    click(screen.pid, target['point'])
     time.sleep(.5)
+    if playlist is not None:
+        footer, footer_view = screen.read((x+w//2-300, y+h-48, 600, 48))
+        pattern = re.compile(re.escape(playlist) + r'\s*\(\s*\d+\s+Tracks?\b', re.I)
+        hits = [r for r in footer if pattern.match(r['text'].strip())]
+        if len(hits) != 1 or hits[0]['confidence'] < .9:
+            raise ValueError('Cannot verify old playlist in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
     region = (x+265, y+220, min(680, w-265), h-278)
     rows, view = screen.read(region)
@@ -137,15 +169,17 @@ def open_menu(screen, title, probe=False):
     left = min(point[0]-15, x+w-400)
     menu_region = (left, y+35, 400, h-40)
     before, previous = screen.read(menu_region)
-    if any(r['text'].strip().casefold() == COMMAND.casefold() for r in before):
+    if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
+    if playlist is not None:
+        screen.verify(footer_view)
     click(screen.pid, point, right=True)
     time.sleep(.4)
     menu, view = screen.read(menu_region)
     if probe:
         print('Menu region:', [r['text'] for r in menu], flush=True)
-    command = exact(menu, COMMAND)['point']
+    command = exact(menu, command_text)['point']
     if previous == view:
         raise ValueError('No new context menu detected.')
     return command, view
@@ -155,8 +189,12 @@ def recheck_files(batch, row):
     scan = MusicScanner(batch.cfg).scan()
     if not scan.successful or not scan.files:
         raise ValueError('Source scan incomplete or empty.')
-    if batch.cfg.detect_moves and any((f.size, f.modified_ns) == (row['size'], row['modified_ns'])
-                                      for f in scan.files):
+    matches = [Path(f.path) for f in scan.files
+               if (f.size, f.modified_ns) == (row['size'], row['modified_ns'])]
+    if 'move_target' in row.keys():
+        if matches != [Path(row['move_to'])]:
+            raise ValueError('Move destination changed or ambiguous.')
+    elif batch.cfg.detect_moves and matches:
         raise ValueError('Possible move or rename during removal.')
     if check_source(batch, row) or not batch.can_submit():
         raise ValueError('Source returned or automatic session paused.')
@@ -166,12 +204,20 @@ def remove(batch, row):
     submitted = False
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
-            title = ensure_identity(batch, row)
-            screen = Screen()
-            command, view = open_menu(screen, title)
-            if ensure_identity(batch, row) != title:
-                raise ValueError('Track title changed.')
-            recheck_files(batch, row)
+            if 'move_target' in row.keys():
+                playlist = verified_playlist(batch, row)
+                screen = Screen()
+                command, view = open_menu(screen, row['move_target']['title'], playlist=playlist)
+                recheck_files(batch, row)
+                if verified_playlist(batch, row) != playlist:
+                    raise ValueError('Old playlist changed.')
+            else:
+                title = ensure_identity(batch, row)
+                screen = Screen()
+                command, view = open_menu(screen, title)
+                if ensure_identity(batch, row) != title:
+                    raise ValueError('Track title changed.')
+                recheck_files(batch, row)
             screen.verify(view)
             if check_source(batch, row) or not batch.can_submit():
                 raise ValueError('Source returned or automatic session paused.')
