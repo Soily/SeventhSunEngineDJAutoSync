@@ -104,3 +104,63 @@ def test_secondary_removal_checks_both_databases(drives,monkeypatch):
     execute(secondary,'DELETE FROM Track')
     assert reconcile(batch,store,lambda *_:pytest.fail()) == ''
     assert store.status()['managed_missing'] == 0
+
+
+@pytest.fixture
+def moved(drives,monkeypatch):
+    from types import SimpleNamespace
+    batch,store,primary,secondary = drives
+    item = json.loads(batch.request.read_text())
+    item['checked_libraries'] = ['primary','drive']
+    batch.request.write_text(json.dumps(item))
+    assert batch.run(10) == 0
+    new = r'D:\Music\Techno\Song.wav'
+    for now in (100, 150):
+        store.apply_scan(ScanResult([MusicFile(new,45,99)]), now=now)
+    execute(primary, """INSERT INTO Playlist VALUES (3,'Techno',1),(4,'Other',0);
+                       INSERT INTO PlaylistEntity VALUES (3,8,'drive'),(4,7,'drive');""")
+    for path in (primary, secondary):
+        execute(path, """ALTER TABLE Track ADD COLUMN filename;
+                         ALTER TABLE Track ADD COLUMN title;
+                         ALTER TABLE Track ADD COLUMN artist;""")
+    execute(secondary,r"""UPDATE Track SET isAvailable=0,filename='Song.wav',title='Song';
+                          INSERT INTO Track VALUES (8,'D:\Music\Techno\Song.wav',1,1,45,'Song.wav','Song','');""")
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_:'')
+    monkeypatch.setattr('engine_dj_auto_sync.removal.os',SimpleNamespace(
+        stat=lambda path: SimpleNamespace(st_size=45,st_mtime_ns=99)))
+    return drives
+
+
+def test_move_removes_old_membership_only(moved):
+    batch,store,primary,secondary = moved
+    def deliver(_,row):
+        assert row['move_target']['navigation'][-1]['name']=='House'
+        assert row['move_target']['playlist_id']==2
+        execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7')
+        return 'submitted'
+    assert reconcile(batch, store, deliver)==''
+    assert store.status()['managed_missing']==0
+    with closing(sqlite3.connect(primary)) as db:
+        assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,8),(4,7)]
+    assert batch.hierarchy().plan()[0]['correct']==1
+
+
+def test_move_unconfirmed_never_replayed(moved):
+    batch,store,primary,secondary = moved
+    assert 'unconfirmed' in reconcile(batch,store,lambda *_:'submitted')
+    assert 'unconfirmed' in reconcile(batch,store,lambda *_:pytest.fail())
+    execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
+    assert reconcile(batch,store,lambda *_:pytest.fail())==''
+    assert store.status()['managed_missing']==0
+
+
+@pytest.mark.parametrize('sql',[
+    'DELETE FROM PlaylistEntity WHERE listId=3',
+    "INSERT INTO PlaylistEntity VALUES (2,8,'drive')",
+    "INSERT INTO Playlist VALUES (9,'House',0)",
+])
+def test_move_ambiguous_or_incomplete(moved,sql):
+    batch,store,primary,secondary = moved
+    execute(primary,sql)
+    assert 'Possible move' in reconcile(batch,store,lambda *_:pytest.fail())
+    assert store.status()['managed_missing']==1

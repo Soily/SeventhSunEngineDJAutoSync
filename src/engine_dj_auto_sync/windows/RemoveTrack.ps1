@@ -40,6 +40,15 @@ try {
         [Windows.Automation.AutomationElement]::AutomationIdProperty,'FilterBoxButton'))
     if ($anchor.Count -ne 1) { throw 'Library search anchor unavailable.' }
     $box = $anchor[0].Current.BoundingRectangle
+    if ($track.navigation) {
+        # Playlist cleanup must never enter either Collection removal path.
+        if (!$track.move_to -or !$track.playlist_id -or !$ModeFile) { throw 'Incomplete move.' }
+        $project = Split-Path -Parent $ModeFile
+        . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+        . (Join-Path $PSScriptRoot 'CollectionSearch.ps1')
+        Invoke-CollectionSearch -PlaylistMove
+        return
+    }
     $edits = @($window.FindAll($scope, [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)) |
         Where-Object {

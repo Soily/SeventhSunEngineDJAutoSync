@@ -109,7 +109,7 @@ class SyncService:
                 self.runtime.publish('waiting', reason, counts)
                 return
         if verified > 0:
-            self.runtime.publish('idle', f'Collection absence verified for {verified} managed track(s).', counts)
+            self.runtime.publish('idle', f'Removal or playlist absence verified for {verified} managed track(s).', counts)
             return
         self.runtime.publish('waiting' if code else 'idle',
                              'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)

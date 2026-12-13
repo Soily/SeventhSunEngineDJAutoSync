@@ -62,7 +62,26 @@ function Open-CollectionView([int]$enginePid,$sidebar,$footer,[int]$height) {
     throw "Collection label unavailable after scrolling up (visible rows: $($rows.Count))."
 }
 
-function Invoke-CollectionSearch {
+function Assert-PlaylistFooter($labels, [string]$name, [switch]$Single) {
+    $caption = '^' + [regex]::Escape($name) + '\s*\(\s*'
+    $caption += if ($Single) { '1\s+Track\s*[-\u2013]' } else { '\d' }
+    if (!$name -or $name -ieq 'Collection' -or
+        @($labels | Where-Object { $_.Raw -match $caption }).Count -ne 1) {
+        throw 'Playlist or result count unverified.'
+    }
+}
+
+function Get-PlaylistRemovalPoint($labels) {
+    $hits = @($labels | Where-Object { $_.Raw -ieq 'Remove from Playlist' })
+    $other = @($labels | Where-Object { $_.Raw -ieq 'Remove from Collection' })
+    if ($hits.Count -ne 1 -or $other.Count -ne 1 -or $other[0].Y -le $hits[0].Y -or
+        [Math]::Abs($other[0].X-$hits[0].X) -ge ($other[0].Y-$hits[0].Y)) {
+        throw 'Remove from Playlist unavailable or ambiguous.'
+    }
+    return $hits[0].Point
+}
+
+function Invoke-CollectionSearch([switch]$PlaylistMove) {
     $sidebar = [SssAutoDrop]::PlaylistRegion($processId)
     $hwnd = $engine[0].MainWindowHandle
     $bounds = [SssAutoDrop]::ClientArea($hwnd)
@@ -84,7 +103,16 @@ function Invoke-CollectionSearch {
     $clicked = $false
     try {
         [SssAutoDrop]::CheckLibrary($processId)
-        Open-CollectionView $processId $sidebar $footer $height
+        if ($PlaylistMove) {
+            $script:OcrNavigation = @($track.navigation)
+            $playlistName = $script:OcrNavigation[-1].name
+            $selected = Find-HierarchyTarget $processId $script:OcrNavigation $track.limit
+            [SssAutoDrop]::LibraryClick($processId,$selected.Point,$false)
+            Start-Sleep -Milliseconds 600
+            Assert-PlaylistFooter @(Read-RegionLabels $processId $footer) $playlistName
+        } else {
+            Open-CollectionView $processId $sidebar $footer $height
+        }
         [void][SssAutoDrop]::FocusLibrarySearch($processId)
         Start-Sleep -Milliseconds 200
         [SssAutoDrop]::CheckLibrary($processId)
@@ -100,16 +128,22 @@ function Invoke-CollectionSearch {
             throw 'Cannot confirm search input.'
         }
         Start-Sleep -Milliseconds 700
-        Assert-OneTrack @(Read-RegionLabels $processId $footer)
+        $labels = @(Read-RegionLabels $processId $footer)
+        if ($PlaylistMove) { Assert-PlaylistFooter $labels $playlistName -Single }
+        else { Assert-OneTrack $labels }
         if (!([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) { throw 'Engine DJ moved during search.' }
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$false)
         Start-Sleep -Milliseconds 250
         [SssAutoDrop]::LibraryClick($processId,$rowPoint,$true)
         $opened = $true
         Start-Sleep -Milliseconds 400
-        $command = Get-RemovalPoint @(Read-RegionLabels $processId $menu)
-        Assert-OneTrack @(Read-RegionLabels $processId $footer)
-        $again = Get-RemovalPoint @(Read-RegionLabels $processId $menu)
+        $labels = @(Read-RegionLabels $processId $menu)
+        $command = if ($PlaylistMove) { Get-PlaylistRemovalPoint $labels } else { Get-RemovalPoint $labels }
+        $labels = @(Read-RegionLabels $processId $footer)
+        if ($PlaylistMove) { Assert-PlaylistFooter $labels $playlistName -Single }
+        else { Assert-OneTrack $labels }
+        $labels = @(Read-RegionLabels $processId $menu)
+        $again = if ($PlaylistMove) { Get-PlaylistRemovalPoint $labels } else { Get-RemovalPoint $labels }
         if (!$command.Equals($again) -or !([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) {
             throw 'Menu or window changed.'
         }
@@ -118,6 +152,12 @@ function Invoke-CollectionSearch {
             return
         }
         Confirm-SourceMissing
+        if ($PlaylistMove) {
+            $destination = Get-Item -LiteralPath $track.move_to -ErrorAction Stop
+            if ($destination.PSIsContainer -or $destination.Length -ne $track.move_size) {
+                throw 'Move destination changed.'
+            }
+        }
         $clicked = $true
         [SssAutoDrop]::LibraryClick($processId,$command,$false)
         $opened = $false

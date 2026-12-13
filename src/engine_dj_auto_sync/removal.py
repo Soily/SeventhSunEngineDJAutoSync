@@ -1,5 +1,6 @@
 """Reconcile confirmed AutoSync ownership without writing Engine DJ databases."""
 from contextlib import closing
+import ntpath
 import os
 from pathlib import Path
 import subprocess
@@ -37,6 +38,8 @@ def candidates(store, cfg, now=None):
             reason = 'Grace period'
         else:
             reason = ''
+        if len(possible) == 1 and cfg.remove_missing and now - row['missing_since'] >= cfg.removal_delay_seconds:
+            row = dict(row, move_to=possible[0])
         yield row, reason
 
 
@@ -93,12 +96,16 @@ def native_remove(batch, row):
         return 'deferred'
 
 
-def search_target(cfg, mapper, row=None):
+def search_target(cfg, mapper, row=None, scope=None):
     """Use the verified DB identity for removal. A probe picks a unique sample."""
     from collections import Counter
     tracks = []
     for path in source_databases(cfg.engine_databases, cfg.music_folders):
         tracks.extend(EngineLibraryReader(path).tracks())
+    if scope is not None:
+        tracks = [t for t in tracks if (t.database_uuid.lower(), t.id) in scope]
+        if len(tracks) != len(scope):
+            return None
     def normalized(text):
         return ' '.join(text.casefold().split())
 
@@ -139,7 +146,10 @@ def probe_payload():
 
 
 def invoke(batch, row):
-    target = search_target(batch.cfg, batch.mapper, row)
+    if 'move_target' in row.keys():
+        target = row['move_target']
+    else:
+        target = search_target(batch.cfg, batch.mapper, row)
     if not target or not batch.can_submit():
         batch.log.warning('No unique search target or desktop no longer idle.')
         return 'deferred'
@@ -162,6 +172,88 @@ def invoke(batch, row):
     return 'submitted' if result.returncode == 0 else 'unconfirmed'
 
 
+def move_plan(batch, h, row):
+    """Only retire the old direct membership after the new one is proven."""
+    old, new = row['path'], row['move_to']
+    root = row['source_root']
+    if (root not in h.base or ntpath.basename(old).casefold() != ntpath.basename(new).casefold()
+            or check_source(batch, row)):
+        return None
+    target = h.rows.get(batch.mapper.comparison_key(new))
+    if not target or target['root'] != root or target['size'] != row['size'] or not h.verified(target):
+        return None
+    info = os.stat(new)
+    if (info.st_size, info.st_mtime_ns) != (row['size'], row['modified_ns']):
+        return None
+    parent = ntpath.dirname(batch.mapper.map_path(old))
+    relative = ntpath.relpath(parent, batch.mapper.map_path(batch.cfg.music_folders[batch.roots.index(root)]))
+    destination = list(h.base[root]) + ([] if relative == '.' else relative.split('\\'))
+    playlist = h.resolve(destination)
+    if playlist is None or playlist == h.resolve(target['destination']):
+        return None
+    identity = (row['database_uuid'], row['track_id'])
+    members = h.primary.memberships.get(playlist, set())
+    if identity not in members:
+        return {'done': True, 'playlist_id': playlist}
+    old_tracks = h.index.get(batch.mapper.comparison_key(old), [])
+    if (len(old_tracks) != 1 or old_tracks[0].identity != identity
+            or old_tracks[0].size != row['size']):
+        return None
+    navigation = h.navigation(destination)
+    node = navigation[-1]
+    if not node['unique'] or not node['space_unique'] or node['name'].casefold() == 'collection':
+        return None
+    # A playlist search can include child playlists. Require a unique hit in that scope.
+    ids = {playlist}
+    todo = [playlist]
+    while todo:
+        for children in h.children[todo.pop()].values():
+            for child in children:
+                if child not in ids:
+                    ids.add(child)
+                    todo.append(child)
+    scope = set().union(*(h.primary.memberships.get(pid, set()) for pid in ids))
+    if any(identity in h.primary.memberships.get(pid, set()) for pid in ids - {playlist}):
+        return None
+    item = search_target(batch.cfg, batch.mapper, row, scope)
+    if not item:
+        return None
+    return dict(item, playlist_id=playlist, navigation=navigation,
+                move_to=new, move_size=row['size'], limit=len(h.tree)*2+50)
+
+
+def reconcile_move(batch, store, row, h, deliver):
+    identity = (row['database_uuid'], row['track_id'])
+    plan = move_plan(batch, h, row)
+    if not plan:
+        return 'Possible move • check old and new playlist'
+    if not plan.get('done'):
+        if row['submitted'] is not None:
+            return 'Playlist removal unconfirmed • review Engine DJ'
+        if not batch.can_submit():
+            return 'Waiting for desktop'
+        with closing(store._connect()) as db, db:
+            db.execute('INSERT INTO removal_attempt VALUES (?,?)', identity)
+        result = deliver(batch, dict(row, move_target=plan))
+        batch.log.info('Remove from Playlist %s (move): %s', result, row['path'])
+        if result.startswith('deferred'):
+            with closing(store._connect()) as db, db:
+                db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
+            return 'Playlist removal ' + result
+        fresh = batch.hierarchy()
+        if fresh.primary.uuid != h.primary.uuid or fresh.root != h.root:
+            return 'Target changed during playlist removal'
+        checked = move_plan(batch, fresh, row)
+        if not checked or not checked.get('done') or checked['playlist_id'] != plan['playlist_id']:
+            return 'Playlist removal unconfirmed • review Engine DJ'
+    with closing(store._connect()) as db, db:
+        db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
+        db.execute('DELETE FROM managed_tracks WHERE database_uuid=? AND track_id=?', identity)
+    store.activity('Verified playlist move', row['move_to'])
+    batch.log.info('Verified playlist move: %s -> %s', row['path'], row['move_to'])
+    return ''
+
+
 def reconcile(batch, store, deliver=native_remove):
     cfg = batch.cfg
     if not cfg.remove_missing or not batch.can_submit():
@@ -174,7 +266,7 @@ def reconcile(batch, store, deliver=native_remove):
         for row, reason in candidates(store, cfg):
             if not batch.can_submit():
                 return 'Waiting for an idle automatic session'
-            if reason and row['submitted'] is None:
+            if reason and row['submitted'] is None and 'move_to' not in row.keys():
                 note = reason
                 continue
             if h is None:
@@ -183,6 +275,11 @@ def reconcile(batch, store, deliver=native_remove):
             if h.primary.uuid.lower() != (row['primary_uuid'] or identity[0]) or h.root != row['root_id']:
                 note = 'Different target library or playlist'
                 continue
+            if 'move_to' in row.keys():
+                note = reconcile_move(batch, store, row, h, deliver)
+                if note and note.startswith('Possible move'):
+                    continue
+                return note
             if not absent(cfg, row):
                 if row['submitted'] is not None:
                     return 'Removal unconfirmed • review Engine DJ'

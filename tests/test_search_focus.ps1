@@ -55,3 +55,15 @@ foreach ($origin in @([Drawing.Point]::new(-1920,0),[Drawing.Point]::new(0,-1440
         if (!$work.Contains($form) -or $form.Contains($target)) { throw 'Import window misplaced.' }
     }
 }
+
+$playlistCommand = [pscustomobject]@{Raw='Remove from Playlist'; X=50; Y=60; Point=[Drawing.Point]::new(110,60)}
+if (!(Get-PlaylistRemovalPoint @($playlistCommand,$remove,$stems)).Equals($playlistCommand.Point)) { throw 'Wrong playlist command.' }
+Assert-PlaylistFooter @([pscustomobject]@{Raw='Techno (1 Track - 4m5s)'}) 'Techno' -Single
+$rejected = $false
+try { Get-PlaylistRemovalPoint @($remove,$stems) } catch { $rejected = $true }
+if (!$rejected) { throw 'Collection removal accepted for playlist move.' }
+foreach ($label in @('Techno (11 Tracks)','House (1 Track - 4m5s)','Collection (1 Track - 4m5s)')) {
+    $rejected = $false
+    try { Assert-PlaylistFooter @([pscustomobject]@{Raw=$label}) 'Techno' -Single } catch { $rejected = $true }
+    if (!$rejected) { throw "Accepted incorrect playlist $label" }
+}

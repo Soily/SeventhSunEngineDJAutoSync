@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 - Playlist moves
+
+- Reconcile verified same-name moves within one music source after the removal delay.
+- Remove only the old direct playlist membership through Engine DJ. Keep Collection records and unrelated playlists intact.
+- Hold ambiguous matches, renames and unconfirmed submissions for review.
+
 ## 0.5.1 - Source drives and multiple monitors
 
 - Discover Engine libraries on local Windows source drives and verify pending imports across databases without resubmission.

@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-[Version 0.5.1 release notes](ReleaseNotes/v0.5.1.md) · Independent software by Seventh Sun Studio.
+[Version 0.5.2 release notes](ReleaseNotes/v0.5.2.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
 **Settings → Removal**. By default, AutoSync can remove missing tracks it has
@@ -102,7 +102,12 @@ in an isolated collection. Import it through AutoSync, wait for verification,
 then move the source outside the test folder. Keep another file in the folder.
 After the delay check Activity, the collection and all affected playlists.
 Unconfirmed native actions are rechecked without automatic resubmission.
-Size and modification time identify possible moves, which remain for review.
+For a move within one source, AutoSync checks for one stable destination with the
+same filename, byte count and modification time. After the grace period it
+verifies the new direct membership and searches inside the old playlist.
+Only a unique match with an explicit Remove from Playlist command qualifies.
+AutoSync verifies both playlists after the action. The prior Collection record
+can remain as a missing file. Renames and ambiguous moves remain for review.
 This does not preserve cue points by relocating tracks or remove empty playlists.
 No source files or Engine DJ database rows are directly modified by AutoSync.
 

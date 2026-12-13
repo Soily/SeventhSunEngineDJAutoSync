@@ -158,7 +158,7 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
-        form = self.page('Removal', 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Possible moves are held for review.')
+        form = self.page('Removal', 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous moves and renames require review.')
         self.field(form, cfg, 'remove_missing', 'Remove missing managed tracks')
         self.field(form, cfg, 'removal_delay_seconds', 'Removal delay (s)')
         self.field(form, cfg, 'detect_moves', 'Check for moves and renames')
@@ -224,7 +224,7 @@ class Settings(QDialog):
             widget = QLineEdit(value)
         widget.setToolTip({
             'removal_delay_seconds':'Time since the first complete scan that missed this file.',
-            'detect_moves':'Hold files with matching size and modification time for review.',
+            'detect_moves':'Check the destination before removing an old playlist entry. Ambiguous matches are held for review.',
             'startup_mode':'Used only when this inventory has no saved mode.',
             'engine_render_backend':'Software rendering applies when AutoSync launches Engine DJ.',
             'file_stability_seconds':'Wait until size and modification time remain unchanged.',
