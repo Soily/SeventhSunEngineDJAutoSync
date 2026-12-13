@@ -79,11 +79,13 @@ required for ordinary monitored folders. The Vision helper requires the Swift to
 SSH sessions can inspect status or change mode. Run the import worker locally.
 
 Check Preview in Performance Mode, then select Automatic Sync. Keep the
-English Collection heading and destination visible in the left sidebar, as
-in the tested 1920 × 960 window. Expand parent playlists for individual
-files. The destination name must be unique. The worker does not scroll or
-expand hidden branches. It activates Engine DJ and uses the pointer for
-a copy-only drag. Leave the desktop idle during a drop.
+English Collection heading visible in the left sidebar. Both import and
+managed move removal can expand visible, verified ancestors to reveal a
+unique destination or original playlist, including after a login restart.
+The worker re-reads the sidebar after each disclosure click. It does not
+scroll an off-screen branch or guess at ambiguous playlist names. It
+activates Engine DJ and uses the pointer for a copy-only drag. Leave the
+desktop idle during a drop.
 
 The shared planner submits a complete stable missing folder or a single
 track to an existing playlist. A separate Qt process checks the sidebar

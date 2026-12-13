@@ -316,7 +316,7 @@ def test_mac_automatic_delivery(library, tmp_path, monkeypatch, folder):
             db.execute("INSERT INTO PlaylistEntity VALUES (?,8,'library')", (5 if folder else 2,))
         return 1  # Even an ambiguous native result requires a database check.
 
-    monkeypatch.setattr(backend, 'target', lambda title: (42, (130, 435), (0, 300, 265, 580), "digest"))
+    monkeypatch.setattr(backend, 'target', lambda title, navigation: (42, (130, 435), (0, 300, 265, 580), "digest"))
     monkeypatch.setattr(backend, 'drop', simulate)
     service.set_mode('performance')
     service.cycle()
@@ -348,13 +348,13 @@ def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
     batch = backend.MacHierarchyBatch(cfg, store.path, tmp_path/'state', logging.getLogger(), lambda: True)
     batch.sleep = lambda seconds: None
     monkeypatch.setattr(backend, 'drop', lambda *args: calls.append(args) or 0)
-    def pause(name):
+    def pause(name, navigation):
         batch.can_submit = lambda: False
         return 42, (10, 10), (), "digest"
     monkeypatch.setattr(backend, 'target', pause)
     assert batch.run(1) == 2 and not calls
     batch.can_submit = lambda: True
-    monkeypatch.setattr(backend, 'target', lambda title: (42, (10, 10), (), "digest"))
+    monkeypatch.setattr(backend, 'target', lambda title, navigation: (42, (10, 10), (), "digest"))
     assert batch.run(1) == 2
     assert batch.run(1) == 2
     assert batch.request.exists() and len(calls) == 1
@@ -471,12 +471,13 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False, scope):
+    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False, scope, navigation=None):
         assert title == old.name
         if case in ('legacy', 'legacy_attempt'):
             assert playlist is None and not direct and cleanup_count == 1 and live
         else:
             assert playlist == 'Techno' and direct is True
+            assert [node['name'] for node in navigation] == ['Music', 'Techno']
         if case == 'late':
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
                 db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")

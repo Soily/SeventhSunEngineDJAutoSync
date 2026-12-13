@@ -15,7 +15,7 @@ from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
 from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup, validate_direct_move, replacement_intact
-from .vision import capture, label_key, window
+from .vision import capture, expand_to, label_key, window
 
 COMMAND = 'Remove from Collection'
 PLAYLIST_COMMAND = 'Remove from Playlist'
@@ -373,7 +373,20 @@ def verified_playlist(batch, row):
             or sum(label_key(n) == key for n, _ in h.tree.values()) != 1
             or plan['filename'] != Path(row['path']).name):
         raise ValueError('Ambiguous old playlist or filename.')
-    return name
+    # move_plan stores only the nearest unique anchor. Recover the full DB
+    # ancestor chain so a collapsed parent can be revealed after login.
+    pid = plan['playlist_id']
+    destination, seen = [], set()
+    while pid != h.root:
+        if pid in seen or pid not in h.tree:
+            raise ValueError('Old playlist is outside the configured hierarchy.')
+        seen.add(pid)
+        caption, pid = h.tree[pid]
+        destination.append(caption)
+    navigation = h.navigation(tuple(reversed(destination)))
+    if not navigation or navigation[-1]['id'] != plan['playlist_id']:
+        raise ValueError('Old playlist navigation changed.')
+    return name, navigation
 
 
 def cleanup_group(batch, row):
@@ -457,17 +470,25 @@ def submit_group(batch, group, current, screen, command, view):
         return 'unconfirmed'
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None, navigation=None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
-    sidebar, view = screen.read((x, y+270, 265, h-380))
-    collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
-    target = collection
+    sidebar_region = (x, y+270, 265, h-380)
     command_text = COMMAND
-    if playlist is not None:
+    if navigation:
+        if playlist != navigation[-1]['name']:
+            raise ValueError('Old playlist navigation mismatch.')
+        target, view = expand_to(screen.read, screen.verify,
+                                 lambda point: click(screen.pid, point), sidebar_region, navigation)
         direct = True
-        target = exact(sidebar, playlist, label_key)
-        if target['point'][1] <= collection['point'][1]:
-            raise ValueError('Old playlist not visible under Collection.')
+    else:
+        sidebar, view = screen.read(sidebar_region)
+        collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
+        target = collection
+        if playlist is not None:
+            direct = True
+            target = exact(sidebar, playlist, label_key)
+            if target['point'][1] <= collection['point'][1]:
+                raise ValueError('Old playlist not visible under Collection.')
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
@@ -603,11 +624,11 @@ def remove(batch, row):
                 screen = Screen()
                 playlist_id = None
                 if row.get('direct_collection'):
-                    playlist = verified_playlist(batch, row)
+                    playlist, navigation = verified_playlist(batch, row)
                     playlist_id = row['move_target']['playlist_id']
                     scope = track_title_scope(batch, playlist_id)
-                    command, view = open_menu(screen, title, playlist=playlist, direct=True, scope=scope)
-                    if verified_playlist(batch, row) != playlist:
+                    command, view = open_menu(screen, title, playlist=playlist, direct=True, scope=scope, navigation=navigation)
+                    if verified_playlist(batch, row) != (playlist, navigation):
                         raise ValueError('Old playlist changed.')
                 else:
                     scope = track_title_scope(batch)

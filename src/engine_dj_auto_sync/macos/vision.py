@@ -25,6 +25,95 @@ def locate(rows, title, region):
     return round(x + row['x'] * width), round(y + row['y'] * height)
 
 
+
+def sidebar_key(text):
+    value = label_key(text)
+    return 'collection' if value == 'v collection' else value
+
+
+def expand_to(read, verify, click, region, navigation):
+    """Reveal a verified, unique destination without selecting a track.
+
+    Use fresh OCR coordinates for each disclosure click. Only known ancestors
+    may be expanded; never repeatedly toggle an unverified or open branch.
+    The caller still verifies the DB navigation and the final captured frame.
+    """
+    if not navigation:
+        raise ValueError('Missing playlist navigation.')
+    leaf = navigation[-1]
+    if not leaf['unique'] or sidebar_key(leaf['name']) in ('collection', 'stems', 'engine library'):
+        raise ValueError('Ambiguous destination playlist.')
+    root = dict(name='Collection', unique=True, children=['Stems', navigation[0]['name']])
+    chain = [root, *navigation]
+    rows, view = read(region)
+    expanded = set()
+
+    def find(node):
+        if not node['unique']:
+            return None
+        hits = [r for r in rows if sidebar_key(r['text']) == sidebar_key(node['name'])]
+        if len(hits) > 1 or (hits and hits[0]['confidence'] < .9):
+            raise ValueError(f'Ambiguous visible playlist: {node["name"]}')
+        return hits[0] if hits else None
+
+    def left(row):
+        if 'width' not in row or not 0 < row['width'] <= 1:
+            raise ValueError('Missing playlist disclosure geometry.')
+        return row['point'][0] - row['width'] * region[2] / 2
+
+    for _ in chain:
+        collection = find(root)
+        if collection is None:
+            raise ValueError('Collection heading not visible.')
+        target = find(leaf)
+        if target is not None:
+            if target['point'][1] <= collection['point'][1]:
+                raise ValueError('Destination not visible under Collection.')
+            verify(view)
+            return target, view
+        # Start at the deepest visible globally unique ancestor. A unique
+        # destination can be verified without guessing among identical names.
+        for i in range(len(chain)-2, -1, -1):
+            parent = find(chain[i])
+            if parent is not None and parent['point'][1] >= collection['point'][1]:
+                break
+        else:
+            raise ValueError('No verified visible playlist ancestor.')
+        node, child = chain[i], chain[i+1]
+        if i in expanded:
+            raise ValueError(f'Playlist not revealed after expanding {node["name"]}.')
+        # If a known child is visible, the parent is already expanded. Do not
+        # collapse it just because the desired child is outside the viewport.
+        children = {sidebar_key(name) for name in node.get('children', [])}
+        edge = left(parent)
+        below = sorted((r for r in rows if r['point'][1] > parent['point'][1]),
+                       key=lambda r: r['point'][1])
+        for r in below:
+            if 'width' not in r:
+                continue
+            if left(r) <= edge + 4:
+                break
+            if sidebar_key(r['text']) in children:
+                raise ValueError(f'Playlist branch {node["name"]} already open; destination not visible.')
+        # Vision may include the triangle in its bounding box. Otherwise the
+        # disclosure is just to the left of the measured caption's left edge.
+        text = parent['text'].strip()
+        has_glyph = text.casefold() != sidebar_key(text)
+        point = (round(edge + 5 if has_glyph else edge - 12), parent['point'][1])
+        x,y,w,h = region
+        if not (x <= point[0] < x+w and y <= point[1] < y+h):
+            raise ValueError('Disclosure outside Engine DJ sidebar.')
+        verify(view)
+        click(point)
+        expanded.add(i)
+        time.sleep(.45)
+        rows, view = read(region)
+        revealed = find(child)
+        if revealed is not None and (revealed['point'][1] <= parent['point'][1]
+                                    or left(revealed) <= edge+4):
+            raise ValueError('Unexpected child playlist position after expansion.')
+    raise ValueError(f'Cannot reveal playlist {leaf["name"]}.')
+
 def window():
     output = subprocess.check_output(['osascript', '-e', '''
 tell application "System Events" to tell process "Engine DJ"
@@ -51,7 +140,7 @@ def check_target(pid, region, digest):
             raise ValueError('Engine DJ sidebar changed during recognition.')
 
 
-def target(title):
+def target(title, navigation=None):
     subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
                    check=True, timeout=10)
     time.sleep(.6)
@@ -59,12 +148,24 @@ def target(title):
     if width < 600 or height < 500:
         raise ValueError('Enlarge Engine DJ first.')
     region = (x, y + 270, 265, height - 380)
-    with tempfile.TemporaryDirectory() as tmp:
-        raw, scaled = Path(tmp)/'sidebar.png', Path(tmp)/'vision.png'
-        digest = capture(region, raw)
-        subprocess.run(['sips', '-Z', str(4*max(region[2:])), raw, '--out', scaled],
-                       check=True, timeout=10, stdout=subprocess.DEVNULL)
-        rows = json.loads(subprocess.check_output(
-            ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+    def read(region):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, scaled = Path(tmp)/'sidebar.png', Path(tmp)/'vision.png'
+            digest = capture(region, raw)
+            subprocess.run(['sips', '-Z', str(min(4096, 4*max(region[2:]))), raw, '--out', scaled],
+                           check=True, timeout=10, stdout=subprocess.DEVNULL)
+            rows = json.loads(subprocess.check_output(
+                ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+            for row in rows:
+                row['point'] = (round(x + row['x']*region[2]), round(region[1] + row['y']*region[3]))
+            return rows, (region, digest)
+    if navigation:
+        # Import and removal use the same guarded disclosure navigation.
+        from .removal import click
+        row, (_, digest) = expand_to(read, lambda v: check_target(pid, *v),
+                                     lambda point: click(pid, point), region, navigation)
+        point = row['point']
+    else:
+        rows, (_, digest) = read(region)
         point = locate(rows, title, region)
     return pid, point, region, digest

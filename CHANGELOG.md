@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On macOS, expand collapsed verified playlist ancestors for both import and managed move removal. Rebuild the full original playlist path from the database, verify each disclosure frame, and retain the existing target, title and Collection removal checks.
+
 - Handle isolated leading OCR glyphs in macOS Collection context-menu captions. Require a unique exact normalized command and corroborating missing-file menu layout before removal; preserve track identity and selection checks.
 
 - Launch the configured Engine DJ application bundle at macOS desktop worker startup, including LaunchAgent login startup. Preserve manual startup when no application is configured; document permissions for the standalone Python session.
