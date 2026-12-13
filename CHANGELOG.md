@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize disclosure markers on expanded macOS playlist labels and reject ambiguous matches.
+
 - Add a one-shot macOS folder import probe with Vision OCR, copy-only Qt drag and read-only membership checks.
 
 - Preview local macOS playlist hierarchy and direct track memberships without modifying Engine DJ.

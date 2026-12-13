@@ -13,9 +13,18 @@ from engine_dj_auto_sync.hierarchy_import import validate_source
 from engine_dj_auto_sync.local_preview import local_hierarchy
 
 
+def label_key(text):
+    # Vision sometimes includes the disclosure triangle as a standalone bullet.
+    parts = text.strip().casefold().split(maxsplit=1)
+    if len(parts) == 2 and parts[0] in ('•', '▸', '▾', '▶', '▼', '⌄', '›'):
+        return parts[1]
+    return text.strip().casefold()
+
+
 def select(h, folder):
     name = h.cfg.target_playlist
-    if h.title_counts[name.casefold()] != 1:
+    if sum(count for title, count in h.title_counts.items()
+           if label_key(title) == label_key(name)) != 1:
         raise ValueError('Playlist name is not unique in Engine DJ.')
     actions = [a for a in h.plan()[1] if a['kind'] == 'folder' and not a['target']
                and Path(a['path']) == folder]
@@ -26,7 +35,7 @@ def select(h, folder):
 
 def locate(rows, title, region):
     x, y, width, height = region
-    hits = [r for r in rows if r['text'].strip().casefold() == title.casefold()]
+    hits = [r for r in rows if label_key(r['text']) == label_key(title)]
     if len(hits) != 1 or hits[0]['confidence'] < .9:
         raise ValueError(f'No unique high-confidence playlist match: {rows}')
     row = hits[0]

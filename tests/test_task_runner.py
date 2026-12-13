@@ -109,3 +109,20 @@ def test_mac_drop_target(runner):
                  [heading,dict(row,text='AutoSyric Test')]):
         with pytest.raises(ValueError):
             locate(rows, title, region)
+
+
+def test_mac_expanded_playlist(runner):
+    from mac_drop import locate, select
+    from types import SimpleNamespace
+    title = 'AutoSync Test'
+    region = (0, 300, 265, 580)
+    rows = [dict(text='• Collection', y=.11454), dict(text='• Stems', y=.17253),
+            dict(text='• AutoSync Test', confidence=1, x=.4507936506, y=.2332447875),
+            dict(text='House', y=.29051644)]
+    assert locate(rows, title, region) == (119, 435)
+    with pytest.raises(ValueError):
+        locate(rows + [dict(rows[2], text=title)], title, region)
+    h = SimpleNamespace(cfg=SimpleNamespace(target_playlist=title),
+                        title_counts={'autosync test': 1, '• autosync test': 1})
+    with pytest.raises(ValueError, match='not unique'):
+        select(h, Path('Trance'))
