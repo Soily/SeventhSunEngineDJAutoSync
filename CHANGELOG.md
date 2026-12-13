@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 - Windows installer
+
+- Add an offline, per-user Windows x64 Setup executable with the bundled Python runtime, Start menu shortcut, optional sign-in startup and uninstall entry.
+- Keep installed application data in a separate per-user profile so setup and uninstall can leave local settings and inventory in place.
+
 ## 0.5.4 - Status updates and file renames
 
 - Keep dashboard status in memory and retry transient Windows permission errors when updating the external status file. Report persistent access errors without canceling the scan.

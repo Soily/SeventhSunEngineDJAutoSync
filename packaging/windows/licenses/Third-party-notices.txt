@@ -1,0 +1,15 @@
+Seventh Sun Engine DJ AutoSync uses the unmodified Qt and PySide6 Essentials
+6.12.1 shared libraries and Shiboken6 6.12.1, under LGPL version 3 for the
+LGPL-covered components. The GPL and LGPL license texts are in this directory.
+The libraries are installed separately from the AutoSync source and can be
+replaced with compatible builds. Reverse engineering to debug modifications
+to the LGPL libraries is permitted under the LGPL.
+
+Upstream source archives for the bundled versions:
+Qt 6.12.1
+https://download.qt.io/official_releases/qt/6.12/6.12.1/single/
+PySide6 and Shiboken6 6.12.1
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/
+
+The Python license is beside python.exe. Pillow and its bundled components
+include notices in the Pillow dist-info directory.

@@ -2,13 +2,40 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-[Version 0.5.4 release notes](ReleaseNotes/v0.5.4.md) · Independent software by Seventh Sun Studio.
+[Version 0.6.0 release notes](ReleaseNotes/v0.6.0.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
 **Settings → Removal**. By default, AutoSync can remove missing tracks it has
 imported from the Collection after a 60-second grace period. This can affect
 all playlists containing those tracks. Windows automation depends on the
 Engine DJ version, language and display setup.
+
+## Install on Windows x64
+
+Run the Windows x64 Setup executable. It installs per user and bundles Python
+and the application dependencies. Choose **Start AutoSync at Windows sign-in**
+if you want the tray to start automatically after setup. Open AutoSync from
+Start to run the first-use wizard and select your existing Engine DJ playlist.
+
+The installed app stores its configuration and inventory under
+`%LOCALAPPDATA%\SeventhSunStudio\EngineDJAutoSync\profile`. This is a separate
+profile from a development checkout. Uninstall from Windows Installed Apps.
+The profile stays available for reinstalling or for manual backup.
+
+### Build the installer
+
+Use Python 3.12 or newer and NSIS 3.11 or newer. From the repository root run
+`python packaging/windows/build.py --makensis <path-to-makensis>`. The build
+downloads Windows x64 dependencies and writes the installer to `dist/`.
+
+### macOS
+
+The dashboard and folder monitoring are available from the source checkout
+with Python 3.12+ and a local virtual environment. Install with
+`python -m pip install .` and launch with `python -m engine_dj_auto_sync gui`.
+Use mounted music folders and Performance Mode. Native Engine DJ import,
+removal and relocation currently use Windows APIs. A macOS installer for
+automatic sync needs a macOS implementation of those operations.
 
 ## Local drives and monitors
 
@@ -29,7 +56,7 @@ With multiple displays the worker preserves the Windows resolution layout.
 From the repository root, exit any previous tray version safely and run
 `python -m pip install -e ".[dev]"` in your virtual environment. Existing installations keep their
 local configuration. With missing configuration or no music sources, the GUI
-opens the setup assistant. Use mounted paths on Linux and macOS.
+opens the setup assistant. Use mounted paths on macOS.
 Run `python -m engine_dj_auto_sync gui` or the VS Code **AutoSync Dashboard** task.
 Keep the same working directory as your previous setup for relative inventory paths.
 
@@ -95,7 +122,7 @@ removal. The worker and probe require an idle interactive desktop. Keep other
 applications away from the foreground. The fallback replaces the current search
 and clears its own query when verified. The Windows clipboard may retain the search title.
 A single Qt result does not independently prove its track ID. Validate this with a missing disposable file before enabling unattended use.
-Linux and macOS retain monitoring and preview. Native removal requires Windows.
+Native removal requires Windows.
 
 Review **Library & monitoring → Preview** before testing a disposable track
 in an isolated collection. Import it through AutoSync, wait for verification,
@@ -120,8 +147,7 @@ checks only. Never publish raw logs, local inventories or screenshots.
 Selecting a playlist in Settings saves its database UUID and ID. Select again
 after switching libraries. A typed name requires a unique match.
 
-Linux and macOS support monitoring. The Windows setup and native import
-instructions below apply to Windows only.
+The development setup and native import instructions below apply to Windows.
 
 
 ## Track OCR diagnostic (Windows)
@@ -187,7 +213,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-All.ps
 
 This development setup creates or reuses `.venv`, installs the editable package and development dependencies, checks dependencies, initializes `config.json` if absent, validates required configuration fields, and registers the per-user interactive logon task. It attempts to detect the Engine DJ executable in common installation directories and the primary database in the Windows Music folder. The first run prompts for local source folders, an existing target playlist, and database paths. Enter each source/database separately and press Enter on an empty line to finish. If detection fails, enter the actual path. No credentials are requested.
 
-Existing configuration and inventory are preserved on reruns, as is the previously requested mode. Exit AutoSync safely from its tray first if it is running; the installer will not interrupt an import. Use `-NoStart` to register startup without launching immediately. If setup reports missing configuration, edit `config.json` and rerun. Install All does not install Engine DJ or Python itself or change Windows security, power, network, or sign-in settings. The end-user installer is planned separately.
+Existing configuration and inventory are preserved on reruns, as is the previously requested mode. Exit AutoSync safely from its tray first if it is running; the installer will not interrupt an import. Use `-NoStart` to register startup without launching immediately. If setup reports missing configuration, edit `config.json` and rerun. Install All does not install Engine DJ or Python itself or change Windows security, power, network, or sign-in settings.
 
 ### 3. Review your local configuration
 
