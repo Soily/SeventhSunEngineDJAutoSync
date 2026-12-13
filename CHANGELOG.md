@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.4.1 - In Development
+## 0.5.0.dev1 – Dev05a desktop dashboard
+
+- Start the Qt dashboard with `gui`. The existing `tray` command starts in the background where a tray is available. Both share one worker per inventory.
+- Show scan counts, worker state, waiting reasons and requested mode. Run a cycle in the selected mode or stop after current work.
+- Track newly delivered, verified primary-library tracks separately from existing tracks and playlist repairs. Show missing managed records after a complete scan. This preview does not remove tracks or playlists.
+- Support monitoring on Linux and macOS. Native Engine DJ delivery and integrated startup remain Windows features.
+- Refresh the editable installation to install PySide6 Essentials. Existing configuration and inventory remain in place.
+
+## 0.4.1
 
 - Add optional `engine_render_backend` and `display_resolution` to the central config. Existing configurations retain default rendering and the current display mode.
 - Apply the requested supported display mode in the interactive tray startup, then launch the configured Engine DJ executable if not already running. Qt software rendering is scoped to the launched process. No global graphics, power, login or security settings are changed by the application.

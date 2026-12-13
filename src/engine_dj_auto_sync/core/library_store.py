@@ -37,6 +37,23 @@ class LibraryStore:
                 )
             """)
 
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS managed_tracks (
+                    path_key TEXT NOT NULL, database_uuid TEXT NOT NULL,
+                    track_id INTEGER NOT NULL, root_id INTEGER NOT NULL,
+                    source_root TEXT NOT NULL, missing_since REAL,
+                    PRIMARY KEY (database_uuid, track_id)
+                )
+            """)
+
+    def record_imports(self, records):
+        with closing(self._connect()) as db, db:
+            db.executemany("""
+                INSERT OR REPLACE INTO managed_tracks
+                (path_key, database_uuid, track_id, root_id, source_root)
+                VALUES (?, ?, ?, ?, ?)
+            """, records)
+
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
@@ -133,6 +150,17 @@ class LibraryStore:
                     """, (key,))
                     removed += 1
 
+            db.execute("""
+                UPDATE managed_tracks SET missing_since = ?
+                WHERE missing_since IS NULL AND path_key IN
+                    (SELECT path_key FROM music_files WHERE status='removed')
+            """, (now,))
+            db.execute("""
+                UPDATE managed_tracks SET missing_since = NULL
+                WHERE missing_since IS NOT NULL AND path_key IN
+                    (SELECT path_key FROM music_files WHERE status!='removed')
+            """)
+
         return ScanChanges(
             added=added,
             modified=modified,
@@ -148,6 +176,9 @@ class LibraryStore:
         }
 
         with closing(self._connect()) as db:
+            counts["managed_missing"] = db.execute(
+                "SELECT COUNT(*) FROM managed_tracks WHERE missing_since IS NOT NULL"
+            ).fetchone()[0]
             rows = db.execute("""
                 SELECT status, COUNT(*) AS count
                 FROM music_files

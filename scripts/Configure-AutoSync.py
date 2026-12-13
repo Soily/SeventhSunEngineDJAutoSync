@@ -13,7 +13,7 @@ a = p.parse_args()
 cfg = AppConfig.load(a.config)
 if not cfg.music_folders or not cfg.engine_databases or not cfg.target_playlist.strip():
     p.error('Configure music_folders, engine_databases and target_playlist first.')
-if not all(importlib.util.find_spec(module) for module in ('PIL', 'pystray')):
+if not all(importlib.util.find_spec(module) for module in ('PIL', 'PySide6')):
     p.error('Install the application including tray dependencies first.')
 if a.inventory_database is not None:
     if not a.inventory_database.strip():

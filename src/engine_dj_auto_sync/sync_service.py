@@ -10,7 +10,7 @@ from .core.library_store import LibraryStore
 from .core.music_monitor import MusicMonitor
 from .engine_import import atomic_json, batch_lock, native_delivery
 from .hierarchy_import import HierarchyBatch
-from .windows_desktop import desktop_block_reason
+from .platform_backend import desktop_block_reason
 
 MODES = ('automatic', 'performance', 'paused')
 
@@ -94,9 +94,11 @@ class SyncService:
         self.runtime.publish('waiting' if code else 'idle',
                              'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)
 
-    def run(self):
+    def run(self, prepare=None):
         # One continuous worker per inventory. Finite imports also share the batch lock.
         with batch_lock(self.runtime.directory / 'watch.lock'):
+            if prepare:
+                prepare(self.config, self.log)
             if not self.runtime.mode_path.exists():
                 self.runtime.set_mode(self.config.startup_mode)
             self.log.info('Continuous AutoSync started (%s).', self.runtime.mode())

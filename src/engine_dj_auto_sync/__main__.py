@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     if _i < len(_args) and _args[_i] == "engine-import":
         from .engine_import import main as _import
         return _import(_args[:_i] + _args[_i+1:])
-    if _i < len(_args) and _args[_i] in ("tray", "sync-mode", "sync-status"):
+    if _i < len(_args) and _args[_i] in ("gui", "tray", "sync-mode", "sync-status"):
         from .sync_cli import main as _sync
         return _sync(_args[_i], _args[:_i] + _args[_i+1:])
     # Dev03d dry-run comparison dispatch
@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         return _compare(_args[:_i] + _args[_i+1:])
     # Dev03d comparison help
     if _args in ([], ["--help"], ["-h"]):
-        print("Additional commands: tray, sync-mode, sync-status (use --help)")
+        print("Additional commands: gui, tray, sync-mode, sync-status (use --help)")
         print("Additional command: engine-import (native import batch; use engine-import --help)")
         print("Additional command: engine-compare (read-only library comparison; use engine-compare --help)")
     if _i < len(_args) and _args[_i] == "engine-inspect":

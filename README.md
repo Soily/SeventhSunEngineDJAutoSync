@@ -1,8 +1,32 @@
 # Seventh Sun Engine DJ AutoSync
 
-A Windows companion for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
+A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.4.1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+
+## Desktop dashboard (Dev05a)
+
+From the repository root, exit any previous tray version safely and run
+`python -m pip install -e ".[dev]"` in your virtual environment. Use the existing
+local configuration or copy `config.example.json` to `config.json` and set
+`music_folders` to accessible directories. Use mounted paths on Linux and macOS.
+Run `python -m engine_dj_auto_sync gui` or the VS Code **AutoSync Dashboard** task.
+Keep the same working directory as your previous setup for relative inventory paths.
+
+The dashboard and tray share the requested mode and worker. Opening the dashboard
+again requests the existing window. Closing hides it when a tray is available.
+Without a tray, closing stops the worker safely. **Run cycle now** uses the
+selected mode and may import in Automatic Sync. Check the actual operation
+before performing. A mode change does not cancel an in-flight delivery.
+
+Stable files are inventory entries, not verified Engine DJ memberships.
+**Managed missing** counts records from newly verified AutoSync imports whose
+paths have disappeared from a complete scan. Earlier imports have no ownership
+history. A move, a filter change or an empty mount point can also hide a path.
+No collection entries or playlists are removed in this preview.
+Linux and macOS support monitoring. The Windows setup and native import
+instructions below apply to Windows only.
+
 
 ## Quick start (development installation)
 
@@ -27,7 +51,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-All.ps
 
 This development setup creates or reuses `.venv`, installs the editable package and development dependencies, checks dependencies, initializes `config.json` if absent, validates required configuration fields, and registers the per-user interactive logon task. It attempts to detect the Engine DJ executable in common installation directories and the primary database in the Windows Music folder. The first run prompts for local source folders, an existing target playlist, and database paths. Enter each source/database separately and press Enter on an empty line to finish. If detection fails, enter the actual path. No credentials are requested.
 
-Existing configuration and inventory are preserved on reruns, as is the previously requested mode. Exit AutoSync safely from its tray first if it is running; the installer will not interrupt an import. Use `-NoStart` to register startup without launching immediately. If setup reports missing configuration, edit `config.json` and rerun. Install All does not install Engine DJ or Python itself or change Windows security, power, network, or sign-in settings. The end-user GUI/installer is planned separately.
+Existing configuration and inventory are preserved on reruns, as is the previously requested mode. Exit AutoSync safely from its tray first if it is running; the installer will not interrupt an import. Use `-NoStart` to register startup without launching immediately. If setup reports missing configuration, edit `config.json` and rerun. Install All does not install Engine DJ or Python itself or change Windows security, power, network, or sign-in settings. The end-user installer is planned separately.
 
 ### 3. Review your local configuration
 

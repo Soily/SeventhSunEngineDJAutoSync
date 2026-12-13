@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from .core.hierarchy import Hierarchy
+from .core.library_store import LibraryStore
 from .engine_import import ImportBatch, atomic_json, batch_lock, select_source, source_candidates
 
 
@@ -47,6 +48,20 @@ def validate_source(action, mapper, inventory, cfg):
 
 
 class HierarchyBatch(ImportBatch):
+    def remember_verified(self, item, hierarchy):
+        # Older requests and pre-existing tracks confer no ownership.
+        new_keys = set(item.get('new_keys', ()))
+        records = []
+        for row in item['rows']:
+            if row['key'] in new_keys:
+                uuid, track_id = hierarchy.index[row['key']][0].identity
+                if uuid == hierarchy.primary.uuid.lower():
+                    records.append((LibraryStore.path_key(row['path']), uuid, track_id,
+                                    hierarchy.root, row['root']))
+        if records:
+            LibraryStore(self.inventory).record_imports(records)
+
+
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.legacy_request=self.request
@@ -75,6 +90,7 @@ class HierarchyBatch(ImportBatch):
                     if item['binding']!=self.binding or item['database_uuid']!=h.primary.uuid or item['root_id']!=h.root:
                         raise ValueError('Pending hierarchy request belongs to another configuration; retained.')
                     if all(h.verified(r) for r in item['rows']):
+                        self.remember_verified(item, h)
                         self.request.unlink(); completed+=len(item['rows']); self.log.info('SUCCESS: pending hierarchy delivery verified.'); continue
                     if item['phase']=='submitted' and not retry_unconfirmed:
                         self.log.warning('Unconfirmed hierarchy delivery retained; no blind replay.'); return 2
@@ -95,6 +111,7 @@ class HierarchyBatch(ImportBatch):
                     self.log.info('Hierarchy changed before submission; replanning.'); return 0
                 if not self.can_submit(): return 0
                 item['navigation']=matches[0]['navigation']
+                item['new_keys'] = [r['key'] for r in item['rows'] if not fresh.index.get(r['key'])]
                 item['phase']='submitted'; atomic_json(self.request,item)
                 self.log.info('Submitting %s %s to %s',item['kind'],item['music_file'],' / '.join(n['name'] for n in item['navigation']))
                 code=self.deliver(self.request)
@@ -107,6 +124,7 @@ class HierarchyBatch(ImportBatch):
                     if fresh.primary.uuid!=item['database_uuid'] or fresh.root!=item['root_id'] or fresh.resolve(item['target'])!=item['target_id']:
                         raise ValueError('Target changed during delivery; request retained.')
                     if all(fresh.verified(r) for r in item['rows']):
+                        self.remember_verified(item, fresh)
                         self.request.unlink(); completed+=len(item['rows']); self.log.info('SUCCESS: hierarchy and %d direct memberships verified: %s',len(item['rows']),item['path']); break
                     if attempt < (24 if item['kind']=='folder' else 6): self.sleep(5)
                 else:

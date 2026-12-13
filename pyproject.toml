@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seventh-sun-engine-dj-auto-sync"
-version = "0.4.1"
+version = "0.5.0.dev1"
 description = "Automatic music folder synchronization for Engine DJ."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -13,12 +13,12 @@ authors = [
     { name = "Seventh Sun Studio" }
 ]
 dependencies = [
-    "pystray>=0.19.5; sys_platform == 'win32'",
+    "PySide6-Essentials>=6.7",
     "Pillow>=10; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-qt>=4.4"]
 
 [project.scripts]
 sss-engine-dj-sync = "engine_dj_auto_sync.__main__:main"

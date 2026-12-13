@@ -2,6 +2,15 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "AutoSync Dashboard",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/bin/python",
+            "windows": { "command": "${workspaceFolder}/.venv/Scripts/pythonw.exe" },
+            "args": ["-m", "engine_dj_auto_sync", "gui"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
             "label": "Install All",
             "type": "process",
             "command": "powershell.exe",
