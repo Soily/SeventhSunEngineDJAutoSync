@@ -42,12 +42,16 @@ The same build entry point is available at the command line.
 
 ### macOS
 
-The dashboard and folder monitoring are available from the source checkout
-with Python 3.12+ and a local virtual environment. Install with
-`python -m pip install .` and launch with `python -m engine_dj_auto_sync gui`.
-Use mounted music folders and Performance Mode. Native Engine DJ import,
-removal and relocation currently use Windows APIs. A macOS installer for
-automatic sync needs a macOS implementation of those operations.
+Open your existing checkout in VS Code locally or via Remote SSH. Run
+**Install All** to prepare the workspace's `.venv` and install the development
+dependencies. Open **AutoSync Dashboard** from the logged-in Mac desktop to
+configure mounted music folders. In Remote SSH, **Run Application** starts
+the monitor in the task terminal and **Status**, **Log**, **Perf** and **Pause**
+control or inspect that worker. Use one worker per inventory.
+
+The read-only database and playlist inspection tasks use the configured
+Engine DJ database. Native import, removal, Windows library comparison,
+desktop capture, installer testing and the Windows startup tasks require Windows.
 
 ## Local drives and monitors
 
@@ -349,11 +353,11 @@ Use the **Tests** task, or:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m unittest discover -s Dev03e2 -v
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test_playlist_navigation.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test_search_focus.ps1
 ```
 
-The legacy Dev03e1/Dev03e2 probes are retained for development reference, not required for normal operation. Do not schedule them alongside AutoSync. Windows task registration, OCR, native OLE and actual playback need Windows integration testing in addition to automated tests.
+On macOS, the same **Tests** task runs the Python suite using `.venv/bin/python`. Windows task registration, OCR, native OLE and playback require separate integration testing.
 
 ## Privacy and contributions
 

@@ -13,20 +13,16 @@
         {
             "label": "Install All",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "/bin/sh",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/Install-All.ps1"
+                "${workspaceFolder}/scripts/Setup-Development.sh"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
                     "hide": false,
                     "label": "$(package) Install All",
-                    "detail": "Set up development environment and interactive AutoSync task"
+                    "detail": "Set up the development environment and Windows AutoSync startup task where available"
                 }
             },
             "problemMatcher": [],
@@ -37,6 +33,16 @@
             },
             "runOptions": {
                 "instanceLimit": 1
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/Install-All.ps1"
+                ]
             }
         },
         {
@@ -61,13 +67,12 @@
         },
         {
             "label": "Test Windows Installer",
-            "dependsOn": "Build Windows Installer",
             "type": "process",
             "command": "python3",
-            "args": ["packaging/windows/build.py", "--test"],
+            "args": ["packaging/windows/build.py", "--build-and-test"],
             "windows": {
                 "command": "py",
-                "args": ["-3", "packaging/windows/build.py", "--test"]
+                "args": ["-3", "packaging/windows/build.py", "--build-and-test"]
             },
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -83,22 +88,18 @@
         {
             "label": "Run Application",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
-                "-Action",
-                "Start"
+                "-m",
+                "engine_dj_auto_sync",
+                "watch"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
                     "hide": false,
                     "label": "$(play) Run",
-                    "detail": "Start existing interactive AutoSync task; preserve mode"
+                    "detail": "Start Windows AutoSync or monitor the configured folders on macOS"
                 }
             },
             "problemMatcher": [],
@@ -106,27 +107,35 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                    "-Action",
+                    "Start"
+                ]
             }
         },
         {
             "label": "Show AutoSync Status",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
-                "-Action",
-                "Status"
+                "-m",
+                "engine_dj_auto_sync",
+                "sync-status"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
                     "hide": false,
                     "label": "$(pulse) Status",
-                    "detail": "Scheduled task, runtime mode and configured inventory"
+                    "detail": "Show AutoSync mode and inventory status"
                 }
             },
             "problemMatcher": [],
@@ -134,20 +143,29 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                    "-Action",
+                    "Status"
+                ]
             }
         },
         {
             "label": "Watch AutoSync Log",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "/usr/bin/tail",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
-                "-Action",
-                "Log"
+                "-n",
+                "30",
+                "-F",
+                "logs/engine_dj_auto_sync.log"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -165,18 +183,29 @@
             },
             "runOptions": {
                 "instanceLimit": 1
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                    "-Action",
+                    "Log"
+                ]
             }
         },
         {
             "label": "Capture Remote Desktop Screenshot",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "/bin/sh",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/Show-DesktopScreenshot.ps1"
+                "-c",
+                "printf \"%s\\n\" \"$1\" >&2; exit 1",
+                "Capture Remote Desktop Screenshot",
+                "This Windows desktop capture task uses Windows APIs."
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -194,17 +223,27 @@
             },
             "runOptions": {
                 "instanceLimit": 1
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/Show-DesktopScreenshot.ps1"
+                ]
             }
         },
         {
             "label": "AutoSync Automatic Mode",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "/bin/sh",
             "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "sync-mode",
-                "automatic"
+                "-c",
+                "printf \"%s\\n\" \"$1\" >&2; exit 1",
+                "AutoSync Automatic Mode",
+                "Automatic Engine DJ delivery currently requires Windows. Use Performance Mode on macOS."
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -219,12 +258,21 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "sync-mode",
+                    "automatic"
+                ]
             }
         },
         {
             "label": "AutoSync Performance Mode",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "engine_dj_auto_sync",
@@ -244,12 +292,21 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "sync-mode",
+                    "performance"
+                ]
             }
         },
         {
             "label": "AutoSync Pause",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "engine_dj_auto_sync",
@@ -269,12 +326,21 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "sync-mode",
+                    "paused"
+                ]
             }
         },
         {
             "label": "Inspect Engine DJ Database",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "engine_dj_auto_sync",
@@ -293,20 +359,25 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "engine-inspect"
+                ]
             }
         },
         {
             "label": "Inspect Engine DJ Target Playlist",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
-                "-Action",
-                "Playlist"
+                "-m",
+                "engine_dj_auto_sync",
+                "engine-inspect",
+                "--target-playlist"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -321,16 +392,29 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                    "-Action",
+                    "Playlist"
+                ]
             }
         },
         {
             "label": "Compare Music Libraries",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "/bin/sh",
             "args": [
-                "-m",
-                "engine_dj_auto_sync",
-                "engine-compare"
+                "-c",
+                "printf \"%s\\n\" \"$1\" >&2; exit 1",
+                "Compare Music Libraries",
+                "Library comparison currently requires Windows paths. Use Inspect Engine DJ Database on macOS."
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -345,27 +429,34 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "engine-compare"
+                ]
             }
         },
         {
             "label": "Run All Tests",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
-                "-Action",
-                "Tests"
+                "-m",
+                "pytest",
+                "-q"
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
                 "statusbar": {
                     "hide": false,
                     "label": "$(check-all) Tests",
-                    "detail": "Run core and prototype test suites"
+                    "detail": "Run Python tests and the native Windows script tests on Windows"
+                },
+                "env": {
+                    "QT_QPA_PLATFORM": "offscreen"
                 }
             },
             "problemMatcher": [],
@@ -377,6 +468,18 @@
             "group": {
                 "kind": "test",
                 "isDefault": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/VSCode-AutoSync.ps1",
+                    "-Action",
+                    "Tests"
+                ]
             }
         },
         {
@@ -406,12 +509,10 @@
         {
             "label": "Setup Development Environment",
             "type": "process",
-            "command": "py",
+            "command": "/bin/sh",
             "args": [
-                "-3.13",
-                "-m",
-                "venv",
-                ".venv"
+                "${workspaceFolder}/scripts/Setup-Development.sh",
+                "--venv-only"
             ],
             "problemMatcher": [],
             "options": {
@@ -419,12 +520,21 @@
                     "hide": true
                 },
                 "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "py",
+                "args": [
+                    "-3.13",
+                    "-m",
+                    "venv",
+                    ".venv"
+                ]
             }
         },
         {
             "label": "Install Dependencies",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "pip",
@@ -438,12 +548,22 @@
                     "hide": true
                 },
                 "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "pip",
+                    "install",
+                    "-e",
+                    ".[dev]"
+                ]
             }
         },
         {
             "label": "Check Python Syntax",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "compileall",
@@ -457,12 +577,22 @@
                     "hide": true
                 },
                 "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "compileall",
+                    "-q",
+                    "src",
+                    "tests"
+                ]
             }
         },
         {
             "label": "Show Project Version",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-c",
                 "import engine_dj_auto_sync; print(engine_dj_auto_sync.__version__)"
@@ -473,12 +603,19 @@
                     "hide": true
                 },
                 "cwd": "${workspaceFolder}"
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-c",
+                    "import engine_dj_auto_sync; print(engine_dj_auto_sync.__version__)"
+                ]
             }
         },
         {
             "label": "Create Local Configuration",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "engine_dj_auto_sync",
@@ -492,12 +629,22 @@
                     "hide": true
                 }
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "init-config",
+                    "--folder",
+                    "${input:musicFolder}"
+                ]
+            }
         },
         {
             "label": "Show Engine DJ Playlists",
             "type": "process",
-            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "command": "${workspaceFolder}/.venv/bin/python",
             "args": [
                 "-m",
                 "engine_dj_auto_sync",
@@ -515,18 +662,26 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+                "args": [
+                    "-m",
+                    "engine_dj_auto_sync",
+                    "engine-inspect",
+                    "--list-playlists"
+                ]
             }
         },
         {
             "label": "Install AutoSync Autostart",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "/bin/sh",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/Install-AutoSync.ps1"
+                "-c",
+                "printf \"%s\\n\" \"$1\" >&2; exit 1",
+                "Install AutoSync Autostart",
+                "The AutoSync scheduled task is available on Windows."
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -539,18 +694,27 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/Install-AutoSync.ps1"
+                ]
             }
         },
         {
             "label": "Remove AutoSync Autostart",
             "type": "process",
-            "command": "powershell.exe",
+            "command": "/bin/sh",
             "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/scripts/Uninstall-AutoSync.ps1"
+                "-c",
+                "printf \"%s\\n\" \"$1\" >&2; exit 1",
+                "Remove AutoSync Autostart",
+                "The AutoSync scheduled task is available on Windows."
             ],
             "options": {
                 "cwd": "${workspaceFolder}",
@@ -563,6 +727,16 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
+            },
+            "windows": {
+                "command": "powershell.exe",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    "${workspaceFolder}/scripts/Uninstall-AutoSync.ps1"
+                ]
             }
         }
     ],

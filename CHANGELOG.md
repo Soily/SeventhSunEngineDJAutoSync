@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Make common VS Code tasks portable between Windows and macOS and retire the superseded import prototypes.
+
 ## 0.6.0 - Windows installer
 
 - Add an offline, per-user Windows x64 Setup executable with the bundled Python runtime, Start menu shortcut, optional sign-in startup and uninstall entry.

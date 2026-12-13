@@ -142,7 +142,9 @@ def test_installation(output, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--makensis", help="Path to the NSIS compiler")
-    parser.add_argument("--test", action="store_true", help="Run the built setup and verify the installed runtime")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--test", action="store_true", help="Run the built setup and verify the installed runtime")
+    mode.add_argument("--build-and-test", action="store_true", help="Build and test the installer on Windows")
     args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     build = ROOT / "build/windows-installer"
@@ -150,6 +152,8 @@ def main():
     if args.test:
         test_installation(output, version)
         return
+    if args.build_and_test and sys.platform != "win32":
+        raise SystemExit("Run Test Windows Installer from a local Windows desktop.")
     build.mkdir(parents=True, exist_ok=True)
     makensis = find_makensis(args.makensis, build)
     output.parent.mkdir(exist_ok=True)
@@ -165,6 +169,8 @@ def main():
         check=True,
     )
     print(output)
+    if args.build_and_test:
+        test_installation(output, version)
 
 
 if __name__ == "__main__":

@@ -43,11 +43,11 @@ switch ($Action) {
         Get-Content -LiteralPath $log -Encoding UTF8 -Tail 30 -Wait
     }
     'Playlist' {
-        Invoke-ProjectPython -Arguments @('-c', "from pathlib import Path; from engine_dj_auto_sync.core.config import AppConfig; from engine_dj_auto_sync.engine_inspect import main; raise SystemExit(main(['--playlist', AppConfig.load(Path('config.json')).target_playlist]))")
+        Invoke-ProjectPython -Arguments @('-m','engine_dj_auto_sync','engine-inspect','--target-playlist')
     }
     'Tests' {
         Invoke-ProjectPython -Arguments @('-m','pytest','-q')
-        Invoke-ProjectPython -Arguments @('-m','unittest','discover','-s','Dev03e2','-v')
         & (Join-Path $project 'tests\test_playlist_navigation.ps1')
+        & (Join-Path $project 'tests\test_search_focus.ps1')
     }
 }

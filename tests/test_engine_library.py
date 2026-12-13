@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import pytest
 from engine_dj_auto_sync.core.engine_library import EngineLibraryReader
@@ -67,3 +68,16 @@ def test_cli(database,capsys,tmp_path):
     from engine_dj_auto_sync.engine_inspect import main
     assert main(['--config',str(tmp_path/'missing.json'),'--engine-db',str(database),'--playlist','Music','--library-directory',r'C:\Engine Library'])==0
     assert 'Unique members: 3' in capsys.readouterr().out
+
+
+def test_configured_playlist_inspection_preserves_macos_path(database, capsys, tmp_path, monkeypatch):
+    from engine_dj_auto_sync import engine_inspect
+
+    config = tmp_path / 'config.json'
+    config.write_text(json.dumps({'engine_databases': [str(database)], 'target_playlist': 'Artist'}))
+    monkeypatch.setattr(engine_inspect.sys, 'platform', 'darwin')
+    assert engine_inspect.main(['--config', str(config), '--target-playlist']) == 0
+    output = capsys.readouterr().out
+    assert '11 | Artist | Parent: 10' in output
+    assert '10 | Music | Parent: 0' not in output
+    assert '../Music/Artist/track1.mp3' in output
