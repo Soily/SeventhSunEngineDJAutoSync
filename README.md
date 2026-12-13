@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev6), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev7), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
 ## Desktop dashboard (Dev05c)
 
@@ -106,6 +106,17 @@ handled errors. A forced termination may leave temporary files.
   not prove deletion. DB available is the separately stored Engine DJ flag.
 - A row number is an OCR group, not a clickable object. No result triggers any
   worker action. This diagnostic never navigates, imports, selects or removes.
+
+### Reading OCR evidence
+
+Each field shows its own database hit count. Text matches ignore case and spaces.
+Clip matches handle visible ellipses. Loose matches ignore punctuation, and prefix
+matches allow lost truncation markers. The latter two affect advisory hints only.
+A hint requires evidence from at least two fields, including Directory or Filename.
+Directory, filename, title and artist have descending weights. Single means one
+highest scoring candidate, tie means several and none means insufficient evidence.
+Support counts contributing fields. The strict result is reported separately.
+A conflict can have a suggestion without a verified match. Nothing is selected.
 
 ## Quick start (development installation)
 

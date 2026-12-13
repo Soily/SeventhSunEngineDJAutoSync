@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import ntpath
 from pathlib import Path
+import re
 import sqlite3
 import statistics
 import sys
@@ -84,6 +85,7 @@ def databases(cfg):
     tracks = {}
     seen = set()
     for path in cfg.engine_databases:
+        # Keep the unmapped display path. The index adds its mapped equivalent.
         reader = EngineLibraryReader(path)
         uuid = reader.information().uuid.lower()
         if uuid in seen:
@@ -96,28 +98,64 @@ def databases(cfg):
     return tracks, mapper
 
 
+def path_variants(raw, mapper):
+    mapped = mapper.map_path(raw)
+    paths = {raw, mapped}
+    for mapping in mapper.mappings:
+        target = ntpath.normpath(mapping.target).rstrip('\\') + '\\'
+        if ntpath.normcase(mapped).startswith(ntpath.normcase(target)):
+            alias = ntpath.join(mapping.source, mapped[len(target):])
+            if ntpath.normcase(mapper.map_path(alias)) == ntpath.normcase(mapped):
+                paths.add(alias)
+    return paths
+
+
+def relaxed_key(text):
+    return ''.join(c for c in compact(text) if c.isalnum())
+
+
+def alternatives(values, keys, prefix, suffix):
+    if not prefix and not suffix:
+        return set()
+    found = set()
+    for i in range(bisect_left(keys, prefix), len(keys)):
+        key = keys[i]
+        if not key.startswith(prefix):
+            break
+        if key.endswith(suffix):
+            found.update(values[key])
+    return found
+
+
 class TrackIndex:
     def __init__(self, tracks, mapper):
         self.tracks = tracks
         self.mapper = mapper
         self.values = {k: {} for k in FIELDS}
         self.paths = {}
+        self.relaxed = {k: {} for k in FIELDS}
         for identity, t in tracks.items():
-            raw = t.resolved_path
-            mapped = mapper.map_path(raw)
-            self.paths[identity] = {ntpath.normcase(p) for p in (raw, mapped)}
-            for path in (raw, mapped):
+            paths = path_variants(t.resolved_path, mapper)
+            # Inferred aliases can suggest an identity but cannot prove a displayed path.
+            self.paths[identity] = {ntpath.normcase(t.resolved_path), ntpath.normcase(mapper.map_path(t.resolved_path))}
+            for path in paths:
                 self.add('directory', path, identity)
                 self.add('directory', ntpath.dirname(path), identity)
-            self.add('filename', t.filename or ntpath.basename(raw), identity)
+            self.add('filename', ntpath.basename(t.resolved_path), identity)
+            self.add('filename', t.filename, identity)
             self.add('title', t.title, identity)
             self.add('artist', t.artist, identity)
         self.keys = {k: sorted(index) for k, index in self.values.items()}
+
+        self.relaxed_keys = {k: sorted(index) for k, index in self.relaxed.items()}
 
     def add(self, field, value, identity):
         key = compact(value)
         if key:
             self.values[field].setdefault(key, set()).add(identity)
+            loose = relaxed_key(key)
+            if loose:
+                self.relaxed[field].setdefault(loose, set()).add(identity)
 
     def lookup(self, field, text):
         key = compact(text).replace('…', '...')
@@ -125,16 +163,49 @@ class TrackIndex:
         if '...' not in key:
             return values.get(key, set())
         prefix, suffix = key.split('...', 1)
-        if not prefix and not suffix:
-            return set()
-        keys = self.keys[field]
-        found = set()
-        for i in range(bisect_left(keys, prefix), len(keys)):
-            if not keys[i].startswith(prefix):
-                break
-            if keys[i].endswith(suffix):
-                found.update(values[keys[i]])
-        return found
+        return alternatives(values, self.keys[field], prefix, suffix)
+
+    def evidence(self, row):
+        # Advisory only. Keep strict intersections and exact path checks separate.
+        scores = Counter()
+        support = Counter()
+        counts = []
+        path_hits = set()
+        for field in FIELDS:
+            text = row.get(field, '')
+            if not text:
+                continue
+            hits = self.lookup(field, text)
+            clipped = re.split(r'\.{2,}|…', compact(text), maxsplit=1)
+            method = 'clip' if len(clipped) == 2 else 'text'
+            strength = 2 if method == 'clip' else 3
+            if not hits:
+                prefix = relaxed_key(clipped[0])
+                suffix = relaxed_key(clipped[1]) if len(clipped) > 1 else ''
+                strength = 1
+                method = 'none'
+                if len(prefix) + len(suffix) >= 4:
+                    if len(clipped) == 2:
+                        hits = alternatives(self.relaxed[field], self.relaxed_keys[field], prefix, suffix)
+                    else:
+                        hits = self.relaxed[field].get(prefix, set())
+                    if hits:
+                        method = 'loose'
+                    elif len(prefix) >= 8 and not suffix:
+                        hits = alternatives(self.relaxed[field], self.relaxed_keys[field], prefix, '')
+                        if hits:
+                            method = 'prefix'
+            counts.append(f'{field}:{len(hits)}({method})')
+            if field in ('directory', 'filename'):
+                path_hits.update(hits)
+            weight = {'directory': 4, 'filename': 3, 'title': 2, 'artist': 1}[field]
+            for identity in hits:
+                scores[identity] += weight * strength
+                support[identity] += 1
+        eligible = {i for i in path_hits if support[i] >= 2}
+        best = max((scores[i] for i in eligible), default=0)
+        leaders = {i for i in eligible if scores[i] == best}
+        return counts, leaders, max((support[i] for i in leaders), default=0)
 
     def match(self, row):
         groups = [self.lookup(k, text) for k, text in row.items() if k in FIELDS and text]
@@ -151,10 +222,12 @@ class TrackIndex:
         # Never treat a shortened or whitespace-normalized suggestion as an exact path.
         if directory and '...' not in directory and '…' not in directory:
             paths = self.paths[identity]
-            if ntpath.splitdrive(directory)[0] and ntpath.isabs(directory) and directory in paths:
+            if (ntpath.splitdrive(directory)[0] and ntpath.isabs(directory) and directory in paths
+                    and len(self.lookup('directory', directory)) == 1):
                 return 'full-path', hits
             if (ntpath.splitdrive(directory)[0] and ntpath.isabs(directory) and filename and '...' not in filename and '…' not in filename
-                    and ntpath.basename(filename) == filename and ntpath.join(directory, filename) in paths):
+                    and ntpath.basename(filename) == filename and ntpath.join(directory, filename) in paths
+                    and len(self.lookup('directory', ntpath.join(directory, filename))) == 1):
                 return 'directory+file', hits
         return 'candidate', hits
 
@@ -191,17 +264,22 @@ def main():
     index = TrackIndex(tracks, mapper)
     print(f'Databases: {len(cfg.engine_databases)} | Indexed tracks: {len(tracks)} | OCR rows: {len(rows)}')
     totals = Counter()
+    hints = Counter()
     for n, row in enumerate(rows, 1):
         category, hits = index.match(row)
         totals[category] += 1
+        counts, leaders, support = index.evidence(row)
+        hint = 'single' if len(leaders) == 1 else ('tie' if leaders else 'none')
+        hints[hint] += 1
         detail = ''
         if len(hits) == 1:
             track = tracks[next(iter(hits))]
             detail = f' | DB available={track.available}'
             if category in ('full-path','directory+file'):
                 detail += ' | source=' + source_status(track, mapper, cfg.music_folders)
-        print(f'{n:02d} {category} | hits={len(hits)} | fields={",".join(row)}{detail}')
-    print('Summary:', dict(totals))
+        print(f'{n:02d} {category} | hits={len(hits)} | {" ".join(counts)}{detail} | hint={hint}({len(leaders)}) support={support}')
+    print('Strict summary:', dict(totals))
+    print('Advisory hints:', dict(hints))
     print('Read only. A candidate is not a verified track selection.')
 
 

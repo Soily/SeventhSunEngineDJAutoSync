@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0.dev7 - Track OCR evidence
+
+- Report per-field candidate counts and distinguish text, clipping, punctuation and prefix matches without printing music metadata.
+- Show a separate weighted suggestion for rows with path or filename evidence and at least one other supporting field. Preserve ties. Inferred aliases alone never establish an exact path.
+- Keep OCR separate from production import and removal. Reject exact-path classification when multiple records share a path even if a title narrows the candidates.
+
 ## 0.5.0.dev6 - Track OCR capture fix
 
 - Use the existing Screen capture helper for the track table instead of Graphics.CopyFromScreen. Only the table crop is saved temporarily for OCR.

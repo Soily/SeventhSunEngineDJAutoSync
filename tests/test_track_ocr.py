@@ -90,3 +90,50 @@ def test_read_only(tmp_path):
     tracks,mapper = ocr.databases(AppConfig(engine_databases=[str(p)]))
     assert ocr.TrackIndex(tracks,mapper).match({'directory':'D:/music/song.wav'})[0]=='full-path'
     assert p.read_bytes()==before
+
+
+def test_unreadable_title_is_not_ignored_for_exact_path(index):
+    row = {'directory': 'D:/A/Example Song.wav', 'filename': 'Example Song.wav', 'title': 'wrong'}
+    assert index.match(row)[0] == 'conflict'
+    counts, leaders, support = index.evidence(row)
+    assert 'title:0(none)' in counts
+    assert leaders == {('db', 1)} and support == 2
+
+
+def test_three_copies_do_not_become_a_single_hint():
+    copies = [track(i, f'D:/{i}/Example Song.wav') for i in range(3)]
+    index = ocr.TrackIndex({t.identity: t for t in copies}, PathMapper())
+    row = {'filename':'Example Song.wav','title':'Example','artist':'DJ'}
+    assert len(index.evidence(row)[1]) == 3
+    assert index.match(row)[0] == 'ambiguous'
+
+
+def test_reverse_alias_is_only_a_candidate():
+    from engine_dj_auto_sync.core.path_mapper import PathMapping
+    mapper = PathMapper([PathMapping(r'D:\Alias', r'\\server\share')])
+    t = track(1, r'\\server\share\Example Song.wav')
+    index = ocr.TrackIndex({t.identity: t}, mapper)
+    row = {'directory':'D:/Alias/Example Song.wav','filename':'Example Song.wav'}
+    assert index.match(row)[0] == 'candidate'
+    assert index.evidence(row)[1] == {t.identity}
+    assert index.match({'directory': t.resolved_path})[0] == 'full-path'
+
+
+def test_lost_punctuation_and_truncation(index):
+    row = {'directory':'D:/A/Example So', 'filename':'Example-Song.wav'}
+    counts, leaders, support = index.evidence(row)
+    assert leaders == {('db',1)} and support == 2
+    assert 'filename:2(loose)' in counts and 'directory:1(prefix)' in counts
+    assert index.match(row)[0] == 'no-match'
+
+
+def test_metadata_only_does_not_identify_a_track(index):
+    assert not index.evidence({'title':'Example','artist':'DJ'})[1]
+    assert not index.evidence({'directory':'D:/A/Example Song.wav'})[1]
+
+
+def test_shared_path_with_different_metadata_is_not_exact():
+    a = track(1, r'D:\A\Example Song.wav')
+    b = replace(a, id=2, title='Different')
+    index = ocr.TrackIndex({t.identity:t for t in (a,b)},PathMapper())
+    assert index.match({'directory':a.resolved_path,'title':a.title})[0] == 'candidate'
