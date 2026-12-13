@@ -1,6 +1,7 @@
 """Continuous orchestration of the validated scanner and native import batch."""
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 import sqlite3
 from threading import Event
@@ -22,6 +23,8 @@ class RuntimeState:
         self.mode_path = self.directory / 'mode.json'
         self.status_path = self.directory / 'sync-status.json'
         self.startup_mode = startup_mode
+        self._latest = None
+        self._write_failed = False
 
     def mode(self):
         try:
@@ -38,6 +41,10 @@ class RuntimeState:
         atomic_json(self.mode_path, {'mode': mode})
 
     def status(self):
+        # The dashboard shares the worker object. Avoid opening its status file
+        # while Windows is replacing it. Separate CLI readers still use disk.
+        if self._latest is not None:
+            return self._latest.copy()
         try:
             value = json.loads(self.status_path.read_text(encoding='utf-8'))
             return value if isinstance(value, dict) else {'state': 'unknown'}
@@ -45,8 +52,29 @@ class RuntimeState:
             return {'state': 'not started'}
 
     def publish(self, state, detail='', counts=None):
-        atomic_json(self.status_path, {'state': state, 'detail': detail, 'mode': self.mode(),
-                    'updated_utc': datetime.now(timezone.utc).isoformat(), 'inventory': counts or {}})
+        snapshot = dict(state=state, detail=detail, mode=self.mode(),
+                        updated_utc=datetime.now(timezone.utc).isoformat(),
+                        inventory=dict(counts or {}))
+        self._latest = snapshot
+        # Only the informational snapshot is best effort. Commands, mode and
+        # pending import records must still fail closed if persistence fails.
+        for delay in (0, .025, .075, .15):
+            if delay:
+                time.sleep(delay)
+            try:
+                atomic_json(self.status_path, snapshot)
+            except PermissionError as exc:
+                failure = str(exc)
+                continue
+            if self._write_failed:
+                logging.getLogger('engine_dj_auto_sync').info('Status file available again.')
+            self._write_failed = False
+            return
+        if not self._write_failed:
+            logging.getLogger('engine_dj_auto_sync').warning('Status file unavailable: %s', failure)
+        self._write_failed = True
+        self._latest = dict(snapshot, detail='Status file unavailable. ' + detail)
+
 
 
 class SyncService:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4 - Status updates and file renames
+
+- Keep dashboard status in memory and retry transient Windows permission errors when updating the external status file. Report persistent access errors without canceling the scan.
+- Handle uniquely paired renames in the same playlist. Verify the destination and search for the full old filename before removing only the old playlist membership.
+
 ## 0.5.3 - Playlist path verification
 
 - Resolve repeated playlist names under a verified parent when cleaning up a move. Keep ambiguous siblings on hold.

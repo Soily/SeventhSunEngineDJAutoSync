@@ -158,7 +158,7 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
-        form = self.page('Removal', 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous moves and renames require review.')
+        form = self.page('Removal', 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous changes require review.')
         self.field(form, cfg, 'remove_missing', 'Remove missing managed tracks')
         self.field(form, cfg, 'removal_delay_seconds', 'Removal delay (s)')
         self.field(form, cfg, 'detect_moves', 'Check for moves and renames')

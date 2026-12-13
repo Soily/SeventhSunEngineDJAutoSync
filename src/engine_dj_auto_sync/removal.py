@@ -1,5 +1,6 @@
 """Reconcile confirmed AutoSync ownership without writing Engine DJ databases."""
 from contextlib import closing
+from collections import Counter
 import ntpath
 import os
 from pathlib import Path
@@ -23,9 +24,10 @@ def candidates(store, cfg, now=None):
         """).fetchall()
         matches = {}
         if rows and cfg.detect_moves:
-            for path, size, stamp in db.execute(
-                    "SELECT path,size,modified_ns FROM music_files WHERE status!='removed'"):
-                matches.setdefault((size, stamp), []).append(path)
+            for path, size, stamp, since in db.execute(
+                    "SELECT path,size,modified_ns,stable_since FROM music_files WHERE status!='removed'"):
+                matches.setdefault((size, stamp), []).append((path, since))
+    missing = Counter((r['size'], r['modified_ns']) for r in rows)
     for row in rows:
         possible = matches.get((row['size'], row['modified_ns']), [])
         if row['submitted'] is not None:
@@ -33,13 +35,15 @@ def candidates(store, cfg, now=None):
         elif not cfg.remove_missing:
             reason = 'Removal disabled'
         elif possible:
-            reason = 'Possible move → ' + (possible[0] if len(possible)==1 else 'multiple matches')
+            reason = 'Possible move → ' + (possible[0][0] if len(possible)==1 else 'multiple matches')
         elif now - row['missing_since'] < cfg.removal_delay_seconds:
             reason = 'Grace period'
         else:
             reason = ''
         if len(possible) == 1 and cfg.remove_missing and now - row['missing_since'] >= cfg.removal_delay_seconds:
-            row = dict(row, move_to=possible[0])
+            new, since = possible[0]
+            same_scan = since == row['missing_since'] and missing[row['size'], row['modified_ns']] == 1
+            row = dict(row, move_to=new, paired_scan=same_scan)
         yield row, reason
 
 
@@ -96,9 +100,8 @@ def native_remove(batch, row):
         return 'deferred'
 
 
-def search_target(cfg, mapper, row=None, scope=None):
+def search_target(cfg, mapper, row=None, scope=None, *, rename=False):
     """Use the verified DB identity for removal. A probe picks a unique sample."""
-    from collections import Counter
     tracks = []
     for path in source_databases(cfg.engine_databases, cfg.music_folders):
         tracks.extend(EngineLibraryReader(path).tracks())
@@ -117,6 +120,17 @@ def search_target(cfg, mapper, row=None, scope=None):
         key = mapper.comparison_key(t.resolved_path)
         if row is not None and (key != mapper.comparison_key(row['path']) or t.size != row['size']):
             return None
+        if rename:
+            # The old title can be a prefix of the new title. Include the
+            # extension and require an exclusive match within the old branch.
+            name = ntpath.basename(row['path'])
+            if (not scope or paths[key] != 1 or name.casefold() != t.filename.casefold()
+                    or not name.isprintable() or not ntpath.splitext(name)[1]):
+                return None
+            if any(normalized(name) in normalized(field) for other in tracks if other is not t
+                   for field in (other.title, other.filename, other.artist, other.resolved_path)):
+                return None
+            return dict(title=name, filename=t.filename, path=t.resolved_path)
         title = t.title.strip()
         if (title and title.isprintable() and titles[normalized(title)] == 1 and paths[key] == 1
                 and t.filename and (row is not None or t.available)):
@@ -176,12 +190,18 @@ def move_plan(batch, h, row):
     """Only retire the old direct membership after the new one is proven."""
     old, new = row['path'], row['move_to']
     root = row['source_root']
-    if (root not in h.base or ntpath.basename(old).casefold() != ntpath.basename(new).casefold()
-            or check_source(batch, row)):
-        return 'Original path or source scope changed'
+    if root not in h.base:
+        return 'Original source no longer configured'
+    rename = ntpath.basename(old).casefold() != ntpath.basename(new).casefold()
+    if rename and (not row.get('paired_scan') or
+                   ntpath.splitext(old)[1].casefold() != ntpath.splitext(new)[1].casefold()):
+        return 'Rename not uniquely paired in the same scan'
     target = h.rows.get(batch.mapper.comparison_key(new))
     if not target or target['root'] != root or target['size'] != row['size'] or not h.verified(target):
         return 'New direct playlist membership unverified'
+    reason = check_source(batch, row)
+    if reason:
+        return reason
     info = os.stat(new)
     if (info.st_size, info.st_mtime_ns) != (row['size'], row['modified_ns']):
         return 'Destination size or timestamp changed'
@@ -189,9 +209,13 @@ def move_plan(batch, h, row):
     relative = ntpath.relpath(parent, batch.mapper.map_path(batch.cfg.music_folders[batch.roots.index(root)]))
     destination = list(h.base[root]) + ([] if relative == '.' else relative.split('\\'))
     playlist = h.resolve(destination)
-    if playlist is None or playlist == h.resolve(target['destination']):
-        return 'Old playlist missing or unchanged'
+    if playlist is None:
+        return 'Old playlist not found'
+    if not rename and playlist == h.resolve(target['destination']):
+        return 'Playlist unchanged'
     identity = (row['database_uuid'], row['track_id'])
+    if h.index[target['key']][0].identity == identity:
+        return 'Engine DJ reused the original track identity'
     members = h.primary.memberships.get(playlist, set())
     if identity not in members:
         return {'done': True, 'playlist_id': playlist}
@@ -228,7 +252,7 @@ def move_plan(batch, h, row):
     scope = set().union(*(h.primary.memberships.get(pid, set()) for pid in ids))
     if any(identity in h.primary.memberships.get(pid, set()) for pid in ids - {playlist}):
         return 'Track also present in a child playlist'
-    item = search_target(batch.cfg, batch.mapper, row, scope)
+    item = search_target(batch.cfg, batch.mapper, row, scope, rename=rename)
     if not item:
         return 'No unique search match in old playlist'
     return dict(item, playlist_id=playlist, navigation=navigation,

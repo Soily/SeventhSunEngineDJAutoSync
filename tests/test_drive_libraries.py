@@ -182,3 +182,34 @@ def test_move_resolves_same_caption_in_different_branch(moved, other):
     assert reconcile(batch,store,submit) == ''
     with closing(sqlite3.connect(primary)) as db:
         assert db.execute('SELECT listId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,),(4,),(9,)]
+
+
+@pytest.mark.parametrize('case', ['rename','preexisting','unverified','ambiguous'])
+def test_rename_in_same_playlist(moved,case):
+    batch,store,primary,secondary = moved
+    new = r'D:\Music\House\Song_renamed.wav'
+    with closing(store._connect()) as db,db:
+        db.execute("UPDATE music_files SET path=?,path_key=?,stable_since=? WHERE status='ready'",
+                   (new,store.path_key(new),1 if case=='preexisting' else 100))
+    execute(secondary,r"""UPDATE Track SET path='D:\Music\House\Song_renamed.wav',
+                    filename='Song_renamed.wav',title='Song' WHERE id=8;""")
+    if case!='unverified':
+        execute(primary, "UPDATE PlaylistEntity SET listId=2 WHERE trackId=8")
+    if case=='ambiguous':
+        execute(secondary,"UPDATE Track SET title='Song.wav' WHERE id=8")
+    calls = []
+    def deliver(_,candidate):
+        assert case=='rename'
+        plan = candidate['move_target']
+        assert plan['title']=='Song.wav' and plan['playlist_id']==2
+        calls.append(plan)
+        execute(primary,'DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7')
+        return 'submitted'
+    result = reconcile(batch,store,deliver)
+    if case=='rename':
+        assert not result and len(calls)==1 and store.status()['managed_missing']==0
+        assert batch.hierarchy().plan()[0]['correct']==1
+        with closing(sqlite3.connect(primary)) as db:
+            assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(2,8),(4,7)]
+    else:
+        assert 'Possible move' in result and not calls and store.status()['managed_missing']==1

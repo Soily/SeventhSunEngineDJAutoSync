@@ -165,3 +165,33 @@ def test_run_stops_cleanly_and_persists_mode(scenario):
 def test_new_config_validation(tmp_path,bad):
     p = tmp_path/'config.json'; p.write_text(json.dumps(bad))
     with pytest.raises(ValueError): AppConfig.load(p)
+
+
+def test_status_locked_then_recovered(scenario, monkeypatch):
+    s,monitor,batch,_ = scenario
+    import engine_dj_auto_sync.sync_service as sync
+    original = sync.atomic_json
+    attempts = []
+    def write(path, data):
+        attempts.append(path)
+        if len(attempts) <= 2:
+            raise PermissionError('Access denied')
+        original(path, data)
+    monkeypatch.setattr(sync, 'atomic_json', write)
+    s.cycle()
+    batch.run.assert_called_once()
+    assert len(attempts) == 5
+    assert json.loads(s.runtime.status_path.read_text())['state'] == 'idle'
+
+
+def test_status_locked_does_not_stop_import_or_hide_mode_failure(scenario, monkeypatch):
+    s,monitor,batch,_ = scenario
+    import engine_dj_auto_sync.sync_service as sync
+    monkeypatch.setattr(sync.time, 'sleep', lambda delay: None)
+    monkeypatch.setattr(sync, 'atomic_json', Mock(side_effect=PermissionError('locked')))
+    s.cycle()
+    batch.run.assert_called_once()
+    assert s.runtime.status()['state'] == 'idle'
+    assert 'Status file unavailable' in s.runtime.status()['detail']
+    with pytest.raises(PermissionError):
+        s.runtime.set_mode('paused')
