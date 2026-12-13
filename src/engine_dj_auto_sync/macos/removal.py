@@ -109,6 +109,24 @@ def title_colour(image, row):
     return 'unknown'
 
 
+def check_selection(image, height, target_y):
+    """Check the visible blue selection band in the left margin of Title."""
+    scale = image.height()/height
+    if not scale or not image.width():
+        raise ValueError('Selection capture unavailable.')
+    blue = []
+    for j in range(image.height()):
+        count = 0
+        for i in range(image.width()):
+            r,g,b,_ = image.pixelColor(i,j).getRgb()
+            count += b >= 75 and b-r >= 30 and b-g >= 20
+        if count*2 > image.width():
+            blue.append(j/scale)
+    if (len(blue) < 10*scale or min(blue) >= target_y or max(blue) <= target_y
+            or max(abs(y-target_y) for y in blue) > 22):
+        raise ValueError('Expected only the target row selected. Clear other selections.')
+
+
 class Screen:
     def __init__(self):
         subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
@@ -137,6 +155,15 @@ class Screen:
         for row in rows:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
         return rows, (region, digest)
+
+    def verify_selection(self, header, point):
+        from PySide6.QtGui import QImage
+        left, top = header
+        region = (left-18, top+17, 5, self.y+self.height-58-(top+17))
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)/'selection.png'
+            capture(region, raw)
+            check_selection(QImage(str(raw)), region[3], point[1]-region[1])
 
     def verify(self, view):
         region, digest = view
@@ -259,7 +286,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if len(hits) != 1 or hits[0]['confidence'] < .9:
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
-    region = (x+265, y+220, w-265, h-278)
+    region = (x+265, y+220, min(680,w-265), h-278)
     def positions(rows, stage):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
@@ -267,21 +294,15 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         right, second = artist['point']
         if abs(top-second) > 8 or right <= left:
             raise ValueError('Show Title followed by Artist in Engine DJ.')
-        # A second left click on an already selected title starts inline editing.
-        # Use the read-only duration column, including for the context click.
-        duration = exact([r for r in rows if abs(r['point'][1]-top) <= 8], 'Length')
-        column = duration['point'][0]
-        if not right+30 < column < x+w-240:
-            raise ValueError('Keep Length visible to the right of Artist with room for the menu.')
         tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
         if probe:
             print('Visible titles:', [r['text'] for r in tracks], flush=True)
         if not cleanup_count:
-            return [(column, exact(tracks, title)['point'][1])]
+            return [exact(tracks, title)['point']]
         hits = [r for r in tracks if r['text'].strip().casefold() == title.casefold()]
         if len(hits) != cleanup_count + int(live) or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
             raise ValueError('Collection title count or confidence mismatch.')
-        points = sorted(((column, r['point'][1]) for r in hits), key=lambda p: p[1])
+        points = sorted((r['point'] for r in hits), key=lambda p: p[1])
         if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
             raise ValueError('Ambiguous Collection rows.')
         if live:
@@ -289,19 +310,20 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
             if len(stale) != cleanup_count or sum(r.get('ink') == 'white' for r in hits) != 1:
                 samples = [(r['point'], r.get('ink'), r.get('pixels')) for r in hits]
                 raise ValueError(f'Cannot distinguish missing and current titles ({stage}): {samples}')
-            return sorted(((column, r['point'][1]) for r in stale), key=lambda p: p[1])
+            return sorted((r['point'] for r in stale), key=lambda p: p[1])
         return points
     options = {'ink': title} if live else {}
     rows, view = screen.read(region, **options)
-    points = positions(rows, 'before selection')
+    points = positions(rows, 'first read')
     point = points[0]
     screen.verify(view)
-    click(screen.pid, point)
-    time.sleep(.35)
+    # Two stable reads without a left click. Clicking an already selected
+    # track would start inline editing before the context menu opens.
+    time.sleep(.15)
     selected, view = screen.read(region, **options)
-    selected_points = positions(selected, 'after selection')
+    selected_points = positions(selected, 'second read')
     if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
-        raise ValueError('Track moved after selection.')
+        raise ValueError('Track moved before context click.')
     screen.verify(view)
     # Isolate the popup from underlying track titles on its left.
     bottom = y+h-4
@@ -331,6 +353,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         raise ValueError(f'{exc} Menu OCR: {labels}') from exc
     if previous == view:
         raise ValueError('No new context menu detected.')
+    screen.verify_selection(exact(selected, 'Title')['point'], point)
     return command, view
 
 
