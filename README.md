@@ -73,7 +73,7 @@ the managed record. Unconfirmed attempts require review and are never blindly re
 ### Windows integration check
 
 Use Performance mode with the English Collection visible, an empty search field
-and no active decks. Run **Dev05 - Windows checks and native search** via VS Code
+and no active decks. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-Dev05.ps1` via VS Code
 Remote SSH. It updates the editable installation, runs tests and launches the
 probe via the existing local Invoke-InteractiveDiagnostic.ps1 helper. The probe
 can change selection and clipboard contents and open the menu. It never requests
@@ -105,15 +105,15 @@ instructions below apply to Windows only.
 
 ## Track OCR diagnostic (Windows)
 
-Run **Track OCR - read only** in the VS Code window connected to the DJ computer.
-The SSH task uses the locally installed `scripts/Invoke-InteractiveDiagnostic.ps1`
+Run the diagnostic from the project root on the DJ computer.
+The SSH diagnostic uses the locally installed `scripts/Invoke-InteractiveDiagnostic.ps1`
 helper and the existing virtual environment. For a direct interactive desktop run,
 use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-TrackRecognition.ps1`.
 Leave the Engine DJ library visible on one screen with no overlay. The diagnostic
 uses the existing Windows UI anchors and OCR language pack. Run Engine DJ at the
 same privilege level as the interactive diagnostic. It does not start AutoSync.
 
-The task reads the visible table and configured Engine databases. It groups word
+The script reads the visible table and configured Engine databases. It groups word
 positions under English column headers. Unrecognized headers appear as other.
 It reports aggregate counts and row numbers without printing raw OCR or library
 paths. Temporary picture and word files are removed on normal completion and
