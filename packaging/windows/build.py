@@ -1,6 +1,7 @@
 """Build the offline Windows x64 AutoSync installer with NSIS."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,13 +40,65 @@ def stage_runtime(build, runtime):
     shutil.copytree(Path(__file__).with_name("licenses"), runtime / "licenses")
 
 
+def find_makensis(explicit):
+    if explicit:
+        return explicit
+    on_path = shutil.which("makensis")
+    if on_path:
+        return on_path
+    if sys.platform == "win32":
+        for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            directory = os.environ.get(key)
+            if directory:
+                candidate = Path(directory) / "NSIS" / "makensis.exe"
+                if candidate.is_file():
+                    return str(candidate)
+    raise SystemExit("Install NSIS 3.11+ or pass --makensis with the compiler path.")
+
+
+def test_installation(output, version):
+    if sys.platform != "win32":
+        raise SystemExit("Run Test Windows Installer from a local Windows desktop.")
+    if not output.is_file():
+        raise SystemExit(f"Build Windows Installer first. Missing {output}")
+
+    import winreg
+
+    print(f"Opening {output.name}. Complete Setup to verify the installed runtime.", flush=True)
+    subprocess.run([str(output)], check=True)
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SeventhSunEngineDJAutoSync"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+        installed_version = winreg.QueryValueEx(key, "DisplayVersion")[0]
+        location = winreg.QueryValueEx(key, "InstallLocation")[0]
+    if installed_version != version:
+        raise SystemExit(f"Expected version {version}, found {installed_version}.")
+    runtime = Path(location) / "runtime" / version
+    probe = (
+        "import sqlite3; from pathlib import Path; import engine_dj_auto_sync as app; "
+        "from PySide6.QtWidgets import QApplication; from PIL import Image; "
+        f"assert app.__version__ == {version!r}; "
+        "qt = QApplication([]); assert qt.platformName() == 'windows'; "
+        "assert (Path(app.__file__).parent / 'windows' / 'ImportTrack.ps1').is_file(); "
+        "assert Image.new('RGB', (1, 1)).size == (1, 1); "
+        "assert sqlite3.connect(':memory:').execute('SELECT 1').fetchone() == (1,)"
+    )
+    subprocess.run([str(runtime / "python.exe"), "-c", probe],
+                   cwd=runtime, check=True, timeout=30)
+    print(f"Installed AutoSync {version} launched with Qt, Pillow and SQLite.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--makensis", default="makensis")
+    parser.add_argument("--makensis", help="Path to the NSIS compiler")
+    parser.add_argument("--test", action="store_true", help="Run the built setup and verify the installed runtime")
     args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     build = ROOT / "build/windows-installer"
     output = ROOT / "dist" / f"SeventhSunEngineDJAutoSync-{version}-Windows-x64-Setup.exe"
+    if args.test:
+        test_installation(output, version)
+        return
+    makensis = find_makensis(args.makensis)
     build.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(exist_ok=True)
     runtime = build / "runtime"
@@ -55,7 +108,7 @@ def main():
     stage_runtime(build, runtime)
     flag = "/" if sys.platform == "win32" else "-"
     subprocess.run(
-        [args.makensis, f"{flag}DVERSION={version}", f"{flag}DPAYLOAD={runtime}",
+        [makensis, f"{flag}DVERSION={version}", f"{flag}DPAYLOAD={runtime}",
          f"{flag}DOUTPUT={output}", str(Path(__file__).with_name("setup.nsi"))],
         check=True,
     )

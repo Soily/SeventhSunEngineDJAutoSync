@@ -24,9 +24,20 @@ The profile stays available for reinstalling or for manual backup.
 
 ### Build the installer
 
-Use Python 3.12 or newer and NSIS 3.11 or newer. From the repository root run
-`python packaging/windows/build.py --makensis <path-to-makensis>`. The build
-downloads Windows x64 dependencies and writes the installer to `dist/`.
+Open the Git checkout in VS Code on Windows. Use Python 3.12 or newer and
+NSIS 3.11 or newer on the build machine. Run **Build Windows Installer** from
+**Tasks: Run Task** to create the setup executable in `dist/`. The task uses
+the Windows Python launcher and detects NSIS in the usual install locations.
+
+Run **Test Windows Installer** on the local Windows desktop. It builds from
+the current checkout, opens the setup wizard and checks that the installed
+version can start Qt and load the bundled runtime. To validate Engine DJ
+integration, open the installed version, select a disposable music folder and
+playlist, and test a sync cycle. Sign out and back in to check optional
+autostart. Uninstall from **Installed apps** to check removal.
+
+The same build entry point is available at the command line.
+`python packaging/windows/build.py --makensis <path-to-makensis>`.
 
 ### macOS
 

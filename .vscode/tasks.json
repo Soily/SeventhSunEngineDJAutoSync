@@ -40,6 +40,47 @@
             }
         },
         {
+            "label": "Build Windows Installer",
+            "type": "process",
+            "command": "python3",
+            "args": ["packaging/windows/build.py"],
+            "windows": {
+                "command": "py",
+                "args": ["-3", "packaging/windows/build.py"]
+            },
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(package) Build Installer",
+                    "detail": "Build the Windows x64 setup from this checkout"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "Test Windows Installer",
+            "dependsOn": "Build Windows Installer",
+            "type": "process",
+            "command": "python3",
+            "args": ["packaging/windows/build.py", "--test"],
+            "windows": {
+                "command": "py",
+                "args": ["-3", "packaging/windows/build.py", "--test"]
+            },
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "statusbar": {
+                    "hide": false,
+                    "label": "$(beaker) Test Installer",
+                    "detail": "Build, open the installer and check the installed runtime"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        },
+        {
             "label": "Run Application",
             "type": "process",
             "command": "powershell.exe",
