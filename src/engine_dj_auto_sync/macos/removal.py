@@ -91,7 +91,8 @@ def check_selection(image, height, target_y):
         count = 0
         for i in range(image.width()):
             r,g,b,_ = image.pixelColor(i,j).getRgb()
-            count += b >= 75 and b-r >= 30 and b-g >= 20
+            # Opening the context menu dims the selected row to about (40,47,73).
+            count += b >= 64 and b-r >= 24 and b-g >= 16
         if count*2 > image.width():
             blue.append(j/scale)
     if (len(blue) < 10*scale or min(blue) >= target_y or max(blue) <= target_y
@@ -321,7 +322,7 @@ def submit_group(batch, group, current, screen, command, view):
         return 'unconfirmed'
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
@@ -331,7 +332,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         target = exact(sidebar, playlist, label_key)
         if target['point'][1] <= collection['point'][1]:
             raise ValueError('Old playlist not visible under Collection.')
-        command_text = PLAYLIST_COMMAND
+        command_text = COMMAND if direct else PLAYLIST_COMMAND
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
@@ -377,7 +378,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if playlist is not None or cleanup_count:
             screen.verify(footer_view)
         result = inspect_row(screen, point, view, exact(selected, 'Title')['point'],
-                             command_text, live, probe)
+                             command_text, live, probe, direct=direct)
         if result is not None:
             return result
         if index or not live:
@@ -385,7 +386,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     raise ValueError('No verified missing track menu.')
 
 
-def inspect_row(screen, point, view, header, command_text, live, probe):
+def inspect_row(screen, point, view, header, command_text, live, probe, *, direct=False):
     x,y,w,h = screen.x,screen.y,screen.width,screen.height
     # Isolate the popup from underlying track titles on its left.
     bottom = y+h-4
@@ -402,13 +403,20 @@ def inspect_row(screen, point, view, header, command_text, live, probe):
         print('Menu region:', [r['text'] for r in menu], flush=True)
     try:
         command = exact(menu, command_text)['point']
-        if live:
+        if direct:
+            # Both commands appear in a playlist. Require the missing-file menu.
+            unlink = exact(menu, PLAYLIST_COMMAND)['point']
+            if not 12 <= command[1]-unlink[1] <= 45 or abs(unlink[0]-command[0]) > 45:
+                raise ValueError('Unexpected playlist menu layout.')
+        if live or direct:
             # The replacement has the same title. Only inspect the live menu;
             # never invoke any command in it.
             labels = {r['text'].strip().casefold() for r in menu}
             if 'show in finder' in labels or 're-import track information' in labels:
                 if 'relocate missing file' in labels:
                     raise ValueError('Contradictory menu.')
+                if direct:
+                    raise ValueError('Old playlist row is still available.')
                 screen.close_menu(view)
                 return None
             stems = exact(menu, 'Remove stems from Collection')['point']
@@ -446,7 +454,13 @@ def remove(batch, row):
             if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
                 title, group, live = cleanup_group(batch, row)
                 screen = Screen()
-                command, view = open_menu(screen, title, cleanup_count=len(group), live=live)
+                if row.get('direct_collection'):
+                    playlist = verified_playlist(batch, row)
+                    command, view = open_menu(screen, title, playlist=playlist, direct=True)
+                    if verified_playlist(batch, row) != playlist:
+                        raise ValueError('Old playlist changed.')
+                else:
+                    command, view = open_menu(screen, title, cleanup_count=len(group), live=live)
                 for item in group.values():
                     recheck_files(batch, item)
                 if cleanup_group(batch, row) != (title, group, live):

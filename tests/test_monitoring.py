@@ -469,12 +469,10 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist=None, cleanup_count=0, live=False):
+    def menu(screen, title, *, playlist=None, direct=False):
         assert title == old.name
-        if case == 'protected':
-            assert playlist == 'Techno'
-        else:
-            assert playlist is None and cleanup_count == 1 and live == (case != 'rename')
+        assert playlist == 'Techno'
+        assert direct == (case != 'protected')
         if case == 'late':
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
                 db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")

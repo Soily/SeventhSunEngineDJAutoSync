@@ -84,13 +84,20 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda *args, **kwargs: None)
 
-    def run(name, menu):
+    def run(name, menu, direct=False):
         footer = [entry(name + ' (1 Track - 0s)',960,970)]
         views = iter([(sidebar,1),(footer,2),(column,3),(column,4),([],5),(menu,6)])
         screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
                                  read=lambda _: next(views), read_popup=lambda *_: next(views), verify_selection=lambda *_: None, verify=lambda _: None)
-        return removal.open_menu(screen,title,playlist='Techno')
+        return removal.open_menu(screen,title,playlist='Techno',direct=direct)
 
+    popup = [entry('Remove from Playlist',677,393), entry('Remove from Collection',685,419),
+             entry('Remove stems from Collection',703,445), entry('Relocate Missing File',680,471)]
+    assert run('Techno', popup, True) == ((685,419),6)
+    for invalid in [popup[1:], popup[:-1], popup + [entry('Show in Finder',688,497)],
+                    popup[:1]+popup[2:]]:
+        with pytest.raises(ValueError):
+            run('Techno', invalid, True)
     assert run('Techno',[command,collection]) == ((1140,503),6)
     for name, menu in [('House',[command]), ('Techno',[collection]), ('Techno',[command,command])]:
         with pytest.raises(ValueError):
@@ -180,7 +187,8 @@ def test_isolate_popup_from_surrounding_title(scale):
     assert popup_bounds(image,region) == (591,458,176,130)
 
 
-def test_single_visible_selection():
+@pytest.mark.parametrize('colour', ['#3d4a7c', '#282f49'])
+def test_single_visible_selection(colour):
     from engine_dj_auto_sync.macos.removal import check_selection
     from PySide6.QtGui import QColor, QImage
     image = QImage(5,200,QImage.Format.Format_RGB32)
@@ -189,13 +197,13 @@ def test_single_visible_selection():
         check_selection(image,200,100)
     for y in range(84,116):
         for x in range(5):
-            image.setPixelColor(x,y,QColor('#3d4a7c'))
+            image.setPixelColor(x,y,QColor(colour))
     check_selection(image,200,100)
     with pytest.raises(ValueError):
         check_selection(image,200,134)
     for y in range(118,150):
         for x in range(5):
-            image.setPixelColor(x,y,QColor('#3d4a7c'))
+            image.setPixelColor(x,y,QColor(colour))
     with pytest.raises(ValueError):
         check_selection(image,200,100)
 

@@ -90,8 +90,9 @@ to an existing configuration with removal enabled. Removing a missing managed
 track from Collection affects every playlist that uses it. No source file
 is deleted. Keep move detection enabled. For moves and renames within one source,
 AutoSync verifies the replacement's direct membership. If the old playlist is
-the only reference across connected libraries, macOS opens Collection and
-uses Remove from Collection directly. It checks the references again before
+the only reference across connected libraries, macOS opens the old playlist and
+uses Remove from Collection directly from the missing track’s menu. Keep the
+old playlist visible and uniquely named. It checks the references again before
 clicking and verifies the old record is gone and the replacement remains.
 If additional playlist links exist, keep the old playlist visible and uniquely
 named for Remove from Playlist. This preserves the other links.

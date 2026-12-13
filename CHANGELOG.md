@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- macOS verifies the dimmed row selection with an open menu and uses Remove from Collection in the original playlist for verified single-link moves.
+
 - On macOS, move the pointer to the target before right-clicking and wait for a stable context menu. Read the command from the verified frame and reject captures showing only the track list.
 
 - Keep automatic imports running while a failed macOS menu check pauses removals.
