@@ -6,8 +6,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import tomllib
-from urllib.request import urlretrieve
+from urllib.request import urlopen, urlretrieve
 import zipfile
 
 
@@ -15,6 +16,12 @@ ROOT = Path(__file__).resolve().parents[2]
 PYTHON = "3.13.17"
 PYTHON_HASH = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
 DEPENDENCIES = ("PySide6-Essentials==6.12.1", "shiboken6==6.12.1", "Pillow==13.0.0")
+NSIS_PACKAGE = "nsis-3.13"
+NSIS_HASH = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
+NSIS_URLS = (
+    f"https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/{NSIS_PACKAGE}.zip",
+    f"https://fossies.org/windows/misc/{NSIS_PACKAGE}.zip",
+)
 
 
 def stage_runtime(build, runtime):
@@ -40,7 +47,51 @@ def stage_runtime(build, runtime):
     shutil.copytree(Path(__file__).with_name("licenses"), runtime / "licenses")
 
 
-def find_makensis(explicit):
+def portable_makensis(build):
+    directory = build / NSIS_PACKAGE
+    compiler = directory / "makensis.exe"
+    if compiler.is_file():
+        return str(compiler)
+
+    print("Setting up the portable NSIS compiler in the build directory.", flush=True)
+    curl = shutil.which("curl")
+    with TemporaryDirectory(dir=build) as temp:
+        archive = Path(temp) / f"{NSIS_PACKAGE}.zip"
+        failures = []
+        for url in NSIS_URLS:
+            try:
+                if curl:
+                    result = subprocess.run(
+                        [curl, "--fail", "--silent", "--show-error", "--location",
+                         "--max-time", "12", "--output", str(archive), url],
+                        capture_output=True, text=True,
+                    )
+                    if result.returncode:
+                        raise OSError(result.stderr.strip())
+                else:
+                    with urlopen(url, timeout=10) as response, archive.open("wb") as stream:
+                        shutil.copyfileobj(response, stream)
+                with archive.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != NSIS_HASH:
+                        raise ValueError("download checksum did not match")
+            except (OSError, ValueError) as error:
+                failures.append(f"{url}: {error}")
+                continue
+            break
+        else:
+            details = "\n".join(failures)
+            raise SystemExit(f"Could not download the verified NSIS compiler.\n{details}")
+
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(temp)
+        extracted = Path(temp) / NSIS_PACKAGE
+        if not (extracted / "makensis.exe").is_file():
+            raise SystemExit("The NSIS archive does not contain makensis.exe.")
+        extracted.rename(directory)
+    return str(compiler)
+
+
+def find_makensis(explicit, build):
     if explicit:
         return explicit
     on_path = shutil.which("makensis")
@@ -53,6 +104,7 @@ def find_makensis(explicit):
                 candidate = Path(directory) / "NSIS" / "makensis.exe"
                 if candidate.is_file():
                     return str(candidate)
+        return portable_makensis(build)
     raise SystemExit("Install NSIS 3.11+ or pass --makensis with the compiler path.")
 
 
@@ -98,8 +150,8 @@ def main():
     if args.test:
         test_installation(output, version)
         return
-    makensis = find_makensis(args.makensis)
     build.mkdir(parents=True, exist_ok=True)
+    makensis = find_makensis(args.makensis, build)
     output.parent.mkdir(exist_ok=True)
     runtime = build / "runtime"
     if runtime.exists():

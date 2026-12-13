@@ -24,10 +24,11 @@ The profile stays available for reinstalling or for manual backup.
 
 ### Build the installer
 
-Open the Git checkout in VS Code on Windows. Use Python 3.12 or newer and
-NSIS 3.11 or newer on the build machine. Run **Build Windows Installer** from
-**Tasks: Run Task** to create the setup executable in `dist/`. The task uses
-the Windows Python launcher and detects NSIS in the usual install locations.
+Open the Git checkout in VS Code on Windows and use Python 3.12 or newer.
+Run **Build Windows Installer** from **Tasks: Run Task** to create the setup
+executable in `dist/`. The task uses an installed NSIS compiler if available.
+Otherwise it downloads and verifies portable NSIS in `build/windows-installer/`
+on the first build and reuses it on subsequent builds.
 
 Run **Test Windows Installer** on the local Windows desktop. It builds from
 the current checkout, opens the setup wizard and checks that the installed
