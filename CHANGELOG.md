@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Integrate experimental macOS folder and file delivery into Automatic Sync. Recheck the visible playlist before dragging, verify direct database memberships and retain unconfirmed deliveries. Mark managed removal unavailable on macOS.
+
 - Recognize disclosure markers on expanded macOS playlist labels and reject ambiguous matches.
 
 - Add a one-shot macOS folder import probe with Vision OCR, copy-only Qt drag and read-only membership checks.

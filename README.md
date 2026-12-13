@@ -1,11 +1,11 @@
 # Seventh Sun Engine DJ AutoSync
 
-A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
+A desktop companion with native Windows imports and experimental macOS imports for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
 [Version 0.6.0 release notes](ReleaseNotes/v0.6.0.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
-**Settings → Removal**. By default, AutoSync can remove missing tracks it has
+**Settings → Removal**. On Windows, AutoSync can by default remove missing tracks it has
 imported from the Collection after a 60-second grace period. This can affect
 all playlists containing those tracks. Windows automation depends on the
 Engine DJ version, language and display setup.
@@ -58,8 +58,31 @@ On macOS, the comparison task checks local paths and playlist membership
 read-only. Screen capture requires an interactive desktop and the applicable
 macOS permission. The optional autostart task installs a per-user LaunchAgent
 for the next login. Removing the login item leaves an already running session
-available to exit safely. Native Engine DJ synchronization and running the
-Windows setup executable still require Windows.
+available to exit safely. Running the Windows installer requires Windows.
+
+#### Automatic Sync on macOS (development build)
+
+Start Engine DJ and expand Collection. From the project root in the local
+Mac Terminal, run `./.venv/bin/python -m engine_dj_auto_sync gui`. Use the
+session with Accessibility and Screen Recording permission. Allow System
+Events automation if prompted. The Vision helper requires the Swift toolchain.
+SSH sessions can inspect status or change mode. Run the import worker locally.
+
+Check Preview in Performance Mode, then select Automatic Sync. Keep the
+English Collection heading and destination visible in the left sidebar, as
+in the tested 1920 × 960 window. Expand parent playlists for individual
+files. The destination name must be unique. The worker does not scroll or
+expand hidden branches. It activates Engine DJ and uses the pointer for
+a copy-only drag. Leave the desktop idle during a drop.
+
+The shared planner submits a complete stable missing folder or a single
+track to an existing playlist. A separate Qt process checks the sidebar
+again before dragging. Engine database membership confirms success even
+if Qt reports IgnoreAction. Unconfirmed submissions stay pending across
+restarts. Review Preview and Engine DJ before requesting any explicit retry.
+Performance Mode monitors only. Managed removal, move cleanup and rename
+cleanup are unavailable on macOS. The standalone mac_drop.py probe remains
+available for diagnostics and is not required by Automatic Sync.
 
 ## Local drives and monitors
 

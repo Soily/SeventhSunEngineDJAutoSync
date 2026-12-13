@@ -48,6 +48,8 @@ def validate_source(action, mapper, inventory, cfg):
 
 
 class HierarchyBatch(ImportBatch):
+    verification_interval = 5
+
     def remember_verified(self, item, hierarchy):
         # Older requests and pre-existing tracks confer no ownership.
         new_keys = set(item.get('new_keys', ()))
@@ -136,7 +138,7 @@ class HierarchyBatch(ImportBatch):
                     if all(fresh.verified(r) for r in item['rows']):
                         self.remember_verified(item, fresh)
                         self.request.unlink(); completed+=len(item['rows']); self.log.info('SUCCESS: hierarchy and %d direct memberships verified: %s',len(item['rows']),item['path']); break
-                    if attempt < (24 if item['kind']=='folder' else 6): self.sleep(5)
+                    if attempt < (24 if item['kind']=='folder' else 6): self.sleep(self.verification_interval)
                 else:
                     self.log.warning('Hierarchy delivery unconfirmed (exit %s); request retained.',code); return 2
             self.log.info('Hierarchy batch complete: %d verified tracks/assignments.',completed)

@@ -4,6 +4,7 @@ import json
 import logging
 from pathlib import Path
 import sqlite3
+import sys
 from threading import Event
 import time
 
@@ -86,8 +87,15 @@ class SyncService:
         self.on_change = lambda: None
         self.block_reason = (lambda: None if ready() else 'Interactive desktop unavailable or recent input.') if ready is not None else (lambda: desktop_block_reason(config.minimum_idle_seconds))
         self.ready = lambda: self.block_reason() is None
-        self.batch_factory = batch_factory or (lambda: HierarchyBatch(config, self.database, self.runtime.directory,
-                                         logger, native_delivery(logger), can_submit=self.can_submit))
+        self.batch_factory = batch_factory or self.native_batch
+
+    def native_batch(self):
+        if sys.platform == 'darwin':
+            from .macos.backend import MacHierarchyBatch
+            return MacHierarchyBatch(self.config, self.database, self.runtime.directory,
+                                     self.log, self.can_submit)
+        return HierarchyBatch(self.config, self.database, self.runtime.directory,
+                              self.log, native_delivery(self.log), can_submit=self.can_submit)
 
     def can_submit(self):
         return not self.stop_event.is_set() and self.config.auto_import and self.runtime.mode() == 'automatic' and self.ready()
@@ -125,7 +133,7 @@ class SyncService:
         if isinstance(store, LibraryStore):
             store.activity('Reconcile', 'Deferred' if code else 'Check complete', time.monotonic()-started)
         verified = 0
-        if (not code and counts.get('managed_missing') and self.config.remove_missing
+        if (not code and getattr(batch, 'supports_removal', True) and counts.get('managed_missing') and self.config.remove_missing
                 and self.can_submit()):
             from .removal import reconcile
             self.runtime.publish('removing', 'Checking managed missing tracks.', counts)
@@ -139,8 +147,13 @@ class SyncService:
         if verified > 0:
             self.runtime.publish('idle', f'Removal or playlist absence verified for {verified} managed track(s).', counts)
             return
-        self.runtime.publish('waiting' if code else 'idle',
-                             'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)
+        if code:
+            detail = getattr(batch, 'detail', None)
+            if not isinstance(detail, str) or not detail:
+                detail = 'Import deferred or unconfirmed; will recheck.'
+            self.runtime.publish('waiting', detail, counts)
+        else:
+            self.runtime.publish('idle', 'Cycle complete; no native import running.', counts)
 
     def run(self, prepare=None):
         # One continuous worker per inventory. Finite imports also share the batch lock.

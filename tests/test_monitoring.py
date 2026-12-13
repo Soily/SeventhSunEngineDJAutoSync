@@ -280,3 +280,78 @@ def test_trance_probe(library, tmp_path, monkeypatch):
     track.write_bytes(b'changed')
     with pytest.raises(OSError):
         validate_source(action, h.mapper, store.path, cfg)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+@pytest.mark.parametrize('folder', [True, False])
+def test_mac_automatic_delivery(library, tmp_path, monkeypatch, folder):
+    import sys
+    from engine_dj_auto_sync.macos import backend
+    cfg, store, _ = library
+    root = tmp_path / 'Music'
+    # The shared fixture intentionally contains two House playlists.
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("UPDATE Playlist SET title='Other House' WHERE id=4")
+    sub = 'Trance' if folder else 'House'
+    track = root / sub / 'song.wav'
+    track.parent.mkdir(parents=True)
+    track.write_bytes(b'123')
+    cfg.music_folders = [str(root)]
+    cfg.target_playlist = 'Music'
+    cfg.target_playlist_id = 1
+    cfg.file_stability_seconds = 0
+    service = SyncService(cfg, store.path, logging.getLogger('test'), ready=lambda: True)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    calls = []
+
+    def simulate(path, pid, point, region, digest, log):
+        calls.append(path)
+        with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+            if folder:
+                db.execute("INSERT INTO Playlist VALUES (5,'Trance',1)")
+            db.execute("INSERT INTO Track VALUES (8,?,1,1,3)", (str(track),))
+            db.execute("INSERT INTO PlaylistEntity VALUES (?,8,'library')", (5 if folder else 2,))
+        return 1  # Even an ambiguous native result requires a database check.
+
+    monkeypatch.setattr(backend, 'target', lambda title: (42, (130, 435), (0, 300, 265, 580), "digest"))
+    monkeypatch.setattr(backend, 'drop', simulate)
+    service.set_mode('performance')
+    service.cycle()
+    service.cycle()
+    assert not calls
+    service.set_mode('automatic')
+    service.cycle()
+    service.cycle()
+    assert calls == [str(track.parent if folder else track)]
+    assert service.runtime.status()['state'] == 'idle'
+    assert not service.native_batch().request.exists()
+    with closing(store._connect()) as db:
+        assert db.execute('SELECT track_id FROM managed_tracks WHERE track_id=8').fetchone()
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
+    from engine_dj_auto_sync.macos import backend
+    cfg, store, _ = library
+    track = tmp_path / 'new.wav'
+    track.write_bytes(b'123')
+    cfg.music_folders = [str(tmp_path)]
+    cfg.target_playlist = 'Music'
+    cfg.target_playlist_id = 1
+    scan = ScanResult([MusicFile(str(track), 3, track.stat().st_mtime_ns)])
+    for now in (100, 102):
+        store.apply_scan(scan, stability_seconds=1, now=now)
+    calls = []
+    batch = backend.MacHierarchyBatch(cfg, store.path, tmp_path/'state', logging.getLogger(), lambda: True)
+    batch.sleep = lambda seconds: None
+    monkeypatch.setattr(backend, 'drop', lambda *args: calls.append(args) or 0)
+    def pause(name):
+        batch.can_submit = lambda: False
+        return 42, (10, 10), (), "digest"
+    monkeypatch.setattr(backend, 'target', pause)
+    assert batch.run(1) == 2 and not calls
+    batch.can_submit = lambda: True
+    monkeypatch.setattr(backend, 'target', lambda title: (42, (10, 10), (), "digest"))
+    assert batch.run(1) == 2
+    assert batch.run(1) == 2
+    assert batch.request.exists() and len(calls) == 1

@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import logging
 import os
+import sys
 from pathlib import Path
 import platform
 import posixpath
@@ -155,7 +156,7 @@ def report(service):
                 databases=[Path(path).is_file() for path in cfg.engine_databases],
                 executable=application_exists(cfg.engine_executable),
                 auto_import=cfg.auto_import, removal=cfg.remove_missing,
-                native_backend=os.name == 'nt')
+                native_backend=sys.platform in ('win32', 'darwin'))
 
 
 def load(service, page):

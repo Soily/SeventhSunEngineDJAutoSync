@@ -31,4 +31,4 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 
 [tool.setuptools.package-data]
-engine_dj_auto_sync = ["windows/*.ps1", "windows/*.cs"]
+engine_dj_auto_sync = ["windows/*.ps1", "windows/*.cs", "macos/*.swift"]
