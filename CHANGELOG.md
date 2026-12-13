@@ -2,6 +2,7 @@
 
 ## 0.5.0rc1 - Dev05 Windows collection workflow
 
+- Retry unreadable playlist navigation at alternate image scales, preserve distinct hyphenated names and report navigation errors.
 - Recover foreground focus via a visible, verified Engine DJ title bar when ordinary activation fails. Defer delivery if focus remains unavailable.
 - Add native search, database ambiguity checks, single-result checks, and context-menu verification for Qt views. The fallback copies only the search text and changes selection.
 - Check source availability again before submission. Wait for delayed database updates and report verified absence or deferral in the dashboard and activity log.

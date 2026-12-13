@@ -20,7 +20,7 @@ function Resolve-OcrSpacing($rows, $navigation) {
         $key = $node.name -replace '\s',''
         if (!$key) { continue }
         $hits = @($rows | Where-Object {
-            [string]::Equals(($_.Name -replace '\s',''), $key, [StringComparison]::Ordinal)
+            [string]::Equals(($_.Name -replace '\s',''), $key, [StringComparison]::OrdinalIgnoreCase)
         })
         if ($hits.Count -gt 1) { throw "Ambiguous visible playlist: $($node.name)" }
         if ($hits.Count -eq 1) { $hits[0].Name = $node.name }
@@ -29,12 +29,13 @@ function Resolve-OcrSpacing($rows, $navigation) {
 
 function Read-OcrRows([int]$enginePid) {
     $region = [SssAutoDrop]::PlaylistRegion($enginePid)
-    Read-RegionLabels $enginePid $region -Playlist
+    Read-RegionLabels $enginePid $region -Playlist -PreferredScale $script:PlaylistScale
 }
-function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$Playlist) {
+function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$Playlist,[int]$PreferredScale=0) {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if ($null -eq $engine) { throw 'No Windows OCR language available.' }
     $scale = [Math]::Min(3, [Math]::Floor([Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($region.Width,$region.Height)))
+    if ($PreferredScale -gt 0) { $scale = [Math]::Min([int]$scale,$PreferredScale) }
     if ($scale -lt 1) { throw 'Playlist region exceeds OCR limits.' }
     $raw = [Drawing.Bitmap]::new($region.Width,$region.Height)
     $large = [Drawing.Bitmap]::new([int]($region.Width*$scale),[int]($region.Height*$scale))
@@ -63,6 +64,7 @@ function Read-RegionLabels([int]$enginePid,[Drawing.Rectangle]$region,[switch]$P
                 $name = ($words[1..($words.Count-1)] | ForEach-Object {$_.Text}) -join ' '
                 $words = @($words[1..($words.Count-1)])
             }
+            if ($Playlist) { $name = $name -replace '^[>›⌄∨▸▾]\s*','' }
             $left = ($words | ForEach-Object {$_.BoundingRect.X} | Measure-Object -Minimum).Minimum
             $right = ($words | ForEach-Object {$_.BoundingRect.X+$_.BoundingRect.Width} | Measure-Object -Maximum).Maximum
             $top = ($words | ForEach-Object {$_.BoundingRect.Y} | Measure-Object -Minimum).Minimum
@@ -220,28 +222,43 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
 function Find-HierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
     $nodes = @($navigation)
     if ($nodes.Count -eq 0) { throw 'No playlist navigation path.' }
-    # A globally unique title in the primary collection resolves directly when visible.
-    $target = $nodes[-1]
-    if ($target.unique) {
-        $hits = @(Read-OcrRows $enginePid | Where-Object {$_.Name -ceq $target.name -or $_.Raw -ceq $target.name})
-        if ($hits.Count -eq 1) { return $hits[0] }
-        if ($hits.Count -gt 1) { throw 'Ambiguous visible target.' }
-    }
-    # Start at the deepest uniquely named, visible ancestor, then prove each direct child.
-    $start = -1; $row = $null
-    $rows = @(Read-OcrRows $enginePid)
-    for ($i=$nodes.Count-1;$i -ge 0;$i--) {
-        if (-not $nodes[$i].unique) { continue }
-        $hits = @($rows | Where-Object {$_.Name -ceq $nodes[$i].name -or $_.Raw -ceq $nodes[$i].name})
-        if ($hits.Count -eq 1) { $start=$i; $row=$hits[0]; break }
+    # Keep one scale throughout each viewport and its final OLE verification.
+    $start = -1
+    $row = $null
+    $unique = @($nodes | Where-Object { $_.unique })
+    if (!$unique.Count) { throw 'No globally unique database title in playlist path.' }
+    $bestScale = 3
+    $bestCount = -1
+    foreach ($factor in @(3,2,1)) {
+        $script:PlaylistScale = $factor
+        $rows = @(Read-OcrRows $enginePid)
+        if ($rows.Count -gt $bestCount) { $bestCount=$rows.Count; $bestScale=$factor }
+        for ($i=$nodes.Count-1;$i -ge 0;$i--) {
+            if (!$nodes[$i].unique) { continue }
+            $hits = @($rows | Where-Object { $_.Name -ceq $nodes[$i].name -or $_.Raw -ceq $nodes[$i].name })
+            if ($hits.Count -gt 1) { throw "Ambiguous visible playlist: $($nodes[$i].name)" }
+            if ($hits.Count -eq 1) { $start=$i; $row=$hits[0]; break }
+        }
+        if ($start -ge 0) { break }
     }
     if ($start -lt 0) {
+        $script:PlaylistScale = $bestScale
+        $failures = @()
         for ($i=0;$i -lt $nodes.Count;$i++) {
-            if (-not $nodes[$i].unique) { continue }
-            try { $row=Find-UniqueTreeRow $enginePid $nodes[$i].name $limit; $start=$i; break } catch { }
+            if (!$nodes[$i].unique) { continue }
+            try {
+                $row=Find-UniqueTreeRow $enginePid $nodes[$i].name $limit
+                $start=$i
+                break
+            } catch {
+                if ($_.Exception.Message -notlike 'Playlist not visible in expanded tree:*') { throw }
+                $failures += $_.Exception.Message
+            }
+        }
+        if ($start -lt 0) {
+            throw "Playlist lookup failed ($bestCount visible rows, $($unique.Count) unique levels): $($failures -join ' | ')"
         }
     }
-    if ($start -lt 0) { throw 'No unique visible ancestor for the configured playlist path.' }
     for ($i=$start+1;$i -lt $nodes.Count;$i++) { $row=Find-DirectChild $enginePid $row $nodes[$i-1] $nodes[$i] $limit }
     return $row
 }

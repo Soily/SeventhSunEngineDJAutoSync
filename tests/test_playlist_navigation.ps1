@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -63,4 +63,22 @@ Assert-True $rejected 'Reject two possible visible targets'
 $rootNode.space_unique = $false
 Resolve-OcrSpacing $ambiguous @($rootNode)
 Assert-True ($ambiguous[0].Name -ceq 'NASMusic') 'Database collision disables spacing fallback'
+$rootNode.space_unique = $true
+$branch = [pscustomobject]@{ name='NAS-Music'; unique=$true; space_unique=$true }
+$script:pathNodes = @($rootNode,$branch)
+function Read-OcrRows([int]$enginePid) {
+    if ($script:PlaylistScale -ne 2) { return @(New-Row 'Unrelated' 40 100) }
+    $sampleRows = @((New-Row 'nasMusic' 40 100),(New-Row 'NAS-Music' 60 140))
+    Resolve-OcrSpacing $sampleRows $script:pathNodes
+    return $sampleRows
+}
+$hit = Find-HierarchyTarget 1 $script:pathNodes 5
+Assert-True ($hit.Name -ceq 'NAS-Music' -and $script:PlaylistScale -eq 2) 'Use alternate scale and retain it for delivery'
+$hit = Find-HierarchyTarget 1 @($rootNode) 5
+Assert-True ($hit.Name -ceq 'NAS Music' -and $hit.X -eq 40) 'Restore case and spaces without merging child'
+function Read-OcrRows([int]$enginePid) { New-Row 'Other' 30 100 }
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) { throw 'Window lost focus' }
+$rejected = $false
+try { $null = Find-HierarchyTarget 1 $script:pathNodes 5 } catch { $rejected = $_.Exception.Message -eq 'Window lost focus' }
+Assert-True $rejected 'Preserve the actual navigation error'
 Write-Host 'Playlist navigation tests passed.'
