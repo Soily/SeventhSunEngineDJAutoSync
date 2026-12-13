@@ -29,7 +29,11 @@ class AppConfig:
     @classmethod
     def load(cls, path: Path) -> "AppConfig":
         with path.open("r", encoding="utf-8-sig") as file:
-            config = cls(**json.load(file))
+            return cls.from_dict(json.load(file))
+
+    @classmethod
+    def from_dict(cls, data):
+        config = cls(**data)
 
         if config.scan_interval_seconds <= 0:
             raise ValueError("Scan interval must be positive.")

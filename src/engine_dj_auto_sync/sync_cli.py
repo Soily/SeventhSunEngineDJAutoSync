@@ -16,6 +16,11 @@ def main(command, argv=None):
     args = p.parse_args(argv)
     logger = setup_logging(Path('logs')) if command in ("gui", "tray") else None
     try:
+        if command in ('gui', 'tray'):
+            from .platform_backend import require_desktop
+            require_desktop()
+            from .gui.tray import run_desktop
+            return run_desktop(args.config.resolve(), args.database, logger, command == 'tray')
         cfg = AppConfig.load(args.config)
         database = args.database or Path(cfg.inventory_database)
         runtime = RuntimeState(database, cfg.startup_mode)
@@ -24,11 +29,6 @@ def main(command, argv=None):
             print(f'Mode requested: {args.mode}. If importing, wait for current delivery to finish.')
         elif command == 'sync-status':
             print(json.dumps({'requested_mode': runtime.mode(), **runtime.status()}, indent=2, ensure_ascii=False))
-        else:
-            if not cfg.music_folders:
-                raise ValueError('Configure music_folders before starting AutoSync.')
-            from .gui.tray import run_desktop
-            return run_desktop(cfg, database, logger, args.config.resolve(), command == "tray")
         return 0
     except Exception as error:
         if logger:

@@ -5,18 +5,7 @@ import os
 from pathlib import Path
 
 from engine_dj_auto_sync.core.config import AppConfig
-
-
-def discover_executable(environ):
-    for key in ('ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
-        base = environ.get(key)
-        if not base:
-            continue
-        for folder in (Path(base), Path(base) / 'Programs'):
-            candidate = folder / 'Engine DJ' / 'Engine DJ.exe'
-            if candidate.is_file():
-                return str(candidate)
-    return ''
+from engine_dj_auto_sync.core.setup import discover_executable
 
 
 def initialize(path, music_directory, environ=None, ask=input):

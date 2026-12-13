@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0.dev2 – Dev05b configuration and setup
+
+- Add first-run setup and five settings pages covering all 17 configuration fields. Check folders, discover common Windows paths, reorder databases and select existing playlists through read-only queries.
+- Validate edits, detect external configuration changes and save atomically. Finish the current operation before restarting the worker with the saved settings.
+- Load inventory counts before the first scan finishes and correct singular source labels.
+- Reject Windows session 0 before starting Qt, report cross-session ownership and provide an SSH helper using the existing interactive task.
+- Keep the existing worker and inventory formats. Managed missing tracks remain informational.
+
 ## 0.5.0.dev1 – Dev05a desktop dashboard
 
 - Start the Qt dashboard with `gui`. The existing `tray` command starts in the background where a tray is available. Both share one worker per inventory.

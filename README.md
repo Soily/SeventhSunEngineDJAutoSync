@@ -2,16 +2,32 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev1), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev2), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
-## Desktop dashboard (Dev05a)
+## Desktop dashboard (Dev05b)
 
 From the repository root, exit any previous tray version safely and run
-`python -m pip install -e ".[dev]"` in your virtual environment. Use the existing
-local configuration or copy `config.example.json` to `config.json` and set
-`music_folders` to accessible directories. Use mounted paths on Linux and macOS.
+`python -m pip install -e ".[dev]"` in your virtual environment. Existing installations keep their
+local configuration. With missing configuration or no music sources, the GUI
+opens the setup assistant. Use mounted paths on Linux and macOS.
 Run `python -m engine_dj_auto_sync gui` or the VS Code **AutoSync Dashboard** task.
 Keep the same working directory as your previous setup for relative inventory paths.
+
+Open **Settings** to edit sources, playlist prefixes, database priority,
+Windows path aliases, scan behavior and startup options. Double-click cells to
+edit. Check folders and select an existing playlist from the primary database.
+**Save and restart worker** finishes the current operation before reloading.
+With the same inventory the last requested operating mode remains in effect.
+An explicit CLI `--database` override still takes priority. A running Engine DJ
+process must be restarted to change its rendering backend.
+
+For Windows SSH sessions run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Open-Dashboard.ps1`
+in the project directory. This uses the existing interactive task and requires
+its user to be logged in. It may start the worker in the last requested mode.
+Direct GUI and tray starts in session 0 fail before acquiring the desktop lock.
+A request acknowledgement means the desktop process received it. View the
+dashboard in the corresponding interactive desktop or RDP session.
 
 The dashboard and tray share the requested mode and worker. Opening the dashboard
 again requests the existing window. Closing hides it when a tray is available.

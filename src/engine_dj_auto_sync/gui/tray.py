@@ -10,7 +10,9 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..platform_backend import prepare_engine
+from ..platform_backend import prepare_engine, check_owner
+from ..core.config import AppConfig
+from .settings import Settings
 from ..sync_service import SyncService
 
 MODES = {'automatic': 'Automatic Sync', 'performance': 'Performance Mode', 'paused': 'Paused'}
@@ -25,7 +27,7 @@ QLabel#muted { color:#aab8ca; font-size:13px; }
 QLabel#state { color:#73dec0; font-size:21px; font-weight:600; }
 QPushButton { background:#242d3a; padding:11px 14px; border:1px solid #344051; border-radius:8px; }
 QPushButton:hover, QPushButton:focus { border-color:#ffc267; }
-QPushButton:checked { background:#ffc267; color:#17191e; font-weight:600; }
+QPushButton:checked, QPushButton#primary { background:#ffc267; color:#17191e; font-weight:600; }
 QPushButton:disabled { color:#8593a6; }
 QMenu::item { padding:7px 20px; }
 QMenu::item:selected { background:#344051; }
@@ -66,6 +68,10 @@ class Dashboard(QMainWindow):
     def __init__(self, service, config_path):
         super().__init__()
         self.service = service
+        self.config_path = config_path
+        self.restart = False
+        self.initial_counts = {}
+        self.failure_shown = False
         self.stopping = False
         self.failure = None
         self.setWindowTitle('Seventh Sun Engine DJ AutoSync')
@@ -130,7 +136,12 @@ class Dashboard(QMainWindow):
         layout.addLayout(footer)
         self.menu.addSeparator()
         self.retry = self.menu.addAction('Retry unconfirmed import…', self.confirm_retry)
-        for title, path in [('Open config', config_path), ('Open log', Path('logs/engine_dj_auto_sync.log'))]:
+        self.settings = QPushButton('Settings')
+        self.settings.setObjectName('primary')
+        self.settings.clicked.connect(self.configure)
+        self.settings_action = self.menu.addAction('Settings', self.configure)
+        footer.addWidget(self.settings)
+        for title, path in [ ('Open log', Path('logs/engine_dj_auto_sync.log'))]:
             button = QPushButton(title)
             callback = lambda checked=False, p=path: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.resolve())))
             button.clicked.connect(callback)
@@ -151,6 +162,15 @@ class Dashboard(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
 
+    def configure(self):
+        try:
+            dialog = Settings(AppConfig.load(self.config_path), self.config_path, parent=self)
+            if dialog.exec() and dialog.saved:
+                self.restart = True
+                self.shutdown()
+        except (ValueError, TypeError, OSError) as exc:
+            QMessageBox.warning(self, 'Cannot open settings', str(exc))
+
     def start(self, background):
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
@@ -161,6 +181,7 @@ class Dashboard(QMainWindow):
 
     def work(self):
         try:
+            self.initial_counts = self.service.monitor.store.status()
             self.service.run(prepare=prepare_engine)
         except Exception as error:
             self.service.log.exception('Worker stopped')
@@ -196,6 +217,8 @@ class Dashboard(QMainWindow):
             self.tray.hide()
             QApplication.exit(int(self.failure is not None))
             return
+        self.settings.setEnabled(not self.stopping)
+        self.settings_action.setEnabled(not self.stopping)
         runtime = self.service.runtime
         mode = runtime.mode()
         status = runtime.status()
@@ -211,14 +234,21 @@ class Dashboard(QMainWindow):
         detail = status.get('detail', '')
         if self.failure:
             state, detail = 'Worker error', self.failure
+            if not self.failure_shown:
+                self.failure_shown = True
+                self.tray.showMessage('AutoSync worker stopped', detail)
         elif self.stopping:
             state, detail = 'Stopping', 'Waiting for the current operation to finish.'
         self.state.setText(state.capitalize())
         self.detail.setText(detail)
         self.tray.setToolTip(f'AutoSync • {MODES[mode]} • {state}')
         cfg = self.service.config
-        self.summary.setText(f'Inventory    /    {len(cfg.music_folders)} sources    •    {cfg.scan_interval_seconds}s interval    •    Target: {cfg.target_playlist}')
-        for name, count in status.get('inventory', {}).items():
+        unit = 'source' if len(cfg.music_folders) == 1 else 'sources'
+        self.summary.setText(f'Inventory    /    {len(cfg.music_folders)} {unit}    •    {cfg.scan_interval_seconds}s interval    •    Target: {cfg.target_playlist}')
+        counts = status.get('inventory') or self.initial_counts
+        if status.get('inventory'):
+            self.initial_counts = counts
+        for name, count in counts.items():
             if name in self.counts:
                 self.counts[name].setText(f'{count:,}')
 
@@ -235,11 +265,33 @@ class Dashboard(QMainWindow):
             self.shutdown()
 
 
-def run_desktop(config, database, logger, config_path, background):
-    app = QApplication([])
+def run_desktop(config_path, override, logger, background):
+    app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     app.setStyle('Fusion')
     app.setStyleSheet(STYLE)
+    try:
+        while True:
+            config = AppConfig.load(config_path) if config_path.exists() else AppConfig()
+            if not config.music_folders:
+                if background:
+                    raise ValueError('Run gui to configure music sources before unattended startup.')
+                wizard = Settings(config, config_path, wizard=True)
+                if not wizard.exec():
+                    return 0
+                config = wizard.saved
+            database = override or Path(config.inventory_database)
+            result, restart = run_instance(app, config, database, logger, config_path, background)
+            if not restart:
+                return result
+            background = False
+    except Exception as error:
+        if not background:
+            QMessageBox.critical(None, 'AutoSync could not start', str(error))
+        raise
+
+
+def run_instance(app, config, database, logger, config_path, background):
     state = database.resolve().parent / (database.resolve().name + '.import')
     state.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(state / 'desktop.lock'))
@@ -248,9 +300,13 @@ def run_desktop(config, database, logger, config_path, background):
     if not lock.tryLock(0):
         if lock.error() != QLockFile.LockFailedError:
             raise OSError('Cannot acquire desktop lock')
+        info = lock.getLockInfo()
+        if not info:
+            raise OSError('Cannot identify the running desktop instance.')
+        check_owner(info[-3])
         if not background:
             request.touch()
-        return 0
+        return 0, False
     service = SyncService(config, database, logger)
     window = Dashboard(service, config_path)
 
@@ -267,8 +323,11 @@ def run_desktop(config, database, logger, config_path, background):
     window.timer.timeout.connect(check_request)
     window.start(background)
     try:
-        return app.exec()
+        return app.exec(), window.restart
     finally:
         service.stop()
         window.thread.join()
+        window.timer.stop()
+        window.tray.hide()
+        window.deleteLater()
         lock.unlock()
