@@ -2,7 +2,7 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev9), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev10), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
 ## Desktop dashboard (Dev05c)
 
@@ -62,10 +62,12 @@ action and track path can be confirmed automatically. Review other dialogs.
 The worker checks Track and PlaylistEntity before clearing its inventory record.
 
 Use the VS Code **Native search - no removal** task in Performance mode with
-Collection visible and the search field empty. The probe brings Engine DJ forward,
-tries an available unique sample and clears its own search. It never requests
+Collection visible and the search field empty. The probe brings Engine DJ forward.
+If no edit is exposed, AutoSync clicks inside the search bar using the live
+sidebar and filter bounds. It requires a focused, readable value before typing.
+The probe tries an available unique sample and clears its own search. It never requests
 selection or removal. SSH uses the existing local Invoke-InteractiveDiagnostic.ps1
-helper. Zero exposed edits or rows means the UI adapter cannot verify this view.
+helper. No readable search value or no accessible rows means the UI adapter cannot verify this view.
 The Windows workflow requires live validation. Track OCR is independent.
 
 Review **Library & monitoring → Preview** before testing a disposable track

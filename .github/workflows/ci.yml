@@ -45,3 +45,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: .\tests\test_playlist_navigation.ps1
+
+      - name: Test Windows library search geometry
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\tests\test_search_focus.ps1

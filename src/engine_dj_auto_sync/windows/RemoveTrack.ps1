@@ -3,8 +3,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $submitted = $false
 $restore = $false
+$stage = 'Engine DJ setup'
 try {
-    Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
+    Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs = @('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
     Add-Type -Path (Join-Path $PSScriptRoot 'AutoDrop.cs') -ReferencedAssemblies $refs
     [SssAutoDrop]::InitializeDpi()
@@ -42,8 +43,39 @@ try {
             !$_.Current.IsOffscreen -and $_.Current.IsEnabled -and $r.Width -gt 0 -and
                 $r.Left -lt $box.Left -and $r.Top -lt $box.Bottom -and $r.Bottom -gt $box.Top
         })
-    if ($edits.Count -ne 1) { throw "Library search fields accessible: $($edits.Count)" }
-    $value = $edits[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    if ($edits.Count -gt 1) { throw 'Ambiguous library search fields.' }
+    if ($edits.Count -eq 1) {
+        $value = $edits[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $stage = 'Accessible search field'
+    } else {
+        $stage = 'Focus via FilterBoxButton'
+        $point = [SssAutoDrop]::FocusLibrarySearch($processId)
+        $hitPoint = [Windows.Point]::new($point.X,$point.Y)
+        $value = $null
+        for ($attempt = 0; $attempt -lt 10; $attempt++) {
+            Start-Sleep -Milliseconds 100
+            $focus = [Windows.Automation.AutomationElement]::FocusedElement
+            $hit = [Windows.Automation.AutomationElement]::FromPoint($hitPoint)
+            $stage = "Search click $point, focus=$($focus.Current.ControlType.ProgrammaticName), hit=$($hit.Current.ControlType.ProgrammaticName)"
+            foreach ($element in @($focus,$hit)) {
+                if (!$element) { continue }
+                $current = $element.Current
+                $rect = $current.BoundingRectangle
+                if ($current.ProcessId -ne $processId -or !$current.HasKeyboardFocus -or
+                    $current.IsOffscreen -or !$current.IsEnabled -or $current.IsPassword -or
+                    !$rect.Contains($hitPoint) -or $rect.Right -gt $box.Left -or
+                    $rect.Height -gt 2 * $box.Height) { continue }
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) {
+                    $value = $pattern
+                    break
+                }
+            }
+            if ($value) { break }
+        }
+        if (!$value) { throw 'No focused search value available. No text sent.' }
+        $stage += ', focused value available'
+    }
     if ($value.Current.IsReadOnly -or $value.Current.Value) { throw 'Search field busy or read-only.' }
     function Confirm-Result {
         if ($value.Current.Value -cne $track.title) { throw 'Search value changed.' }
@@ -71,13 +103,16 @@ try {
     $restore = $true
     $value.SetValue($track.title)
     Start-Sleep -Milliseconds 750
+    if ($value.Current.Value -cne $track.title) { throw 'Search input not confirmed.' }
+    $stage += ', search text verified'
     $row = Confirm-Result
     Start-Sleep -Milliseconds 300
     if (!$row.Equals((Confirm-Result))) { throw 'Result changed.' }
+    $stage += ', stable result verified'
     $selection = $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
     $container = $selection.Current.SelectionContainer.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern)
     if ($Probe) {
-        Write-Output 'Unique accessible search result verified. No selection or removal requested.'
+        Write-Output "$stage. No selection or removal requested."
         return
     }
     function Confirm-Row {
@@ -124,7 +159,7 @@ try {
     }
     exit 0
 } catch {
-    if ($Probe) { throw }
+    if ($Probe) { throw "$stage | $($_.Exception.Message)" }
     Write-Output $_.Exception.Message
     if ($submitted) { exit 2 }
     exit 10

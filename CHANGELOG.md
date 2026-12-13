@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0.dev10 - Native search focus
+
+- Focus the search area relative to the library filter when the edit is hidden from the accessibility tree.
+- Report focus and verification stages over SSH. No blind typing or automatic selection in the probe.
+
 ## 0.5.0.dev9 - Native collection search
 
 - Search by title for managed missing tracks and check the accessible selection before requesting collection removal on Windows.

@@ -83,6 +83,31 @@ public static class SssAutoDrop {
             throw new InvalidOperationException("Playlist navigation requires an unobscured Engine DJ desktop.");
         if (!SetCursorPos(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
     }
+    public static Point SearchPoint(Rectangle sidebar, Rectangle filter) {
+        int width = filter.Left - sidebar.Left;
+        if (filter.Width <= 0 || filter.Height <= 0 || width < 2 * filter.Height ||
+            filter.Right > sidebar.Right || filter.Bottom != sidebar.Top)
+            throw new InvalidOperationException("Library search geometry unavailable.");
+        return new Point(sidebar.Left + width / 3, filter.Top + filter.Height / 2);
+    }
+
+    public static Point FocusLibrarySearch(int pid) {
+        var sidebar = PlaylistRegion(pid);
+        var hwnd = System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle;
+        var root = AutomationElement.FromHandle(hwnd);
+        var b = Anchor(root, "FilterBoxButton").Current.BoundingRectangle;
+        var filter = Rectangle.FromLTRB((int)Math.Ceiling(b.Left), (int)Math.Ceiling(b.Top),
+                                        (int)Math.Floor(b.Right), (int)Math.Ceiling(b.Bottom));
+        var point = SearchPoint(sidebar, filter);
+        CheckNavigationPoint(pid, point);
+        if (GetForegroundWindow() != hwnd || GetAncestor(WindowFromPoint(point), 2) != hwnd ||
+            Cursor.Position != point || Control.ModifierKeys != Keys.None ||
+            Anchor(root, "FilterBoxButton").Current.BoundingRectangle != b)
+            throw new InvalidOperationException("Library moved or covered before focus.");
+        Mouse(2); Mouse(4);
+        return point;
+    }
+
     public static void ScrollTree(int pid, Point p, int delta) {
         CheckNavigationPoint(pid,p);
         mouse_event(0x800,0,0,unchecked((uint)delta),UIntPtr.Zero);
