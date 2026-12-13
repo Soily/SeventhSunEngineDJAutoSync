@@ -62,10 +62,20 @@ available to exit safely. Running the Windows installer requires Windows.
 
 #### Automatic Sync on macOS (development build)
 
-Start Engine DJ and expand Collection. From the project root in the local
-Mac Terminal, run `./.venv/bin/python -m engine_dj_auto_sync gui`. Use the
-session with Accessibility and Screen Recording permission. Allow System
-Events automation if prompted. The Vision helper requires the Swift toolchain.
+Set Settings → Engine DJ → Application to the installed Engine DJ.app bundle
+(use Auto-detect if necessary). AutoSync requests its launch when the desktop
+worker starts, including at login through the LaunchAgent. An empty Application
+setting keeps manual startup. Launch Services reuses an existing application
+instance; no process is terminated. Windows rendering and display options do
+not apply to macOS. Expand Collection and leave the destination visible.
+From the project root in the local Mac Terminal, run
+`./.venv/bin/python -m engine_dj_auto_sync gui`. In System Settings → Privacy
+& Security, grant Accessibility and Screen & System Audio Recording to the
+actual AutoSync/Python application when needed. A LaunchAgent starts Python
+directly, so Terminal permissions alone may not cover it. Allow System Events
+automation and access to monitored removable volumes if prompted. Restart
+AutoSync if required after granting permissions. No Full Disk Access is
+required for ordinary monitored folders. The Vision helper requires the Swift toolchain.
 SSH sessions can inspect status or change mode. Run the import worker locally.
 
 Check Preview in Performance Mode, then select Automatic Sync. Keep the
@@ -362,7 +372,7 @@ For SMB use UNC paths, such as `\\\\example-server\\share\\Music` in JSON. Confi
 | `recursive`, `audio_extensions` | Directory recursion and supported file extensions. |
 | `auto_import`, `import_batch_size` | Enable native import and bound batches; a complete missing subtree can exceed the batch size. |
 | `startup_mode`, `minimum_idle_seconds` | Initial mode and keyboard/mouse idle threshold. Previously requested mode persists. |
-| `engine_executable` | Optional executable path to launch Engine DJ if absent; empty means manual/external launch. |
+| `engine_executable` | Optional Windows executable or macOS .app bundle to start Engine DJ; empty means manual/external launch. |
 | `engine_render_backend`, `display_resolution` | Optional process-local software rendering and display mode. Defaults preserve existing behavior. |
 
 For example, if Engine DJ uses a local alias for a network share, use the same path mapping consistently:

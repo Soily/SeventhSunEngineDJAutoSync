@@ -6,6 +6,9 @@ def prepare_engine(config, log):
     if sys.platform == 'win32':
         from .windows_startup import prepare_engine as prepare
         prepare(config, log)
+    elif sys.platform == 'darwin':
+        from .macos.startup import prepare_engine as prepare
+        prepare(config, log)
 
 
 def desktop_block_reason(idle_seconds):

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Launch the configured Engine DJ application bundle at macOS desktop worker startup, including LaunchAgent login startup. Preserve manual startup when no application is configured; document permissions for the standalone Python session.
+
 - Recognize explicitly abbreviated macOS track captions against the complete read-only database title scope. Reject prefix collisions and recheck the selected scope before Collection removal. Include visible OCR titles in failed-match diagnostics.
 
 - Register verified existing source/playlist identities, and recover previously stable missing paths with exact original playlist membership, so earlier imports do not leave unmanaged orphan entries. Preserve the removal grace period and live identity checks.
