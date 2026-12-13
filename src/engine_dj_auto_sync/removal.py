@@ -9,7 +9,9 @@ import time
 
 from .core.config import source_databases
 from .core.engine_library import EngineLibraryReader
-from .engine_import import batch_lock, inside
+from .engine_import import batch_lock
+from .core.hierarchy import within
+from .core.path_mapper import PosixPathMapper
 
 
 def candidates(store, cfg, now=None):
@@ -70,7 +72,7 @@ def absent(cfg, row):
 def check_source(batch, row):
     root = row['source_root']
     path = Path(row['path'])
-    if (root not in batch.roots or not inside(batch.mapper.comparison_key(path), root)
+    if (root not in batch.roots or not within(batch.mapper.comparison_key(path), root, batch.mapper.paths.sep)
             or path.suffix.lower() not in {e.lower() for e in batch.cfg.audio_extensions}
             or (not batch.cfg.recursive and batch.mapper.comparison_key(path.parent) != root)):
         return 'Source scope changed'
@@ -87,6 +89,9 @@ def check_source(batch, row):
 
 
 def native_remove(batch, row):
+    if isinstance(batch.mapper, PosixPathMapper):
+        from .macos.removal import remove
+        return remove(batch, row)
     local = os.environ.get('LOCALAPPDATA')
     if not local:
         return 'deferred'
@@ -104,7 +109,7 @@ def search_target(cfg, mapper, row=None, scope=None, *, rename=False):
     """Use the verified DB identity for removal. A probe picks a unique sample."""
     tracks = []
     for path in source_databases(cfg.engine_databases, cfg.music_folders):
-        tracks.extend(EngineLibraryReader(path).tracks())
+        tracks.extend(EngineLibraryReader(path, mapper if isinstance(mapper, PosixPathMapper) else None).tracks())
     if scope is not None:
         tracks = [t for t in tracks if (t.database_uuid.lower(), t.id) in scope]
         if len(tracks) != len(scope):
@@ -112,7 +117,13 @@ def search_target(cfg, mapper, row=None, scope=None, *, rename=False):
     def normalized(text):
         return ' '.join(text.casefold().split())
 
-    titles = Counter(normalized(t.title) for t in tracks)
+    def displayed_title(track):
+        title = track.title.strip()
+        if not title and isinstance(mapper, PosixPathMapper):
+            return track.filename.strip()
+        return title
+
+    titles = Counter(normalized(displayed_title(t)) for t in tracks)
     paths = Counter(mapper.comparison_key(t.resolved_path) for t in tracks)
     for t in tracks:
         if row is not None and (t.database_uuid.lower(), t.id) != (row['database_uuid'], row['track_id']):
@@ -131,7 +142,7 @@ def search_target(cfg, mapper, row=None, scope=None, *, rename=False):
                    for field in (other.title, other.filename, other.artist, other.resolved_path)):
                 return None
             return dict(title=name, filename=t.filename, path=t.resolved_path)
-        title = t.title.strip()
+        title = displayed_title(t)
         if (title and title.isprintable() and titles[normalized(title)] == 1 and paths[key] == 1
                 and t.filename and (row is not None or t.available)):
             # Engine DJ can also return partial matches in other metadata fields.
@@ -316,6 +327,9 @@ def reconcile(batch, store, deliver=native_remove):
                 note = 'Different target library or playlist'
                 continue
             if 'move_to' in row.keys():
+                if isinstance(batch.mapper, PosixPathMapper):
+                    note = 'Possible move or rename • review in Engine DJ'
+                    continue
                 note = reconcile_move(batch, store, row, h, deliver)
                 if note and note.startswith('Possible move'):
                     continue

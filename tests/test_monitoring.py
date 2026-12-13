@@ -289,6 +289,8 @@ def test_mac_automatic_delivery(library, tmp_path, monkeypatch, folder):
     from engine_dj_auto_sync.macos import backend
     cfg, store, _ = library
     root = tmp_path / 'Music'
+    # Isolate this import from the shared fixture's unrelated missing Windows track.
+    store = LibraryStore(tmp_path/'mac-inventory.db')
     # The shared fixture intentionally contains two House playlists.
     with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
         db.execute("UPDATE Playlist SET title='Other House' WHERE id=4")
@@ -355,3 +357,71 @@ def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
     assert batch.run(1) == 2
     assert batch.run(1) == 2
     assert batch.request.exists() and len(calls) == 1
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+@pytest.mark.parametrize('outcome', ['confirmed', 'uncertain', 'returned', 'moved', 'paused'])
+def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
+    from pathlib import Path
+    from engine_dj_auto_sync.macos import removal as mac
+    from engine_dj_auto_sync.macos.backend import MacHierarchyBatch
+    cfg, _, _ = library
+    root = tmp_path / 'Music'
+    root.mkdir()
+    track = root / 'Perc2 04.aif'
+    track.write_bytes(b'123')
+    other = root / 'other.wav'
+    other.write_bytes(b'keep')
+    cfg.music_folders = [str(root)]
+    cfg.removal_delay_seconds = 3
+    store = LibraryStore(tmp_path/'test.db')
+    stamp = track.stat().st_mtime_ns
+    store.apply_scan(ScanResult([MusicFile(str(track),3,stamp)]), now=1)
+    store.record_imports([(store.path_key(track),'library',7,2,str(root))], 'library')
+    track.unlink()
+    store.apply_scan(ScanResult(), now=10)
+    assert next(candidates(store, cfg, now=11))[1] == 'Grace period'
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        for column in ('title','artist','filename'):
+            db.execute(f'ALTER TABLE Track ADD COLUMN {column} TEXT')
+        db.execute('UPDATE Track SET path=?,title=?,filename=?,fileBytes=3',
+                   (str(track),None if outcome == "confirmed" else track.name,track.name))
+    batch = MacHierarchyBatch(cfg,store.path,tmp_path/'state',logging.getLogger(),lambda: True)
+    calls = []
+    class Screen:
+        pid = 123
+        def verify(self, view):
+            assert view == 'menu'
+    def menu(screen, title):
+        assert title == track.name
+        if outcome == 'returned':
+            track.write_bytes(b'123')
+        elif outcome == 'moved':
+            new = root / 'renamed.aif'
+            new.write_bytes(b'123')
+            os.utime(new, ns=(stamp,stamp))
+        elif outcome == 'paused':
+            batch.can_submit = lambda: False
+        return (500,300), 'menu'
+    def click(pid, point):
+        calls.append(point)
+        if outcome == 'uncertain':
+            raise RuntimeError('Lost connection')
+        with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+            db.execute('DELETE FROM PlaylistEntity WHERE trackId=7')
+            db.execute('DELETE FROM Track WHERE id=7')
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(mac, 'Screen', Screen)
+    monkeypatch.setattr(mac, 'open_menu', menu)
+    monkeypatch.setattr(mac, 'click', click)
+    result = reconcile(batch, store)
+    if outcome == 'confirmed':
+        assert not result and store.status()['managed_missing'] == 0
+        assert calls == [(500,300)]
+    elif outcome == 'uncertain':
+        assert 'unconfirmed' in result and 'unconfirmed' in reconcile(batch,store)
+        assert calls == [(500,300)]
+    else:
+        assert 'deferred' in result and not calls
+        assert next(candidates(store,cfg))[0]['submitted'] is None
+    assert other.read_bytes() == b'keep'

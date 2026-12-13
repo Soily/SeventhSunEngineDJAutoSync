@@ -1,5 +1,4 @@
 """One Qt event loop and one continuous worker per inventory."""
-import sys
 from pathlib import Path
 from threading import Thread
 
@@ -142,8 +141,6 @@ class Dashboard(QMainWindow):
             line.addWidget(button)
         line.addStretch()
         removal = 'On • Automatic Sync only' if service.config.remove_missing else 'Off'
-        if sys.platform == 'darwin':
-            removal = 'Unavailable on macOS'
         line.addWidget(label('Managed removal: ' + removal, 'muted'))
         layout.addStretch()
         footer = QHBoxLayout()

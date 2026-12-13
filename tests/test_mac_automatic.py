@@ -41,3 +41,30 @@ def test_mac_vision_capture(tmp_path, monkeypatch):
     assert vision.locate(rows, 'AutoSync Test', region) == (119, 435)
     with pytest.raises(ValueError):
         vision.locate(rows + [rows[-1]], 'AutoSync Test', region)
+
+
+def test_mac_menu_probe_never_clicks_command(monkeypatch):
+    from engine_dj_auto_sync.macos import removal
+
+    def entry(text, x, y):
+        return dict(text=text, point=(x, y), confidence=1)
+
+    title = 'Perc2 04.aif'
+    track = entry(title, 620, 355)
+    column = [entry('Title', 590, 285), entry('Artist', 800, 285), track]
+    command = entry('Remove from Collection', 728, 503)
+    clicks = []
+    monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
+    monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: clicks.append((pos,right)))
+
+    def screen(menu):
+        views = iter([([entry('• Collection', 99,365)],1),(column,2),(column,3),([],4),(menu,5)])
+        return SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
+                               read=lambda _: next(views), verify=lambda _: None)
+    assert removal.open_menu(screen([command]), title, probe=True) == ((728,503),5)
+    assert clicks == [((99,365),False),((620,355),False),((620,355),True)]
+    for menu in ([command,command], [entry('Remove from Playlist',728,503)],
+                 [entry('Delete from Disk',728,503)], [dict(command,confidence=.5)]):
+        with pytest.raises(ValueError):
+            removal.open_menu(screen(menu),title)
+    assert not any(pos == command['point'] for pos, _ in clicks)

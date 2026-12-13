@@ -159,13 +159,10 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
-        form = self.page('Removal', 'Managed removal is unavailable on macOS. Settings are retained.' if sys.platform == 'darwin' else 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous changes require review.')
+        form = self.page('Removal', 'Automatic Sync can remove verified missing managed tracks from Collection and all playlists. Keep Collection and track titles visible. Possible moves require review.' if sys.platform == 'darwin' else 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous changes require review.')
         self.field(form, cfg, 'remove_missing', 'Remove missing managed tracks')
         self.field(form, cfg, 'removal_delay_seconds', 'Removal delay (s)')
         self.field(form, cfg, 'detect_moves', 'Check for moves and renames')
-        if sys.platform == 'darwin':
-            for key in ('remove_missing', 'removal_delay_seconds', 'detect_moves'):
-                self.fields[key].setEnabled(False)
         form = self.page('Application', 'Use a separate AutoSync inventory. A different inventory has its own mode and import history. Display options apply on Windows.')
         self.field(form, cfg, 'inventory_database', 'Inventory database', browse=True)
         self.field(form, cfg, 'engine_render_backend', 'Rendering', ['default', 'software'])

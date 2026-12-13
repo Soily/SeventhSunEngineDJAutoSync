@@ -5,7 +5,7 @@ A desktop companion with native Windows imports and experimental macOS imports f
 [Version 0.6.0 release notes](ReleaseNotes/v0.6.0.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
-**Settings → Removal**. On Windows, AutoSync can by default remove missing tracks it has
+**Settings → Removal**. AutoSync can by default remove missing tracks it has
 imported from the Collection after a 60-second grace period. This can affect
 all playlists containing those tracks. Windows automation depends on the
 Engine DJ version, language and display setup.
@@ -80,9 +80,33 @@ track to an existing playlist. A separate Qt process checks the sidebar
 again before dragging. Engine database membership confirms success even
 if Qt reports IgnoreAction. Unconfirmed submissions stay pending across
 restarts. Review Preview and Engine DJ before requesting any explicit retry.
-Performance Mode monitors only. Managed removal, move cleanup and rename
-cleanup are unavailable on macOS. The standalone mac_drop.py probe remains
+Performance Mode monitors only. The standalone mac_drop.py probe remains
 available for diagnostics and is not required by Automatic Sync.
+
+#### macOS Collection removal (experimental)
+
+Review Settings → Removal before enabling Automatic Sync. This also applies
+to an existing configuration with removal enabled. Removing a missing managed
+track from Collection affects every playlist that uses it. No source file
+is deleted. Keep move detection enabled to hold possible moves for review.
+Automatic move and rename cleanup remain unavailable on macOS.
+
+Test with a disposable managed track first. Leave the file in place, select
+Performance Mode and clear the Engine DJ search. Use the English interface,
+with Title followed by Artist and the complete unique title visible in Collection.
+In the local Mac Terminal, from the checkout, run:
+
+```sh
+./.venv/bin/python -m engine_dj_auto_sync.macos.removal "$HOME/Music/DJ-Music-Test/Techno/Perc2 04.aif"
+```
+
+This probe selects the row and opens the context menu. It never requests
+removal. Press Escape afterwards. The automatic worker uses the same checks
+and only invokes the exact Remove from Collection command on a newly visible
+menu after verifying identity, source absence, scan and mode again. It cannot
+scroll or search for hidden tracks. Review confirmation dialogs manually.
+The worker checks the database for absence before retiring ownership and
+never repeats an unconfirmed submission automatically.
 
 ## Local drives and monitors
 
@@ -169,7 +193,7 @@ removal. The worker and probe require an idle interactive desktop. Keep other
 applications away from the foreground. The fallback replaces the current search
 and clears its own query when verified. The Windows clipboard may retain the search title.
 A single Qt result does not independently prove its track ID. Validate this with a missing disposable file before enabling unattended use.
-Native removal requires Windows.
+The PowerShell diagnostic requires Windows.
 
 Review **Library & monitoring → Preview** before testing a disposable track
 in an isolated collection. Import it through AutoSync, wait for verification,

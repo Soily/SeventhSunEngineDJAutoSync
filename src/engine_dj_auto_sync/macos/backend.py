@@ -53,18 +53,19 @@ def drop(path, pid, point, region, digest, log):
 
 class MacHierarchyBatch(HierarchyBatch):
     verification_interval = .5
-    supports_removal = False
+    supports_removal = True
 
     def __init__(self, cfg, inventory, state, logger, can_submit):
         self.cfg, self.inventory, self.state = cfg, Path(inventory), Path(state)
         self.log, self.can_submit, self.sleep = logger, can_submit, time.sleep
         self.mapper = PosixPathMapper()
+        self.roots = [self.mapper.comparison_key(r) for r in cfg.music_folders]
         self.legacy_request = self.state / 'request.json'
         self.request = self.state / 'hierarchy-request.json'
         self.binding = dict(playlist=cfg.target_playlist,
                             engine_databases=[str(Path(p).absolute()) for p in cfg.engine_databases],
                             inventory=str(self.inventory.resolve()),
-                            roots=[self.mapper.comparison_key(r) for r in cfg.music_folders],
+                            roots=self.roots,
                             mappings=cfg.path_mappings, source_playlist_paths=cfg.source_playlist_paths)
         self.detail = ''
 
