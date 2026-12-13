@@ -125,3 +125,40 @@ def test_cleanup_duplicate_titles_with_default_columns(monkeypatch):
     assert all(pos == (99,365) for pos, _ in calls)
     assert run(entry(title,590,390)) == ((790,450),6)
     assert calls[-1] == ((590,355),True)
+
+
+@pytest.mark.parametrize('inks', [('red','white'), ('white','red'), ('red','red'),
+                                 ('white','unknown'), ('white','white')])
+def test_same_title_move_selects_only_missing_row(monkeypatch, inks):
+    from engine_dj_auto_sync.macos import removal
+    title = 'Perc2 02_Furz.aif'
+    def row(text, x, y):
+        return dict(text=text, point=(x,y), confidence=1)
+    columns = [row('Title',540,285), row('Artist',795,285)]
+    columns.extend(dict(row(title,590,y),ink=ink) for y,ink in zip((456,490),inks))
+    views = iter([([row('Collection',99,365)],1),
+                  ([row('Collection (6 Tracks - 22m36s)',960,970)],2),
+                  (columns,3),(columns,4),([],5),([row('Remove from Collection',790,545)],6)])
+    screen = SimpleNamespace(x=0,y=30,width=1920,height=960,pid=42,
+                             read=lambda _, **kw: next(views), verify=lambda _: None)
+    calls = []
+    monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
+    monkeypatch.setattr(removal, 'click', lambda pid,pos,right=False: calls.append((pos,right)))
+    if sorted(inks) == ['red','white']:
+        removal.open_menu(screen,title,cleanup_count=1,live=True)
+        assert calls[-1] == ((590,(456,490)[inks.index('red')]),True)
+    else:
+        with pytest.raises(ValueError):
+            removal.open_menu(screen,title,cleanup_count=1,live=True)
+        assert calls == [((99,365),False)]
+
+
+def test_title_colour_original_pixels():
+    from PySide6.QtGui import QImage, QColor
+    from engine_dj_auto_sync.macos.removal import title_colour
+    image = QImage(680,680,QImage.Format.Format_RGB32)
+    row = dict(x=.5,y=.5,width=.14,height=.02)
+    for colour, expected in [('#ea4141','red'),('#eeeeee','white'),('#272727','unknown')]:
+        image.fill(QColor(colour))
+        assert title_colour(image,row) == expected
+    assert title_colour(image,dict(x=.5,y=.5)) == 'unknown'

@@ -93,10 +93,12 @@ keep the old playlist visible and uniquely named. AutoSync checks its footer and
 requires the exact visible title (old filename for renames). Once the new direct
 membership is verified it uses Remove from Playlist. A separate Collection
 cleanup checks all configured libraries for other playlist links. No extra path or filename column is required on macOS.
-When several visible entries share a title, all matching database identities must
-be queued for the same verified replacement. Any protected match blocks the group.
-AutoSync submits one removal at a time and checks which ID disappeared before
-continuing. A live replacement with the same title requires manual review.
+For duplicate titles, every missing entry must be queued for the same verified
+replacement. One matching live entry is allowed only if its ID, path and size
+match that replacement. In that case the standard Title column must show one
+white current title and the expected red missing titles before and after selection.
+Other matches or uncertain colours defer cleanup. AutoSync checks which ID
+disappeared after each removal.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,

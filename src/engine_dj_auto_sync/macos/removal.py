@@ -80,6 +80,30 @@ def click(pid, point, right=False):
         release(system)
 
 
+def title_colour(image, row):
+    """Classify foreground ink near the OCR centre, in original capture pixels."""
+    w, h = image.width(), image.height()
+    x, y = round(row['x']*w), round(row['y']*h)
+    dx = min(round(w*row.get('width', 0)/2), w//24)
+    dy = round(h*row.get('height', 0)/2)
+    if dx < 3 or dy < 2 or x-dx < 0 or y-dy < 0 or x+dx > w or y+dy > h:
+        return 'unknown'
+    red = white = 0
+    for j in range(y-dy, y+dy):
+        for i in range(x-dx, x+dx):
+            r, g, b, _ = image.pixelColor(i, j).getRgb()
+            if r >= 125 and r-max(g,b) >= 55:
+                red += 1
+            elif min(r,g,b) >= 150 and max(r,g,b)-min(r,g,b) < 55:
+                white += 1
+    minimum = max(10, dx*dy//10)
+    if red >= minimum and white == 0:
+        return 'red'
+    if white >= minimum and red == 0:
+        return 'white'
+    return 'unknown'
+
+
 class Screen:
     def __init__(self):
         subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
@@ -90,7 +114,7 @@ class Screen:
         if self.width < 950 or self.height < 630:
             raise ValueError('Enlarge Engine DJ.')
 
-    def read(self, region):
+    def read(self, region, *, ink=None):
         x, y, w, h = region
         with tempfile.TemporaryDirectory() as tmp:
             raw, scaled = Path(tmp)/'screen.png', Path(tmp)/'ocr.png'
@@ -99,6 +123,12 @@ class Screen:
                            check=True, timeout=10, stdout=subprocess.DEVNULL)
             rows = json.loads(subprocess.check_output(
                 ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+            if ink:
+                from PySide6.QtGui import QImage
+                image = QImage(str(raw))
+                for row in rows:
+                    if row['text'].strip() == ink:
+                        row['ink'] = title_colour(image, row)
         for row in rows:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
         return rows, (region, digest)
@@ -150,9 +180,14 @@ def cleanup_group(batch, row):
             'SELECT uuid,track,evidence FROM move_cleanup WHERE submitted=0')}
     pending[identity] = row
     group = {}
+    live = False
     for key, track in tracks.items():
         name = caption(track)
         if ' '.join(name.casefold().split()) != normalized:
+            continue
+        if (key == tuple(row['replacement']) and name == title and track.available
+                and track.resolved_path == row['move_to'] and track.size == row['size']):
+            live = True
             continue
         item = pending.get(key)
         if (not item or name != title or item['replacement'] != row['replacement']
@@ -161,7 +196,7 @@ def cleanup_group(batch, row):
             raise ValueError('Same title belongs to a protected or unverified track.')
         validate_cleanup(batch, item)
         group[key] = item
-    return title, group
+    return title, group, live
 
 
 def submit_group(batch, group, current, screen, command, view):
@@ -198,7 +233,7 @@ def submit_group(batch, group, current, screen, command, view):
         return 'unconfirmed'
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
@@ -233,19 +268,25 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0):
         if not cleanup_count:
             return [exact(tracks, title)['point']]
         hits = [r for r in tracks if r['text'].strip().casefold() == title.casefold()]
-        if len(hits) != cleanup_count or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
+        if len(hits) != cleanup_count + int(live) or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
             raise ValueError('Collection title count or confidence mismatch.')
         points = sorted((r['point'] for r in hits), key=lambda p: p[1])
         if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
             raise ValueError('Ambiguous Collection rows.')
+        if live:
+            stale = [r for r in hits if r.get('ink') == 'red']
+            if len(stale) != cleanup_count or sum(r.get('ink') == 'white' for r in hits) != 1:
+                raise ValueError('Cannot distinguish missing and current titles.')
+            return sorted((r['point'] for r in stale), key=lambda p: p[1])
         return points
-    rows, view = screen.read(region)
+    options = {'ink': title} if live else {}
+    rows, view = screen.read(region, **options)
     points = positions(rows)
     point = points[0]
     screen.verify(view)
     click(screen.pid, point)
     time.sleep(.35)
-    selected, view = screen.read(region)
+    selected, view = screen.read(region, **options)
     selected_points = positions(selected)
     if any(abs(a-b) > 3 for p,q in zip(points, selected_points) for a,b in zip(p,q)):
         raise ValueError('Track moved after selection.')
@@ -289,12 +330,12 @@ def remove(batch, row):
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
             if 'cleanup' in row.keys():
-                title, group = cleanup_group(batch, row)
+                title, group, live = cleanup_group(batch, row)
                 screen = Screen()
-                command, view = open_menu(screen, title, cleanup_count=len(group))
+                command, view = open_menu(screen, title, cleanup_count=len(group), live=live)
                 for item in group.values():
                     recheck_files(batch, item)
-                if cleanup_group(batch, row) != (title, group):
+                if cleanup_group(batch, row) != (title, group, live):
                     raise ValueError('Collection group changed.')
                 if len(group) > 1:
                     current = (row['database_uuid'], row['track_id'])

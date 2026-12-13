@@ -502,7 +502,8 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
             review(batch, store, [old,new], queue=True)
             assert store.cleanup_pending()
 
-        def collection_menu(screen, title, *, cleanup_count):
+        def collection_menu(screen, title, *, cleanup_count, live):
+            assert live == (case == "move")
             assert cleanup_count == 1 and title == old.name
             return (600,400), 'menu'
 
@@ -513,10 +514,6 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
 
         monkeypatch.setattr(mac, 'open_menu', collection_menu)
         monkeypatch.setattr(mac, 'click', remove_old)
-        if case == 'move':
-            assert 'protected' in reconcile(batch, store)
-            assert store.cleanup_pending()
-            return
         assert not reconcile(batch, store)
         assert not store.cleanup_pending()
         assert new.read_bytes() == b'123'
@@ -582,7 +579,8 @@ def test_review_two_old_paths_preserves_other_playlists(library, tmp_path, monke
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, cleanup_count):
+    def menu(screen, title, *, cleanup_count, live):
+        assert not live
         assert title == paths[0].name and cleanup_count == 2-len(clicks)
         return (500,300), 'menu'
 
