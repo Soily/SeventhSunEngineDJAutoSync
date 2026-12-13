@@ -28,6 +28,39 @@ public static class SssAutoDrop {
     [DllImport("user32.dll")]
     static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wParam,
+        IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    static bool IsCaption(IntPtr hwnd, Point p) {
+        if (WindowFromPoint(p) != hwnd || !IsWindowEnabled(hwnd) || IsIconic(hwnd))
+            return false;
+        // WM_NCHITTEST must identify HTCAPTION, never a button or the client area.
+        IntPtr hit;
+        var coords = new IntPtr((p.X & 0xffff) | (p.Y << 16));
+        return SendMessageTimeout(hwnd, 0x84, IntPtr.Zero, coords, 2, 300, out hit) != IntPtr.Zero
+            && hit.ToInt64() == 2;
+    }
+
+    static bool TryCaptionFocus(IntPtr hwnd) {
+        NativeRect rect;
+        if (!GetWindowRect(hwnd, out rect)) return false;
+        var point = new Point(rect.Left + (rect.Right-rect.Left)/2,
+            rect.Top + SystemInformation.FrameBorderSize.Height + SystemInformation.CaptionHeight/2);
+        if (!IsCaption(hwnd, point) || Control.MouseButtons != MouseButtons.None ||
+            Control.ModifierKeys != Keys.None || !SetCursorPos(point.X, point.Y)) return false;
+        Thread.Sleep(100);
+        if (Cursor.Position != point || !IsCaption(hwnd, point) ||
+            Control.MouseButtons != MouseButtons.None || Control.ModifierKeys != Keys.None) return false;
+        if (GetForegroundWindow() != hwnd) { Mouse(2); Mouse(4); }
+        for (int i=0; i<10 && GetForegroundWindow()!=hwnd; i++) Thread.Sleep(50);
+        return GetForegroundWindow()==hwnd;
+    }
+
     public static void ActivateEngineWindow(int pid) {
         using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
             process.Refresh();
@@ -50,9 +83,17 @@ public static class SssAutoDrop {
                 Thread.Sleep(400);
             }
 
-            if (GetForegroundWindow() != hwnd)
-                throw new InvalidOperationException(
-                    "Could not activate Engine DJ foreground window.");
+            if (GetForegroundWindow() == hwnd) return;
+            process.Refresh();
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (process.MainWindowHandle == hwnd && owner == (uint)pid && TryCaptionFocus(hwnd))
+                return;
+            uint foreground;
+            GetWindowThreadProcessId(GetForegroundWindow(), out foreground);
+            throw new InvalidOperationException(String.Format(
+                "Engine DJ activation deferred (target PID {0}, foreground PID {1}, enabled {2}, minimized {3}).",
+                pid, foreground, IsWindowEnabled(hwnd), IsIconic(hwnd)));
         }
     }
 
