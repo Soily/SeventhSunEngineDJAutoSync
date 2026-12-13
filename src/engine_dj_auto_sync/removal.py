@@ -1,0 +1,153 @@
+"""Reconcile confirmed AutoSync ownership without writing Engine DJ databases."""
+from contextlib import closing
+import os
+from pathlib import Path
+import subprocess
+import time
+
+from .core.engine_library import EngineLibraryReader
+from .engine_import import batch_lock, inside
+
+
+def candidates(store, cfg, now=None):
+    now = time.time() if now is None else now
+    with closing(store._connect()) as db:
+        rows = db.execute("""
+            SELECT m.*, f.path, f.size, f.modified_ns, a.track AS submitted
+            FROM managed_tracks m JOIN music_files f USING(path_key)
+            LEFT JOIN removal_attempt a ON a.uuid=m.database_uuid AND a.track=m.track_id
+            WHERE m.missing_since IS NOT NULL AND f.status='removed'
+            ORDER BY m.missing_since
+        """).fetchall()
+        matches = {}
+        if rows and cfg.detect_moves:
+            for path, size, stamp in db.execute(
+                    "SELECT path,size,modified_ns FROM music_files WHERE status!='removed'"):
+                matches.setdefault((size, stamp), []).append(path)
+    for row in rows:
+        possible = matches.get((row['size'], row['modified_ns']), [])
+        if row['submitted'] is not None:
+            reason = 'Awaiting verification'
+        elif not cfg.remove_missing:
+            reason = 'Removal disabled'
+        elif possible:
+            reason = 'Possible move → ' + (possible[0] if len(possible)==1 else 'multiple matches')
+        elif now - row['missing_since'] < cfg.removal_delay_seconds:
+            reason = 'Grace period'
+        else:
+            reason = ''
+        yield row, reason
+
+
+def absent(cfg, row):
+    reader = EngineLibraryReader(cfg.engine_databases[0])
+    with reader.connection() as db:
+        if reader._read_info(db).uuid.lower() != row['database_uuid']:
+            return False
+        return (db.execute('SELECT 1 FROM Track WHERE id=?', (row['track_id'],)).fetchone() is None
+                and db.execute('SELECT 1 FROM PlaylistEntity WHERE lower(databaseUuid)=? AND trackId=?',
+                               (row['database_uuid'], row['track_id'])).fetchone() is None)
+
+
+def check_source(batch, row):
+    root = row['source_root']
+    path = Path(row['path'])
+    if (root not in batch.roots or not inside(batch.mapper.comparison_key(path), root)
+            or path.suffix.lower() not in {e.lower() for e in batch.cfg.audio_extensions}
+            or (not batch.cfg.recursive and batch.mapper.comparison_key(path.parent) != root)):
+        return 'Source scope changed'
+    # A missing mount or inaccessible source must never count as a deletion.
+    source = batch.cfg.music_folders[batch.roots.index(root)]
+    with os.scandir(source) as entries:
+        if next(entries, None) is None:
+            return 'Empty source • check mount'
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return ''
+    return 'Source present again'
+
+
+def native_remove(batch, row):
+    local = os.environ.get('LOCALAPPDATA')
+    if not local:
+        return 'deferred'
+    try:
+        with batch_lock(Path(local)/'SeventhSunStudio'/'EngineDJAutoSync'/'native-desktop.lock'):
+            if not batch.can_submit():
+                return 'deferred'
+            return invoke(batch, row)
+    except OSError as exc:
+        batch.log.warning('Desktop unavailable: %s', exc)
+        return 'deferred'
+
+
+def invoke(batch, row):
+    script = Path(__file__).parent/'windows'/'RemoveTrack.ps1'
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
+                                 '-ExecutionPolicy', 'Bypass', '-File', str(script),
+                                 row['path'], str(batch.state/'mode.json')],
+                                capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        return 'unconfirmed'
+    if result.returncode == 10:
+        batch.log.warning('Removal preflight: %s', result.stdout.decode('utf-8', 'replace').strip())
+        return 'deferred'
+    if result.returncode:
+        batch.log.warning('Unconfirmed native removal: %s', (result.stdout + result.stderr).decode('utf-8', 'replace'))
+    return 'submitted' if result.returncode == 0 else 'unconfirmed'
+
+
+def reconcile(batch, store, deliver=native_remove):
+    cfg = batch.cfg
+    if not cfg.remove_missing or not batch.can_submit():
+        return ''
+    with batch_lock(batch.state/'batch.lock'):
+        if batch.request.exists() or batch.legacy_request.exists():
+            return 'Pending import verification'
+        note = ''
+        h = None
+        for row, reason in candidates(store, cfg):
+            if not batch.can_submit():
+                return 'Waiting for an idle automatic session'
+            if reason and row['submitted'] is None:
+                note = reason
+                continue
+            if h is None:
+                h = batch.hierarchy()
+            identity = (row['database_uuid'], row['track_id'])
+            if h.primary.uuid.lower() != identity[0] or h.root != row['root_id']:
+                note = 'Different target library or playlist'
+                continue
+            if not absent(cfg, row):
+                if row['submitted'] is not None:
+                    return 'Removal unconfirmed • review Engine DJ'
+                matches = h.index.get(batch.mapper.comparison_key(row['path']), [])
+                if (len(matches) != 1 or matches[0].identity != identity
+                        or matches[0].size != row['size'] or identity not in h.primary.members):
+                    note = 'Track identity or membership changed'
+                    continue
+                note = check_source(batch, row)
+                if note:
+                    continue
+                if not batch.can_submit():
+                    return 'Waiting for desktop'
+                with closing(store._connect()) as db, db:
+                    db.execute('INSERT INTO removal_attempt VALUES (?,?)', identity)
+                result = deliver(batch, row)
+                store.activity('Removal', f"{result} • {row['path']}")
+                batch.log.info('Collection removal %s: %s', result, row['path'])
+                if result == 'deferred':
+                    with closing(store._connect()) as db, db:
+                        db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
+                    return 'Removal deferred • check Engine DJ track visibility and log'
+                if not absent(cfg, row):
+                    return 'Removal unconfirmed • review Engine DJ'
+            with closing(store._connect()) as db, db:
+                db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
+                db.execute('DELETE FROM managed_tracks WHERE database_uuid=? AND track_id=?', identity)
+            store.activity('Verified absent', row['path'])
+            batch.log.info('Verified collection absence: %s', row['path'])
+            return ''
+        return note

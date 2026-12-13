@@ -60,6 +60,7 @@ class HierarchyBatch(ImportBatch):
                                     hierarchy.root, row['root']))
         if records:
             LibraryStore(self.inventory).record_imports(records)
+        LibraryStore(self.inventory).activity('Verified import', f"{len(item['rows'])} memberships • {len(records)} new managed tracks")
 
 
     def __init__(self,*args,**kwargs):

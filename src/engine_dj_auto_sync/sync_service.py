@@ -90,7 +90,21 @@ class SyncService:
         self.runtime.publish('importing', 'Import/check in progress; wait for completion before DJ performance.', counts)
         retry = self.retry_event.is_set()
         self.retry_event.clear()
-        code = self.batch_factory().run(self.config.import_batch_size, retry_unconfirmed=retry)
+        batch = self.batch_factory()
+        started = time.monotonic()
+        code = batch.run(self.config.import_batch_size, retry_unconfirmed=retry)
+        store = self.monitor.store
+        if isinstance(store, LibraryStore):
+            store.activity('Reconcile', 'Deferred' if code else 'Check complete', time.monotonic()-started)
+        if (not code and counts.get('managed_missing') and self.config.remove_missing
+                and self.can_submit()):
+            from .removal import reconcile
+            self.runtime.publish('removing', 'Checking managed missing tracks.', counts)
+            reason = reconcile(batch, store)
+            counts = store.status()
+            if reason:
+                self.runtime.publish('waiting', reason, counts)
+                return
         self.runtime.publish('waiting' if code else 'idle',
                              'Import deferred or unconfirmed; will recheck.' if code else 'Cycle complete; no native import running.', counts)
 

@@ -2,9 +2,9 @@
 
 A desktop companion with Windows native import support for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-This is an early development release (v0.5.0.dev2), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
+This is an early development release (v0.5.0.dev3), not an official Denon DJ or Engine DJ product. The desktop automation uses Windows OCR, UI Automation and native drag-and-drop; compatibility with other Engine DJ versions, languages, display setups and libraries must be tested. Back up your Engine DJ library before initial use. Automatic import changes the Engine DJ library through its own UI.
 
-## Desktop dashboard (Dev05b)
+## Desktop dashboard (Dev05c)
 
 From the repository root, exit any previous tray version safely and run
 `python -m pip install -e ".[dev]"` in your virtual environment. Existing installations keep their
@@ -39,7 +39,45 @@ Stable files are inventory entries, not verified Engine DJ memberships.
 **Managed missing** counts records from newly verified AutoSync imports whose
 paths have disappeared from a complete scan. Earlier imports have no ownership
 history. A move, a filter change or an empty mount point can also hide a path.
-No collection entries or playlists are removed in this preview.
+**Before upgrading a live installation**, select Performance Mode, wait for
+the current operation to end and exit safely. Back up the Engine DJ library.
+
+### Collection removal and monitoring
+
+**Settings → Removal** defaults to enabled with a 60-second grace period
+and move detection. This also applies to an existing configuration without
+these fields. Set `remove_missing` to false to monitor only missing records
+while continuing imports. Native removal runs in Automatic Sync with automatic
+import enabled, after a complete scan and successful import check. It requires
+an idle Windows desktop and the same primary library, root playlist and
+managed track identity. It checks at most one submitted removal per cycle.
+Collection removal can affect every playlist referencing that track.
+
+The Windows adapter looks for exactly one full path exposed by UI Automation
+in the current Engine DJ track view. It checks a single selected row and invokes
+the English **Remove From Collection** menu item. AutoSync never confirms
+additional dialogs. If the track is offscreen, the path is unavailable, the
+source is empty or the selection cannot be verified, check Activity and the log.
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-CollectionAccess.ps1`
+inside the interactive desktop for read-only accessibility counts. A positive
+count alone does not establish that the context command is available.
+
+Review **Library & monitoring → Preview** before testing a disposable track
+in an isolated collection. Import it through AutoSync, wait for verification,
+then move the source outside the test folder. Keep another file in the folder.
+After the delay check Activity, the collection and all affected playlists.
+Unconfirmed native actions are rechecked without automatic resubmission.
+Size and modification time identify possible moves, which remain for review.
+This does not preserve cue points by relocating tracks or remove empty playlists.
+No source files or Engine DJ database rows are directly modified by AutoSync.
+
+Library shows inventory state. Preview uses the Windows import planner and
+lists managed missing records. The activity page shows the latest 2,000 events.
+The log viewer follows the latest 256 KiB. Diagnostic JSON exports aggregate
+checks only. Never publish raw logs, local inventories or screenshots.
+Selecting a playlist in Settings saves its database UUID and ID. Select again
+after switching libraries. A typed name requires a unique match.
+
 Linux and macOS support monitoring. The Windows setup and native import
 instructions below apply to Windows only.
 
@@ -142,7 +180,7 @@ The Windows tray and the VS Code tasks control the same continuous worker:
 
 Before DJing, select Performance Mode or Pause and confirm that the current operation has finished. Performance Mode still scans and can consume CPU/network resources; Pause avoids new scans. AutoSync does not detect controller playback or control Engine DJ's own analysis. Tray **Exit safely** finishes current work and exits without removing the logon task.
 
-Native folder delivery creates missing subtrees; individual file delivery repairs missing direct memberships in existing playlists. Every delivery is verified against the read-only Engine DJ database. Existing unrelated playlists, root memberships and source music are not deleted. Ambiguous OCR/playlist paths, pending files and conflicting database entries are deferred. Failed preflight operations can be retried on later cycles. Unconfirmed delivery is rechecked rather than blindly repeated; use the explicit tray retry only after reviewing the comparison.
+Native folder delivery creates missing subtrees; individual file delivery repairs missing direct memberships in existing playlists. Every delivery is verified against the read-only Engine DJ database. Imports preserve unrelated playlists, root memberships and source music. Ambiguous OCR/playlist paths, pending files and conflicting database entries are deferred. Failed preflight operations can be retried on later cycles. Unconfirmed delivery is rechecked rather than blindly repeated; use the explicit tray retry only after reviewing the comparison.
 
 ## Optional unattended Windows operation
 

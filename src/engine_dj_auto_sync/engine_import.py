@@ -89,6 +89,15 @@ def select_source(item, mapper, stat=os.stat):
     raise OSError(f'No accessible unchanged source file: {item["path"]}')
 
 
+def check_target(cfg, primary):
+    if cfg.target_playlist_id is not None and (
+        primary.uuid.lower() != cfg.target_database_uuid.lower()
+        or primary.playlist_ids != [cfg.target_playlist_id]
+        or primary.tree[cfg.target_playlist_id][0] != cfg.target_playlist
+    ):
+        raise ValueError('Target playlist or library changed. Select the playlist again.')
+
+
 class ImportBatch:
     def __init__(self, cfg, inventory, state, logger, deliver, *, sleep=time.sleep, can_submit=lambda: True):
         self.cfg, self.inventory, self.state = cfg, Path(inventory), Path(state)
@@ -107,8 +116,9 @@ class ImportBatch:
     def snapshot(self):
         inventory = read_inventory(self.inventory)
         inventory = [r for r in inventory if any(inside(self.mapper.comparison_key(r[0]), root) for root in self.roots)]
-        snaps = [read_engine(p, self.mapper, self.cfg.target_playlist if i == 0 else '', None if i == 0 else -1)
+        snaps = [read_engine(p, self.mapper, self.cfg.target_playlist if i == 0 else '', self.cfg.target_playlist_id if i == 0 else -1)
                  for i,p in enumerate(self.cfg.engine_databases)]
+        check_target(self.cfg, snaps[0])
         counts, queue = compare(inventory, snaps, self.mapper, self.cfg.music_folders)
         return inventory, snaps, counts, queue
 

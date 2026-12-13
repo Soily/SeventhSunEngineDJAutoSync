@@ -31,7 +31,15 @@ def main(argv=None):
             raise ValueError('Queue output cannot overwrite an input file.')
         inventory = read_inventory(args.database)
         # Only the primary owns playlist selection; other drives supply tracks.
-        snapshots = [read_engine(path,mapper,playlist if i==0 else '',args.playlist_id if i==0 else -1) for i,path in enumerate(paths)]
+        target_id = args.playlist_id
+        if target_id is None and not args.playlist and not args.engine_db:
+            target_id = cfg.get('target_playlist_id')
+        snapshots = [read_engine(path, mapper, playlist if i == 0 else '', target_id if i == 0 else -1)
+                     for i, path in enumerate(paths)]
+        if target_id is not None and not (args.playlist_id or args.engine_db or args.playlist):
+            from .core.config import AppConfig
+            from .engine_import import check_target
+            check_target(AppConfig.from_dict(cfg), snapshots[0])
         counts, queue = compare(inventory,snapshots,mapper,cfg.get('music_folders',[]))
         print('========== LIBRARY COMPARISON (DRY RUN) ==========')
         print(f'Inventory: {args.database}\nTarget playlist: {playlist}')

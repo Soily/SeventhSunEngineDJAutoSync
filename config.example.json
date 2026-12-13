@@ -25,5 +25,10 @@
     "engine_executable": "",
     "source_playlist_paths": {},
     "engine_render_backend": "default",
-    "display_resolution": null
+    "display_resolution": null,
+    "target_playlist_id": null,
+    "target_database_uuid": "",
+    "remove_missing": true,
+    "removal_delay_seconds": 60,
+    "detect_moves": true
 }

@@ -32,6 +32,11 @@ class MusicMonitor:
             self.config.file_stability_seconds
         )
 
+        if isinstance(self.store, LibraryStore):
+            detail = ('Incomplete scan • inventory retained' if changes.skipped else
+                      f'{result.total_files} files • {changes.added} new • {changes.modified} changed • '
+                      f'{changes.removed} missing • {changes.stabilized} stabilized')
+            self.store.activity('Scan', detail, time.monotonic() - started)
         if changes.skipped:
             self.logger.warning(
                 "Scan incomplete. Existing library state preserved."

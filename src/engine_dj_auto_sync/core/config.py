@@ -7,6 +7,11 @@ from pathlib import Path
 class AppConfig:
     music_folders: list[str] = field(default_factory=list)
     target_playlist: str = "NAS Music"
+    target_playlist_id: int | None = None
+    target_database_uuid: str = ""
+    remove_missing: bool = True
+    removal_delay_seconds: int = 60
+    detect_moves: bool = True
     scan_interval_seconds: int = 60
     file_stability_seconds: int = 30
     recursive: bool = True
@@ -35,6 +40,13 @@ class AppConfig:
     def from_dict(cls, data):
         config = cls(**data)
 
+        if type(config.removal_delay_seconds) is not int or config.removal_delay_seconds < 0:
+            raise ValueError('Removal delay must be a nonnegative integer.')
+        if type(config.remove_missing) is not bool or type(config.detect_moves) is not bool:
+            raise ValueError('Removal settings require boolean values.')
+        if config.target_playlist_id is not None and (
+                type(config.target_playlist_id) is not int or not isinstance(config.target_database_uuid, str) or not config.target_database_uuid):
+            raise ValueError('Choose a playlist in the primary library.')
         if config.scan_interval_seconds <= 0:
             raise ValueError("Scan interval must be positive.")
 

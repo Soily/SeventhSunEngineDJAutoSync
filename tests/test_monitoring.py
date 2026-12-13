@@ -1,0 +1,155 @@
+from contextlib import closing
+from dataclasses import asdict
+import logging
+import sqlite3
+
+import pytest
+
+from engine_dj_auto_sync.core.config import AppConfig
+from engine_dj_auto_sync.core.library_store import LibraryStore
+from engine_dj_auto_sync.core.nas_scanner import MusicFile, ScanResult
+from engine_dj_auto_sync.gui.browser import Browser, Playlists, preview, report
+from engine_dj_auto_sync.hierarchy_import import HierarchyBatch
+from engine_dj_auto_sync.removal import candidates, reconcile
+from engine_dj_auto_sync.sync_service import SyncService
+
+
+@pytest.fixture
+def library(tmp_path):
+    path = tmp_path/'m.db'
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(r"""
+            CREATE TABLE Information(uuid,schemaVersionMajor,schemaVersionMinor,schemaVersionPatch);
+            INSERT INTO Information VALUES ('library',3,0,1);
+            CREATE TABLE Playlist(id,title,parentListId);
+            INSERT INTO Playlist VALUES (1,'Music',0),(2,'House',1),(3,'Other',0),(4,'House',3);
+            CREATE TABLE PlaylistEntity(listId,trackId,databaseUuid);
+            INSERT INTO PlaylistEntity VALUES (2,7,'library');
+            CREATE TABLE Track(id,path,isAnalyzed,isAvailable,fileBytes);
+            INSERT INTO Track VALUES (7,'D:\Source\old.wav',1,0,45);
+        """)
+    cfg = AppConfig(music_folders=[r'D:\Source'], engine_databases=[str(path)],
+                    target_playlist='House', target_playlist_id=2, target_database_uuid='library')
+    store = LibraryStore(tmp_path/'inventory.db')
+    track = MusicFile(r'D:\Source\old.wav',45,99)
+    store.apply_scan(ScanResult([track]), now=1)
+    store.record_imports([(store.path_key(track.path),'library',7,2,r'd:\source')])
+    store.apply_scan(ScanResult(),now=20)
+    batch = HierarchyBatch(cfg,store.path,tmp_path/'state',logging.getLogger('test'),None)
+    return cfg, store, batch
+
+
+def test_playlist_path_and_search(qtbot, library):
+    cfg, store, batch = library
+    dlg = Playlists(cfg.engine_databases[0], 'House', ('library',2))
+    qtbot.addWidget(dlg)
+    assert dlg.tree.currentItem().parent().text(0) == 'Music'
+    assert dlg.tree.currentItem().text(1) == '1'
+    dlg.filter('Other')
+    assert dlg.nodes[2].isHidden()
+    assert not dlg.nodes[3].isHidden()
+    assert batch.hierarchy().root == 2
+    cfg.target_database_uuid='different'
+    with pytest.raises(ValueError, match='changed'):
+        batch.hierarchy()
+
+
+def test_delay_and_move(library):
+    cfg,store,batch = library
+    assert next(candidates(store,cfg,79))[1]=='Grace period'
+    assert not next(candidates(store,cfg,80))[1]
+    store.apply_scan(ScanResult([MusicFile(r'D:\Source\new.wav',45,99)]))
+    assert next(candidates(store,cfg))[1].startswith('Possible move')
+    assert 'Possible move' in reconcile(batch,store,lambda *_: pytest.fail())
+
+
+def test_no_blind_replay(library,monkeypatch):
+    cfg,store,batch=library
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_:'')
+    calls=[]
+    def submit(*args):
+        calls.append(1)
+        return 'submitted'
+    assert 'unconfirmed' in reconcile(batch,store,submit)
+    assert 'unconfirmed' in reconcile(batch,store,submit)
+    assert len(calls)==1
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute('DELETE FROM Track')
+    assert 'unconfirmed' in reconcile(batch,store,submit)
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute('DELETE FROM PlaylistEntity')
+    assert not reconcile(batch,store,submit)
+    assert store.status()['managed_missing']==0
+
+
+def test_unmanaged_and_wrong_identity(library):
+    cfg,store,batch=library
+    with closing(store._connect()) as db,db:
+        db.execute('UPDATE managed_tracks SET track_id=8')
+    reconcile(batch,store,lambda *_: pytest.fail())
+    assert store.status()['managed_missing']==0
+    assert next(iter(batch.hierarchy().primary.tracks)).identity==('library',7)
+
+
+@pytest.mark.parametrize('mode',['paused','performance'])
+def test_nonautomatic_never_removes(library,mode,monkeypatch):
+    cfg,store,batch=library
+    cfg.startup_mode=mode
+    s=SyncService(cfg,store.path,logging.getLogger('test'),ready=lambda:True)
+    monkeypatch.setattr(s.monitor,'scan_once',lambda:store.apply_scan(ScanResult()))
+    monkeypatch.setattr('engine_dj_auto_sync.removal.reconcile',lambda *_:pytest.fail())
+    s.cycle()
+
+
+def test_browser_and_report(library,qtbot):
+    cfg,store,batch=library
+    service=SyncService(cfg,store.path,logging.getLogger('test'))
+    dlg=Browser(service,None)
+    qtbot.addWidget(dlg)
+    qtbot.waitUntil(lambda: dlg.data_set is not None)
+    assert dlg.model.rowCount()==1
+    dlg.search.setText('unrelated')
+    assert dlg.model.rowCount()==0
+    assert preview(service)[1][0][0]=='Managed missing'
+    assert 'old.wav' not in str(report(service))
+    assert cfg.engine_databases[0] not in str(report(service))
+    dlg.timer.stop()
+    dlg.follow.stop()
+
+
+def test_invalid_delay():
+    with pytest.raises(ValueError):
+        AppConfig.from_dict(dict(asdict(AppConfig()),removal_delay_seconds=-1))
+
+
+def test_incomplete_scan_blocks_removal(library,monkeypatch):
+    cfg,store,batch=library
+    cfg.startup_mode='automatic'
+    service=SyncService(cfg,store.path,logging.getLogger('test'),ready=lambda:True)
+    monkeypatch.setattr(service.monitor,'scan_once',lambda:store.apply_scan(ScanResult(errors=['offline'])))
+    monkeypatch.setattr('engine_dj_auto_sync.removal.reconcile',lambda *_:pytest.fail())
+    service.cycle()
+    assert service.runtime.status()['state']=='waiting'
+
+
+def test_candidate_reappears(library):
+    cfg,store,batch=library
+    store.apply_scan(ScanResult([MusicFile(r'D:\Source\old.wav',45,99)]))
+    assert not list(candidates(store,cfg))
+    assert not reconcile(batch,store,lambda *_:pytest.fail())
+
+
+def test_disabled_and_changed_scope(library):
+    cfg,store,batch=library
+    cfg.remove_missing=False
+    assert not reconcile(batch,store,lambda *_:pytest.fail())
+    cfg.remove_missing=True
+    cfg.audio_extensions=['.mp3']
+    assert reconcile(batch,store,lambda *_:pytest.fail())=='Source scope changed'
+
+
+def test_preflight_deferred_is_retryable(library,monkeypatch):
+    cfg,store,batch=library
+    monkeypatch.setattr('engine_dj_auto_sync.removal.check_source', lambda *_:'')
+    assert 'deferred' in reconcile(batch,store,lambda *_:'deferred')
+    assert next(candidates(store,cfg))[0]['submitted'] is None

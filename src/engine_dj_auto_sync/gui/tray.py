@@ -2,7 +2,7 @@
 from pathlib import Path
 from threading import Thread
 
-from PySide6.QtCore import QLockFile, Qt, QTimer, QUrl
+from PySide6.QtCore import QLockFile, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -13,6 +13,7 @@ from .. import __version__
 from ..platform_backend import prepare_engine, check_owner
 from ..core.config import AppConfig
 from .settings import Settings
+from .browser import Browser, Playlists
 from ..sync_service import SyncService
 
 MODES = {'automatic': 'Automatic Sync', 'performance': 'Performance Mode', 'paused': 'Paused'}
@@ -65,6 +66,8 @@ def card():
 
 
 class Dashboard(QMainWindow):
+    finished = Signal(int)
+
     def __init__(self, service, config_path):
         super().__init__()
         self.service = service
@@ -130,7 +133,14 @@ class Dashboard(QMainWindow):
             panel.addWidget(self.counts[key])
             grid.addWidget(frame, 0, i)
             grid.setColumnStretch(i, 1)
-        layout.addWidget(label('Missing managed tracks are tracked for review. No collection entries are deleted.', 'muted'))
+        line = QHBoxLayout()
+        layout.addLayout(line)
+        for title, callback in [('Library & monitoring', self.browse), ('Playlists', self.playlists)]:
+            button = QPushButton(title)
+            button.clicked.connect(callback)
+            line.addWidget(button)
+        line.addStretch()
+        line.addWidget(label('Managed removal: ' + ('On • Automatic Sync only' if service.config.remove_missing else 'Off'), 'muted'))
         layout.addStretch()
         footer = QHBoxLayout()
         layout.addLayout(footer)
@@ -161,6 +171,23 @@ class Dashboard(QMainWindow):
         self.thread = Thread(target=self.work, name='AutoSync')
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
+
+    def browse(self):
+        dialog = Browser(self.service, self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def playlists(self):
+        cfg = self.service.config
+        try:
+            if not cfg.engine_databases:
+                raise ValueError('Choose an Engine DJ database in Settings first.')
+            dialog = Playlists(cfg.engine_databases[0], cfg.target_playlist,
+                               (cfg.target_database_uuid, cfg.target_playlist_id), self, select=False)
+            dialog.exec()
+            dialog.deleteLater()
+        except Exception as exc:
+            QMessageBox.warning(self, 'Playlists', str(exc))
 
     def configure(self):
         try:
@@ -215,7 +242,7 @@ class Dashboard(QMainWindow):
         if self.stopping and not self.thread.is_alive():
             self.timer.stop()
             self.tray.hide()
-            QApplication.exit(int(self.failure is not None))
+            self.finished.emit(int(self.failure is not None))
             return
         self.settings.setEnabled(not self.stopping)
         self.settings_action.setEnabled(not self.stopping)
@@ -229,7 +256,7 @@ class Dashboard(QMainWindow):
                 control.setEnabled(enabled)
         state = status.get('state', 'starting')
         self.retry.setEnabled(enabled and mode == 'automatic' and self.service.config.auto_import)
-        self.run_now.setEnabled(enabled and mode != 'paused' and state not in ('scanning', 'importing'))
+        self.run_now.setEnabled(enabled and mode != 'paused' and state not in ('scanning', 'importing', 'removing'))
         self.run_now.setToolTip('Run the current mode now. Automatic Sync may import tracks.')
         detail = status.get('detail', '')
         if self.failure:
@@ -309,6 +336,7 @@ def run_instance(app, config, database, logger, config_path, background):
         return 0, False
     service = SyncService(config, database, logger)
     window = Dashboard(service, config_path)
+    window.finished.connect(app.exit)
 
     def check_request():
         try:

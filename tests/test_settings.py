@@ -31,7 +31,7 @@ def test_setup(qtbot, tmp_path):
     dlg = Settings(AppConfig(), path, wizard=True)
     qtbot.addWidget(dlg)
     dlg.sources.add([str(tmp_path)])
-    for i in range(4):
+    for i in range(dlg.pages.count()-1):
         dlg.save.click()
         assert not path.exists()
     dlg.save.click()

@@ -46,6 +46,16 @@ class LibraryStore:
                 )
             """)
 
+            db.execute("""CREATE TABLE IF NOT EXISTS activity (
+                at REAL, operation TEXT, detail TEXT, seconds REAL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS removal_attempt (
+                uuid TEXT, track INTEGER, PRIMARY KEY(uuid,track))""")
+
+    def activity(self, operation, detail, seconds=0):
+        with closing(self._connect()) as db, db:
+            db.execute("INSERT INTO activity VALUES (?,?,?,?)",
+                       (time.time(), operation, detail, seconds))
+
     def record_imports(self, records):
         with closing(self._connect()) as db, db:
             db.executemany("""

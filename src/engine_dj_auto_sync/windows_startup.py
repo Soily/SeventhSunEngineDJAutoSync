@@ -29,6 +29,20 @@ def choose_mode(modes, resolution):
     return min(candidates, key=lambda m: abs(m.dmDisplayFrequency - 60), default=None)
 
 
+def display_resolutions():
+    user = c.WinDLL('user32', use_last_error=True)
+    resolutions = set()
+    index = 0
+    while True:
+        mode = DEVMODE()
+        mode.dmSize = c.sizeof(DEVMODE)
+        if not user.EnumDisplaySettingsW(None, index, c.byref(mode)):
+            return sorted(resolutions, reverse=True)
+        if mode.dmBitsPerPel == 32:
+            resolutions.add((mode.dmPelsWidth, mode.dmPelsHeight))
+        index += 1
+
+
 def set_resolution(resolution):
     u = c.WinDLL('user32', use_last_error=True)
     u.EnumDisplaySettingsW.argtypes = [w.LPCWSTR, w.DWORD, c.POINTER(DEVMODE)]

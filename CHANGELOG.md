@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0.dev3 – Dev05c library and monitoring
+
+- Browse playlists by hierarchy with search, direct counts, saved selection and library-bound playlist IDs. Add inventory search, sorting, filters, read-only action preview, activity history, live log and diagnostic export.
+- Add a Windows collection removal adapter for verified managed tracks. The default is enabled with a 60-second delay in Automatic Sync. Review Removal settings before running on a live collection.
+- Defer possible moves and ambiguous selections. Check exact path, library identity, membership and current mode. Journal attempts and verify absence in both Track and PlaylistEntity before clearing ownership.
+- Improve settings labels, source widths, tooltips and Windows display resolution choices.
+- Native removal requires an accessible visible path and the English Engine DJ menu command. Test against a disposable library first. This build does not relocate files or delete empty playlists.
+
 ## 0.5.0.dev2 – Dev05b configuration and setup
 
 - Add first-run setup and five settings pages covering all 17 configuration fields. Check folders, discover common Windows paths, reorder databases and select existing playlists through read-only queries.

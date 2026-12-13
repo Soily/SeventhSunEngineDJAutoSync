@@ -7,11 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
-    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
     QMessageBox, QPushButton, QSpinBox, QStackedWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .browser import Playlists
 from ..core.engine_library import EngineLibraryReader
 from ..core.setup import discover_executable, validate, save_settings
 
@@ -31,6 +32,10 @@ class Rows(QWidget):
         self.table = QTableWidget(0, len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        if browse == 'folder':
+            header = self.table.horizontalHeader()
+            header.setSectionResizeMode(1, QHeaderView.Interactive)
+            header.resizeSection(1, 200)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         layout.addWidget(self.table)
@@ -89,9 +94,13 @@ class Settings(QDialog):
         self.original = path.read_bytes() if path.exists() else None
         self.wizard = wizard
         self.saved = None
+        self.identity = (cfg.target_database_uuid, cfg.target_playlist_id)
+        self.primary = cfg.engine_databases[:1]
+        self.target = cfg.target_playlist
         self.setWindowTitle('Engine DJ AutoSync • ' + ('First setup' if wizard else 'Settings'))
         self.resize(930, 565)
         self.setStyleSheet("""
+            QCheckBox::indicator { width:20px; height:20px; }
             QLineEdit, QComboBox, QSpinBox, QListWidget, QTableWidget {
                 background:#1b222d; padding:6px; border:1px solid #344051;
                 selection-background-color:#40516a; selection-color:white; }
@@ -148,11 +157,15 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
+        form = self.page('Removal', 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Possible moves are held for review.')
+        self.field(form, cfg, 'remove_missing', 'Remove missing managed tracks')
+        self.field(form, cfg, 'removal_delay_seconds', 'Removal delay (s)')
+        self.field(form, cfg, 'detect_moves', 'Check for moves and renames')
         form = self.page('Application', 'Use a separate AutoSync inventory. A different inventory has its own mode and import history. Display options apply on Windows.')
         self.field(form, cfg, 'inventory_database', 'Inventory database', browse=True)
         self.field(form, cfg, 'engine_render_backend', 'Rendering', ['default', 'software'])
         self.field(form, cfg, 'display_resolution', 'Display resolution')
-        self.fields['display_resolution'].setPlaceholderText('Current display or 1920 x 1080')
+        self.fields['display_resolution'].lineEdit().setPlaceholderText('Current display or 1920 x 1080')
         foot = QHBoxLayout()
         outer.addLayout(foot)
         foot.addWidget(action('Cancel', self.reject))
@@ -183,10 +196,20 @@ class Settings(QDialog):
 
     def field(self, form, cfg, name, caption, choices=None, browse=False):
         value = getattr(cfg, name)
-        if choices:
+        if name == 'display_resolution':
             widget = QComboBox()
-            widget.addItems(choices)
-            widget.setCurrentText(value)
+            widget.setEditable(True)
+            widget.addItem('')
+            if os.name == 'nt':
+                from ..windows_startup import display_resolutions
+                widget.addItems([f'{w} x {h}' for w, h in display_resolutions()])
+            widget.setCurrentText(' x '.join(map(str, value or [])))
+        elif choices:
+            widget = QComboBox()
+            for choice in choices:
+                widget.addItem({'software':'Software rendering', 'default':'Engine DJ default',
+                                'automatic':'Automatic Sync', 'performance':'Performance Mode'}.get(choice, choice.title()), choice)
+            widget.setCurrentIndex(widget.findData(value))
         elif isinstance(value, bool):
             widget = QCheckBox()
             widget.setChecked(value)
@@ -197,9 +220,16 @@ class Settings(QDialog):
         else:
             if name == 'audio_extensions':
                 value = ', '.join(value)
-            if name == 'display_resolution':
-                value = ' x '.join(map(str, value or []))
             widget = QLineEdit(value)
+        widget.setToolTip({
+            'removal_delay_seconds':'Time since the first complete scan that missed this file.',
+            'detect_moves':'Hold files with matching size and modification time for review.',
+            'startup_mode':'Used only when this inventory has no saved mode.',
+            'engine_render_backend':'Software rendering applies when AutoSync launches Engine DJ.',
+            'file_stability_seconds':'Wait until size and modification time remain unchanged.',
+            'minimum_idle_seconds':'Wait after mouse or keyboard activity before native actions.',
+            'import_batch_size':'A complete folder can exceed the batch size.',
+        }.get(name, caption))
         self.fields[name] = widget
         if browse:
             row = QHBoxLayout()
@@ -232,14 +262,15 @@ class Settings(QDialog):
                 raise ValueError('Add an Engine DJ database first.')
             for row in rows[1:]:
                 EngineLibraryReader(row[0]).information()
-            names = [p.title for p in EngineLibraryReader(rows[0][0]).playlists()]
-            if not names:
-                raise ValueError('No playlists found in the primary library.')
-            name, ok = QInputDialog.getItem(self, 'Primary library', 'Existing playlist', names, 0, False)
-            if ok:
-                if names.count(name) != 1:
-                    raise ValueError('Choose a uniquely named playlist.')
-                self.fields['target_playlist'].setText(name)
+            title = self.fields['target_playlist'].text()
+            selected = self.identity if self.primary == rows[0] and title == self.target else ('', None)
+            dialog = Playlists(rows[0][0], title, selected, self)
+            if dialog.exec() and dialog.tree.selectedItems():
+                node = dialog.tree.selectedItems()[0]
+                self.target = node.text(0)
+                self.primary = rows[0]
+                self.identity = (dialog.uuid, int(node.text(2)))
+                self.fields['target_playlist'].setText(self.target)
         except (ValueError, sqlite3.Error, OSError) as exc:
             QMessageBox.warning(self, 'Database check', str(exc))
 
@@ -256,7 +287,7 @@ class Settings(QDialog):
             elif isinstance(widget, QSpinBox):
                 value = widget.value()
             elif isinstance(widget, QComboBox):
-                value = widget.currentText()
+                value = widget.currentText().strip() if widget.isEditable() else widget.currentData()
             else:
                 value = widget.text().strip()
             data[name] = value
@@ -276,6 +307,8 @@ class Settings(QDialog):
                 data['source_playlist_paths'][path] = [part.strip() for part in prefix.split('/')]
         data['engine_databases'] = [p for p, in self.databases.values()]
         data['path_mappings'] = [dict(source=a, target=b) for a, b in self.mappings.values()]
+        if data['engine_databases'][:1] == self.primary and data['target_playlist'] == self.target:
+            data['target_database_uuid'], data['target_playlist_id'] = self.identity
         return validate(data)
 
     def submit(self):
