@@ -96,7 +96,11 @@ When the original playlist is available, both native backends use its verified
 row to invoke Remove from Collection. Previously queued orphan cleanup remains
 available. On macOS, the menu is isolated from changes in the captured screen,
 including menus opening above or to the left of the clicked row.
-No extra path or filename column is required on macOS.
+No extra path or filename column is required on macOS. A visible title ending
+in an ellipsis is accepted only when its prefix identifies exactly one full
+caption in the read-only database scope of the selected playlist or Collection,
+and all expected rows are visible. Ambiguous abbreviations are deferred rather
+than guessed. Widen the Title column if needed.
 For duplicate titles, every missing entry must be queued for the same verified
 replacement. One matching live entry is allowed only if its ID, path and size
 match that replacement. AutoSync distinguishes same-name rows using the context menu.
@@ -107,7 +111,8 @@ AutoSync checks which ID disappeared after each removal.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,
-with Title followed by Artist and the complete unique title visible in Collection.
+with Title followed by Artist and the unique title visible in Collection
+(either complete or unambiguously abbreviated).
 In the local Mac Terminal, from the checkout, run:
 
 ```sh

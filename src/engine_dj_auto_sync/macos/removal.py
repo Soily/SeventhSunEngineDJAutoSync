@@ -28,6 +28,80 @@ def exact(rows, text, key=str.casefold):
     return matches[0]
 
 
+def track_title_scope(batch, playlist_id=None):
+    """Snapshot all captions in the selected view, including unmanaged tracks.
+
+    A visible abbreviation is useful only against a complete, verified scope.
+    Read the actual database captions (including pathless rows), not inventory
+    filenames. A playlist may also display tracks from its descendants.
+    """
+    members = None
+    if playlist_id is not None:
+        h = batch.hierarchy()
+        if playlist_id not in h.tree:
+            raise ValueError('Old playlist disappeared.')
+        ids, todo = {playlist_id}, [playlist_id]
+        while todo:
+            for children in h.children[todo.pop()].values():
+                for child in children:
+                    if child not in ids:
+                        ids.add(child)
+                        todo.append(child)
+        members = set().union(*(h.primary.memberships.get(pid, set()) for pid in ids))
+        members = {(uuid.lower(), track_id) for uuid, track_id in members}
+    tracks = {}
+    for path in source_databases(batch.cfg.engine_databases, batch.cfg.music_folders):
+        reader = EngineLibraryReader(path, batch.mapper)
+        with reader.connection() as db:
+            uuid = reader._read_info(db).uuid.lower()
+            for record in db.execute('SELECT id, title, filename FROM Track'):
+                identity = (uuid, record['id'])
+                if members is not None and identity not in members:
+                    continue
+                if identity in tracks:
+                    raise ValueError('Duplicate database identity in title scope.')
+                tracks[identity] = ((record['title'] or '').strip()
+                                    or (record['filename'] or '').strip())
+    if members is not None and set(tracks) != members:
+        raise ValueError('Incomplete playlist title scope.')
+    return tuple(sorted(tracks.items()))
+
+
+def title_rows(rows, title, count, scope=None):
+    """Accept explicit ellipses only for a unique DB caption, never fuzzy OCR.
+
+    Duplicate instances of that same caption are allowed only if the caller
+    already verified their complete identity group and exact expected count.
+    """
+    key = title.casefold()
+    known = None if scope is None else [caption.casefold() for _, caption in scope]
+    if known is not None and known.count(key) != count:
+        raise ValueError('Database title count changed or ambiguous in selected view.')
+    hits = []
+    for row in rows:
+        text = row['text'].strip()
+        visible = text.casefold()
+        # Vision can return either the single Unicode ellipsis or three dots.
+        suffix = '…' if visible.endswith('…') else '...' if visible.endswith('...') else ''
+        prefix = visible[:-len(suffix)].rstrip() if suffix else ''
+        if visible == key:
+            if known is not None and prefix and {name for name in known if name.startswith(prefix)} != {key}:
+                raise ValueError('Ambiguous abbreviated title in selected view.')
+            hits.append(row)
+            continue
+        if known is None or not suffix:
+            continue
+        if not prefix or not key.startswith(prefix) or len(prefix) >= len(key):
+            continue
+        if {name for name in known if name.startswith(prefix)} != {key}:
+            raise ValueError('Ambiguous abbreviated title in selected view.')
+        hits.append(row)
+    if len(hits) != count or any(r['confidence'] < .9 for r in hits):
+        raise ValueError(f'Expected {count} verified visible title row(s) for {title!r}. '
+                         f'Visible titles: {[r["text"] for r in rows]}')
+    return hits
+
+
 def ensure_identity(batch, row, probe=False):
     h = batch.hierarchy()
     identity = (row['database_uuid'], row['track_id'])
@@ -374,7 +448,7 @@ def submit_group(batch, group, current, screen, command, view):
         return 'unconfirmed'
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
@@ -388,13 +462,14 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
-    if playlist is not None or cleanup_count:
+    verify_footer = playlist is not None or bool(cleanup_count) or scope is not None
+    if verify_footer:
         footer, footer_view = screen.read((x+w//2-300, y+h-48, 600, 48))
         pattern = re.compile(re.escape(playlist or 'Collection') + r'\s*\(\s*\d+\s+Tracks?\b', re.I)
         hits = [r for r in footer if pattern.match(r['text'].strip())]
         if len(hits) != 1 or hits[0]['confidence'] < .9:
             raise ValueError('Cannot verify active view in Engine DJ footer.')
-    # Restrict text matches to the Title column. A clipped title is not proof.
+    # Restrict text matches to the Title column. Abbreviations require DB scope.
     region = (x+265, y+220, min(680,w-265), h-278)
     def positions(rows):
         header = exact(rows, 'Title')
@@ -406,17 +481,24 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
         if probe:
             print('Visible titles:', [r['text'] for r in tracks], flush=True)
-        if not cleanup_count:
-            return [exact(tracks, title)['point']]
-        hits = [r for r in tracks if r['text'].strip().casefold() == title.casefold()]
-        if len(hits) != cleanup_count + int(live) or any(r['confidence'] < .9 or r['text'].strip() != title for r in hits):
-            raise ValueError('Collection title count or confidence mismatch.')
+        # A clipped row is left-aligned even when its center is far from the
+        # header. When Vision supplies bounds, exclude other table columns.
+        if 'width' in header and 'width' in artist:
+            header_left = left - header['width'] * region[2] / 2
+            artist_left = right - artist['width'] * region[2] / 2
+            tracks = [r for r in tracks if 'width' in r
+                      and abs(r['point'][0] - r['width'] * region[2] / 2 - header_left) <= 16
+                      and r['point'][0] + r['width'] * region[2] / 2 < artist_left + 4]
+        hits = title_rows(tracks, title, cleanup_count + int(live) if cleanup_count else 1, scope)
         points = sorted((r['point'] for r in hits), key=lambda p: p[1])
         if any(b[1]-a[1] < 15 for a,b in zip(points, points[1:])):
             raise ValueError('Ambiguous Collection rows.')
         return points
 
     rows, view = screen.read(region)
+    if w-265 > region[2] and not any(r['text'].strip().casefold() == 'artist' for r in rows):
+        region = (x+265, y+220, w-265, h-278)
+        rows, view = screen.read(region)
     points = positions(rows)
     screen.verify(view)
     time.sleep(.15)
@@ -427,7 +509,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
                                               for a,b in zip(p,q)):
             raise ValueError('Track moved before context click.')
         screen.verify(view)
-        if playlist is not None or cleanup_count:
+        if verify_footer:
             screen.verify(footer_view)
         result = inspect_row(screen, point, view, exact(selected, 'Title')['point'],
                              command_text, live, probe, direct=direct)
@@ -508,18 +590,24 @@ def remove(batch, row):
             if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
                 title, group, live = cleanup_group(batch, row)
                 screen = Screen()
+                playlist_id = None
                 if row.get('direct_collection'):
                     playlist = verified_playlist(batch, row)
-                    command, view = open_menu(screen, title, playlist=playlist, direct=True)
+                    playlist_id = row['move_target']['playlist_id']
+                    scope = track_title_scope(batch, playlist_id)
+                    command, view = open_menu(screen, title, playlist=playlist, direct=True, scope=scope)
                     if verified_playlist(batch, row) != playlist:
                         raise ValueError('Old playlist changed.')
                 else:
-                    command, view = open_menu(screen, title, cleanup_count=len(group), live=live)
+                    scope = track_title_scope(batch)
+                    command, view = open_menu(screen, title, cleanup_count=len(group), live=live, scope=scope)
                 for item in group.values():
                     recheck_files(batch, item)
                 if cleanup_group(batch, row) != (title, group, live):
                     raise ValueError('Collection group changed.')
                 if len(group) > 1:
+                    if track_title_scope(batch, playlist_id) != scope:
+                        raise ValueError('Title scope changed.')
                     current = (row['database_uuid'], row['track_id'])
                     return submit_group(batch, group, current, screen, command, view)
             elif 'move_target' in row.keys():
@@ -527,10 +615,14 @@ def remove(batch, row):
             else:
                 title = ensure_identity(batch, row)
                 screen = Screen()
-                command, view = open_menu(screen, title)
+                playlist_id = None
+                scope = track_title_scope(batch)
+                command, view = open_menu(screen, title, scope=scope)
                 if ensure_identity(batch, row) != title:
                     raise ValueError('Track title changed.')
                 recheck_files(batch, row)
+            if track_title_scope(batch, playlist_id) != scope:
+                raise ValueError('Title scope changed.')
             screen.verify(view)
             if check_source(batch, row) or not batch.can_submit():
                 raise ValueError('Source returned or automatic session paused.')
@@ -569,7 +661,7 @@ def probe():
         title = ensure_identity(batch, records[0], probe=True)
         print('Managed track:', title, flush=True)
         screen = Screen()
-        point, view = open_menu(screen, title, probe=True)
+        point, view = open_menu(screen, title, probe=True, scope=track_title_scope(batch))
         screen.verify(view)
         print('Probe only. Found', COMMAND, point, '— press Escape.')
 

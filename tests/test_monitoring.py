@@ -393,8 +393,9 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
         pid = 123
         def verify(self, view):
             assert view == 'menu'
-    def menu(screen, title):
+    def menu(screen, title, *, scope):
         assert title == track.name
+        assert scope == ((('library', 7), track.name),)
         if outcome == 'returned':
             track.write_bytes(b'123')
         elif outcome == 'moved':
@@ -429,7 +430,7 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late', 'legacy', 'legacy_attempt'])
+@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late', 'legacy', 'legacy_attempt', 'scope_changed'])
 def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
     from pathlib import Path
     from engine_dj_auto_sync.macos import removal as mac
@@ -470,7 +471,7 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False):
+    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False, scope):
         assert title == old.name
         if case in ('legacy', 'legacy_attempt'):
             assert playlist is None and not direct and cleanup_count == 1 and live
@@ -479,6 +480,13 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         if case == 'late':
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
                 db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")
+        if case == 'scope_changed':
+            # A different caption added after the visual check invalidates the
+            # abbreviated-title evidence, even though the old ID still matches.
+            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+                db.execute('INSERT INTO Track VALUES (9,?,1,1,3,?,NULL,?)',
+                           (str(root/'Techno'/'Perc2 other.aif'), 'Perc2 other.aif', 'Perc2 other.aif'))
+                db.execute("INSERT INTO PlaylistEntity VALUES (5,9,'library')")
         if case == 'changed':
             new.unlink()
         if case == 'paused':
@@ -581,7 +589,7 @@ def test_review_two_old_paths_preserves_other_playlists(library, tmp_path, monke
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, cleanup_count, live):
+    def menu(screen, title, *, cleanup_count, live, scope):
         assert not live
         assert title == paths[0].name and cleanup_count == 2-len(clicks)
         return (500,300), 'menu'
