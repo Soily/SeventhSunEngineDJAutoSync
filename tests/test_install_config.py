@@ -37,7 +37,8 @@ def test_first_run_discovers_and_preserves_safe_defaults(tmp_path):
     assert data['engine_render_backend'] == 'default'
 
 
-def test_first_run_manual_paths(tmp_path):
+def test_first_run_manual_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, 'discover_executable', lambda _: '')
     config = tmp_path / 'config.json'
     answers = iter([r'\\example-server\share\Music', '', 'Target', r'D:\Example\m.db', r'E:\Example\m.db', '', ''])
     assert setup.initialize(config, tmp_path, {}, lambda _: next(answers))
