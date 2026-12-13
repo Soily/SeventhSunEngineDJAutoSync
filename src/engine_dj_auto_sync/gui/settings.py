@@ -160,7 +160,7 @@ class Settings(QDialog):
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
         removal_help = ('Automatic Sync removes missing managed tracks. After a verified move, '
-                        'the old Collection entry is removed only if no playlist still references it. '
+                        'the old Collection entry and all of its playlist references are removed. '
                         'Source files are never deleted.')
         if sys.platform == 'darwin':
             removal_help += ' Keep the old playlist and track visible.'
@@ -230,7 +230,7 @@ class Settings(QDialog):
             widget = QLineEdit(value)
         widget.setToolTip({
             'removal_delay_seconds':'Time since the first complete scan that missed this file.',
-            'detect_moves':'Check the destination before removing an old playlist entry. Ambiguous matches are held for review.',
+            'detect_moves':'Check the destination before removing the old Collection entry. Ambiguous matches are held for review.',
             'startup_mode':'Used only when this inventory has no saved mode.',
             'engine_render_backend':'Software rendering applies when AutoSync launches Engine DJ.',
             'file_stability_seconds':'Wait until size and modification time remain unchanged.',

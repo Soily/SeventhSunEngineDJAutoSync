@@ -59,12 +59,12 @@ def absent(cfg, row):
         reader = EngineLibraryReader(path)
         with reader.connection() as db:
             uuid = reader._read_info(db).uuid.lower()
-            if i == 0:
-                if uuid != (row['primary_uuid'] or owner):
-                    return False
-                if db.execute('SELECT 1 FROM PlaylistEntity WHERE lower(databaseUuid)=? AND trackId=?',
-                              (owner, row['track_id'])).fetchone():
-                    return False
+            if i == 0 and uuid != (row['primary_uuid'] or owner):
+                return False
+            if db.execute("SELECT 1 FROM PlaylistEntity WHERE trackId=? AND "
+                          "(lower(databaseUuid)=? OR coalesce(databaseUuid,'')='')",
+                          (row['track_id'], owner)).fetchone():
+                return False
             if uuid == owner:
                 if found or db.execute('SELECT 1 FROM Track WHERE id=?', (row['track_id'],)).fetchone():
                     return False
@@ -189,7 +189,8 @@ def guarded_cleanup(command, batch, row, flags):
                         reply = guard/(stage + '.reply')
                         if (guard/stage).exists() and not reply.exists():
                             try:
-                                validate_cleanup(batch, row, check_idle=False)
+                                validator = validate_direct_move if isinstance(row, dict) and row.get('direct_collection') else validate_cleanup
+                                validator(batch, row, check_idle=False)
                                 answer = 'ok'
                             except (OSError, ValueError) as exc:
                                 batch.log.warning('Cleanup cancelled: %s', exc)
@@ -207,7 +208,7 @@ def guarded_cleanup(command, batch, row, flags):
 
 def invoke(batch, row):
     if 'move_target' in row.keys():
-        target = row['move_target']
+        target = dict(row['move_target'])
     else:
         target = search_target(batch.cfg, batch.mapper, row)
     if 'cleanup' in row.keys():
@@ -220,6 +221,14 @@ def invoke(batch, row):
             target = dict(title=path, path=path, filename=ntpath.basename(path), require_path=True)
         target.update(replacement=row['move_to'], expected_size=row['size'],
                       expected_ticks=str(row['modified_ns'] // 100 + 116444736000000000))
+    if 'direct_collection' in row.keys() and row['direct_collection']:
+        try:
+            validate_direct_move(batch, row)
+        except (ValueError, OSError) as exc:
+            return 'deferred: ' + str(exc)
+        target.update(direct_collection=True, replacement=row['move_to'],
+                      expected_size=row['size'],
+                      expected_ticks=str(row['modified_ns'] // 100 + 116444736000000000))
     if not target or not batch.can_submit():
         batch.log.warning('No unique search target or desktop no longer idle.')
         return 'deferred'
@@ -231,7 +240,7 @@ def invoke(batch, row):
                                  '-Target', search_payload(target), '-TrackPath', row['path'],
                                  '-ModeFile', str(batch.state/'mode.json')]
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-        if 'cleanup' in row.keys():
+        if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
             result = guarded_cleanup(command, batch, row, flags)
         else:
             result = subprocess.run(command, capture_output=True, timeout=60, creationflags=flags)
@@ -247,7 +256,7 @@ def invoke(batch, row):
 
 
 def move_plan(batch, h, row):
-    """Only retire the old direct membership after the new one is proven."""
+    """Identify the old managed row after the replacement is proven."""
     old, new = row['path'], row['move_to']
     root = row['source_root']
     if root not in h.base:
@@ -314,8 +323,6 @@ def move_plan(batch, h, row):
                     ids.add(child)
                     todo.append(child)
     scope = set().union(*(h.primary.memberships.get(pid, set()) for pid in ids))
-    if any(identity in h.primary.memberships.get(pid, set()) for pid in ids - {playlist}):
-        return 'Track also present in a child playlist'
     item = search_target(batch.cfg, batch.mapper, row, scope, rename=rename)
     if not item:
         return 'No unique search match in old playlist'
@@ -323,16 +330,34 @@ def move_plan(batch, h, row):
                 move_to=new, move_size=row['size'], limit=len(h.tree)*2+50)
 
 
-def only_old_playlist(cfg, identity, playlist_id):
-    """Include references outside the configured tree and in secondary libraries."""
-    links = []
-    for i, path in enumerate(source_databases(cfg.engine_databases, cfg.music_folders)):
-        with EngineLibraryReader(path).connection() as db:
-            links.extend((i, r[0], r[1]) for r in db.execute(
-                """SELECT listId,lower(databaseUuid) FROM PlaylistEntity WHERE trackId=?
-                   AND (lower(databaseUuid)=? OR coalesce(databaseUuid,'')='')""",
-                (identity[1], identity[0])))
-    return links == [(0, playlist_id, identity[0])]
+def replacement_intact(batch, row):
+    """Verify the same replacement ID and destination after a native removal."""
+    h = batch.hierarchy()
+    if (h.library_ids != row['libraries'] or h.root != row['root_id']
+            or h.primary.uuid.lower() != (row['primary_uuid'] or row['database_uuid'])):
+        return False
+    target = h.rows.get(batch.mapper.comparison_key(row['move_to']))
+    if not target or target['size'] != row['size'] or not h.verified(target):
+        return False
+    matches = h.index.get(target['key'], [])
+    return (len(matches) == 1 and list(matches[0].identity) == row['replacement']
+            and ('destination_id' not in row or h.resolve(target['destination']) == row['destination_id']))
+
+
+def validate_direct_move(batch, row, *, check_idle=True):
+    """Revalidate the managed old identity and its verified replacement before removal."""
+    h = batch.hierarchy()
+    if (not batch.cfg.detect_moves or not batch.cfg.remove_missing
+            or h.library_ids != row['libraries'] or h.root != row['root_id']
+            or h.primary.uuid.lower() != (row['primary_uuid'] or row['database_uuid'])
+            or move_plan(batch, h, row) != row['move_target']):
+        raise ValueError('Move destination or original track changed.')
+    target = h.rows[batch.mapper.comparison_key(row['move_to'])]
+    replacement = h.index.get(target['key'], [])
+    if len(replacement) != 1 or list(replacement[0].identity) != row['replacement']:
+        raise ValueError('Replacement identity changed.')
+    if check_idle and not batch.can_submit():
+        raise ValueError('Automatic session paused.')
 
 
 def reconcile_move(batch, store, row, h, deliver):
@@ -343,19 +368,16 @@ def reconcile_move(batch, store, row, h, deliver):
         return 'Possible move • ' + plan
     if not plan.get('done'):
         if row['submitted'] is not None:
-            return 'Playlist removal unconfirmed • review Engine DJ'
+            return 'Collection removal unconfirmed • review Engine DJ'
         if not batch.can_submit():
             return 'Waiting for desktop'
         with closing(store._connect()) as db, db:
             db.execute('INSERT INTO removal_attempt VALUES (?,?)', identity)
-        direct = (isinstance(batch.mapper, PosixPathMapper)
-                  and only_old_playlist(batch.cfg, identity, plan['playlist_id']))
-        action = 'Remove from Collection' if direct else 'Remove from Playlist'
-        request = dict(row, move_target=plan)
-        if direct:
-            target = h.rows[batch.mapper.comparison_key(row['move_to'])]
-            request.update(direct_collection=True, libraries=h.library_ids,
-                           replacement=list(h.index[target['key']][0].identity))
+        action = 'Remove from Collection'
+        target = h.rows[batch.mapper.comparison_key(row['move_to'])]
+        request = dict(row, move_target=plan, direct_collection=True,
+                       libraries=h.library_ids,
+                       replacement=list(h.index[target['key']][0].identity))
         batch.log.info('Move: %s for %s (old playlist ID %s)', action, identity, plan['playlist_id'])
         result = deliver(batch, request)
         batch.log.info('%s %s (move): %s', action, result, row['path'])
@@ -363,30 +385,40 @@ def reconcile_move(batch, store, row, h, deliver):
             with closing(store._connect()) as db, db:
                 db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
             return action + ' ' + result
-        if direct:
-            for _ in range(10):
-                if absent(batch.cfg, row):
-                    break
-                time.sleep(.2)
-            if not absent(batch.cfg, row) or not unreferenced(batch.cfg, identity):
-                return 'Collection removal unconfirmed • review Engine DJ'
+        for _ in range(10):
+            if absent(batch.cfg, row) and unreferenced(batch.cfg, identity):
+                break
+            time.sleep(.2)
+        if not absent(batch.cfg, row) or not unreferenced(batch.cfg, identity):
+            return 'Collection removal unconfirmed • review Engine DJ'
         fresh = batch.hierarchy()
         if fresh.primary.uuid != h.primary.uuid or fresh.root != h.root:
-            return 'Target changed during playlist removal'
+            return 'Target changed during Collection removal'
         checked = move_plan(batch, fresh, row)
         if isinstance(checked, str) or not checked.get('done') or checked['playlist_id'] != plan['playlist_id']:
-            return 'Playlist removal unconfirmed • review Engine DJ'
+            return 'Collection removal unconfirmed • review Engine DJ'
+        new_target = fresh.rows.get(batch.mapper.comparison_key(row['move_to']))
+        replacement = fresh.index.get(new_target['key'], []) if new_target else []
+        if len(replacement) != 1 or list(replacement[0].identity) != request['replacement']:
+            return 'Replacement identity changed during Collection removal'
     current = h if plan.get('done') else fresh
-    evidence = cleanup_evidence(batch, current, row)
-    if evidence and row['submitted'] is not None and isinstance(batch.mapper, PosixPathMapper):
+    # Recover earlier moves which only removed the old playlist link.
+    evidence = cleanup_evidence(batch, current, row, allow_references=True)
+    if not evidence and (not absent(batch.cfg, row) or not unreferenced(batch.cfg, identity)):
+        return 'Collection removal unconfirmed • review Engine DJ'
+    if evidence and row['submitted'] is not None:
         return 'Previous move unconfirmed • review Engine DJ'
     with closing(store._connect()) as db, db:
         if evidence:
             enqueue_cleanup(db, evidence)
         db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
         db.execute('DELETE FROM managed_tracks WHERE database_uuid=? AND track_id=?', identity)
-    store.activity('Verified playlist move', row['move_to'])
-    batch.log.info('Verified playlist move: %s -> %s', row['path'], row['move_to'])
+    if evidence:
+        store.activity('Verified playlist move', row['move_to'])
+        batch.log.info('Verified move; old Collection record queued for cleanup: %s', row['path'])
+    else:
+        store.activity('Verified collection move', row['move_to'])
+        batch.log.info('Verified Collection move: %s -> %s', row['path'], row['move_to'])
     return ''
 
 
@@ -468,16 +500,19 @@ def unreferenced(cfg, identity):
     return True
 
 
-def cleanup_evidence(batch, h, row):
+def cleanup_evidence(batch, h, row, *, allow_references=False):
     identity = (row['database_uuid'], row['track_id'])
     old = h.index.get(batch.mapper.comparison_key(row['path']), [])
     if (len(old) != 1 or old[0].identity != identity or old[0].size != row['size']
-            or not unreferenced(batch.cfg, identity)):
+            or (not allow_references and not unreferenced(batch.cfg, identity))):
         return None
     target = h.rows[batch.mapper.comparison_key(row['move_to'])]
-    return dict(row, cleanup=True, libraries=h.library_ids,
-                replacement=list(h.index[target['key']][0].identity),
-                destination_id=h.resolve(target['destination']))
+    evidence = dict(row, cleanup=True, libraries=h.library_ids,
+                    replacement=list(h.index[target['key']][0].identity),
+                    destination_id=h.resolve(target['destination']))
+    if allow_references:
+        evidence['all_references'] = True
+    return evidence
 
 
 def enqueue_cleanup(db, row):
@@ -494,7 +529,7 @@ def validate_cleanup(batch, row, *, check_idle=True):
     plan = move_plan(batch, h, row)
     if not isinstance(plan, dict) or not plan.get('done'):
         raise ValueError('Move no longer verified.')
-    if cleanup_evidence(batch, h, row) != row:
+    if cleanup_evidence(batch, h, row, allow_references=row.get('all_references', False)) != row:
         raise ValueError('Track identity or playlist references changed.')
     with closing(sqlite3.connect(Path(batch.inventory).resolve().as_uri() + '?mode=ro', uri=True)) as db:
         if db.execute('SELECT 1 FROM managed_tracks WHERE database_uuid=? AND track_id=?',
@@ -536,6 +571,8 @@ def cleanup_moves(batch, store, deliver):
                 return 'Collection cleanup unconfirmed • review Engine DJ'
         if not unreferenced(batch.cfg, identity):
             return 'Collection cleanup • playlist references remain'
+        if not replacement_intact(batch, row):
+            return 'Collection cleanup unconfirmed • replacement changed'
         with closing(store._connect()) as db, db:
             db.execute('DELETE FROM move_cleanup WHERE uuid=? AND track=?', identity)
         store.activity('Verified move cleanup', row['path'])

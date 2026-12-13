@@ -131,17 +131,18 @@ def moved(drives,monkeypatch):
     return drives
 
 
-def test_move_removes_old_membership_only(moved):
+def test_move_removes_collection_and_all_memberships(moved):
     batch,store,primary,secondary = moved
     def deliver(_,row):
         assert row['move_target']['navigation'][-1]['name']=='House'
-        assert row['move_target']['playlist_id']==2
-        execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7')
+        assert row['move_target']['playlist_id']==2 and row['direct_collection']
+        execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+        execute(secondary, 'DELETE FROM Track WHERE id=7')
         return 'submitted'
     assert reconcile(batch, store, deliver)==''
     assert store.status()['managed_missing']==0
     with closing(sqlite3.connect(primary)) as db:
-        assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,8),(4,7)]
+        assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,8)]
     assert batch.hierarchy().plan()[0]['correct']==1
 
 
@@ -150,6 +151,9 @@ def test_move_unconfirmed_never_replayed(moved):
     assert 'unconfirmed' in reconcile(batch,store,lambda *_:'submitted')
     assert 'unconfirmed' in reconcile(batch,store,lambda *_:pytest.fail())
     execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
+    assert 'unconfirmed' in reconcile(batch,store,lambda *_:pytest.fail())
+    execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+    execute(secondary, 'DELETE FROM Track WHERE id=7')
     assert reconcile(batch,store,lambda *_:pytest.fail())==''
     assert store.status()['managed_missing']==0
 
@@ -167,7 +171,7 @@ def test_move_ambiguous_or_incomplete(moved,sql):
 
 @pytest.mark.parametrize('other', ['House', 'Hou se'])
 def test_move_resolves_same_caption_in_different_branch(moved, other):
-    batch,store,primary,_ = moved
+    batch,store,primary,secondary = moved
     execute(primary, f"""
         INSERT INTO Playlist VALUES (9,'{other}',4);
         INSERT INTO PlaylistEntity VALUES (9,7,'drive');
@@ -177,11 +181,13 @@ def test_move_resolves_same_caption_in_different_branch(moved, other):
         assert plan['playlist_id'] == 2
         assert [node['id'] for node in plan['navigation']] == [1,2]
         assert [node['unique'] for node in plan['navigation']] == [True,False]
-        execute(primary, "DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7")
+        assert candidate['direct_collection']
+        execute(primary, "DELETE FROM PlaylistEntity WHERE trackId=7")
+        execute(secondary, "DELETE FROM Track WHERE id=7")
         return 'submitted'
     assert reconcile(batch,store,submit) == ''
     with closing(sqlite3.connect(primary)) as db:
-        assert db.execute('SELECT listId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,),(4,),(9,)]
+        assert db.execute('SELECT listId FROM PlaylistEntity ORDER BY listId').fetchall()==[(3,)]
 
 
 @pytest.mark.parametrize('case', ['rename','preexisting','unverified','ambiguous'])
@@ -203,57 +209,84 @@ def test_rename_in_same_playlist(moved,case):
         plan = candidate['move_target']
         assert plan['title']=='Song.wav' and plan['playlist_id']==2
         calls.append(plan)
-        execute(primary,'DELETE FROM PlaylistEntity WHERE listId=2 AND trackId=7')
+        assert candidate['direct_collection']
+        execute(primary,'DELETE FROM PlaylistEntity WHERE trackId=7')
+        execute(secondary,'DELETE FROM Track WHERE id=7')
         return 'submitted'
     result = reconcile(batch,store,deliver)
     if case=='rename':
         assert not result and len(calls)==1 and store.status()['managed_missing']==0
         assert batch.hierarchy().plan()[0]['correct']==1
         with closing(sqlite3.connect(primary)) as db:
-            assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(2,8),(4,7)]
+            assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(2,8)]
     else:
         assert 'Possible move' in result and not calls and store.status()['managed_missing']==1
 
 
-@pytest.mark.parametrize('case', ['protected', 'secondary', 'clean', 'late', 'uncertain', 'changed'])
-def test_windows_move_collection_cleanup(moved, case):
+@pytest.mark.parametrize('case', ['protected', 'secondary', 'clean', 'late', 'uncertain', 'changed', 'partial', 'replacement_lost'])
+def test_windows_move_collection_removal(moved, case, monkeypatch):
+    from engine_dj_auto_sync.removal import validate_direct_move
     batch, store, primary, secondary = moved
+    monkeypatch.setattr('engine_dj_auto_sync.removal.time.sleep', lambda _: None)
     if case != 'protected':
         execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=4')
     if case == 'secondary':
         execute(secondary, "INSERT INTO PlaylistEntity VALUES (99,7,'drive')")
-
-    def playlist(_, row):
-        assert row['move_target']['playlist_id'] == 2
-        execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
-        return 'submitted'
-
-    assert not reconcile(batch, store, playlist)
-    if case in ('protected', 'secondary'):
-        assert not store.cleanup_pending()
-        return
-    assert store.cleanup_pending()
-    if case == 'late':
-        execute(primary, "INSERT INTO PlaylistEntity VALUES (4,7,'drive')")
-    if case == 'changed':
-        execute(secondary, "UPDATE Track SET path='different.wav' WHERE id=7")
     calls = []
 
     def collection(_, row):
-        assert row['cleanup'] and row['track_id'] == 7 and 'move_target' not in row
+        assert row['direct_collection'] and row['track_id'] == 7
+        assert row['move_target']['playlist_id'] == 2
+        if case == 'late':
+            execute(primary, "INSERT INTO PlaylistEntity VALUES (4,7,'drive')")
+        if case == 'changed':
+            execute(secondary, "UPDATE Track SET path='different.wav' WHERE id=7")
+            with pytest.raises(ValueError):
+                validate_direct_move(batch, row)
+            return 'deferred'
+        validate_direct_move(batch, row)
         calls.append(row['path'])
-        if case == 'clean':
-            execute(secondary, 'DELETE FROM Track WHERE id=7')
+        if case == 'partial':
+            execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+        elif case != 'uncertain':
+            execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+            execute(secondary, 'DELETE FROM PlaylistEntity WHERE trackId=7; DELETE FROM Track WHERE id=7')
+            if case == 'replacement_lost':
+                execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=8')
         return 'submitted'
 
     result = reconcile(batch, store, collection)
-    if case == 'clean':
+    if case in ('protected', 'secondary', 'clean', 'late'):
         assert not result and not store.cleanup_pending() and len(calls) == 1
-    elif case == 'uncertain':
+        assert store.status()['managed_missing'] == 0
+        for path in (primary, secondary):
+            with closing(sqlite3.connect(path)) as db:
+                assert not db.execute('SELECT 1 FROM Track WHERE id=7').fetchone()
+                assert not db.execute('SELECT 1 FROM PlaylistEntity WHERE trackId=7').fetchone()
+    elif case in ('uncertain', 'partial', 'replacement_lost'):
         assert 'unconfirmed' in result and len(calls) == 1
-        assert 'unconfirmed' in reconcile(batch, store, lambda *_: pytest.fail())
+        assert reconcile(batch, store, lambda *_: pytest.fail())
+        assert store.status()['managed_missing'] == 1
     else:
-        assert 'held' in result and not calls
+        assert 'deferred' in result and not calls
+    if case != 'replacement_lost':
+        assert batch.hierarchy().plan()[0]['correct'] == 1
+
+
+def test_previously_unlinked_move_is_queued_and_cleaned(moved, monkeypatch):
+    batch, store, primary, secondary = moved
+    monkeypatch.setattr('engine_dj_auto_sync.removal.time.sleep', lambda _: None)
+    execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+    assert not reconcile(batch, store, lambda *_: pytest.fail())
+    assert store.cleanup_pending()
+
+    def collection(_, row):
+        assert row['cleanup'] and row['track_id'] == 7
+        execute(secondary, 'DELETE FROM Track WHERE id=7')
+        return 'submitted'
+
+    assert not reconcile(batch, store, collection)
+    assert not store.cleanup_pending()
     assert batch.hierarchy().plan()[0]['correct'] == 1
 
 

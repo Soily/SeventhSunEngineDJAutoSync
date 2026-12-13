@@ -71,14 +71,14 @@ function Assert-PlaylistFooter($labels, [string]$name, [switch]$Single) {
     }
 }
 
-function Get-PlaylistRemovalPoint($labels) {
+function Get-MoveRemovalPoint($labels) {
     $hits = @($labels | Where-Object { $_.Raw -ieq 'Remove from Playlist' })
     $other = @($labels | Where-Object { $_.Raw -ieq 'Remove from Collection' })
     if ($hits.Count -ne 1 -or $other.Count -ne 1 -or $other[0].Y -le $hits[0].Y -or
         [Math]::Abs($other[0].X-$hits[0].X) -ge ($other[0].Y-$hits[0].Y)) {
-        throw 'Remove from Playlist unavailable or ambiguous.'
+        throw 'Original playlist context menu unavailable or ambiguous.'
     }
-    return $hits[0].Point
+    return Get-RemovalPoint $labels
 }
 
 function Invoke-CollectionSearch([switch]$PlaylistMove) {
@@ -138,17 +138,18 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         $opened = $true
         Start-Sleep -Milliseconds 400
         $labels = @(Read-RegionLabels $processId $menu)
-        $command = if ($PlaylistMove) { Get-PlaylistRemovalPoint $labels } else { Get-RemovalPoint $labels }
+        $command = if ($PlaylistMove) { Get-MoveRemovalPoint $labels } else { Get-RemovalPoint $labels }
         $labels = @(Read-RegionLabels $processId $footer)
         if ($PlaylistMove) { Assert-PlaylistFooter $labels $playlistName -Single }
         else { Assert-OneTrack $labels }
         $labels = @(Read-RegionLabels $processId $menu)
         if ($track.replacement) {
             Confirm-MoveCleanup 'menu'
-            Assert-OneTrack @(Read-RegionLabels $processId $footer)
+            if ($PlaylistMove) { Assert-PlaylistFooter @(Read-RegionLabels $processId $footer) $playlistName -Single }
+            else { Assert-OneTrack @(Read-RegionLabels $processId $footer) }
             $labels = @(Read-RegionLabels $processId $menu)
         }
-        $again = if ($PlaylistMove) { Get-PlaylistRemovalPoint $labels } else { Get-RemovalPoint $labels }
+        $again = if ($PlaylistMove) { Get-MoveRemovalPoint $labels } else { Get-RemovalPoint $labels }
         if (!$command.Equals($again) -or !([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) {
             throw 'Menu or window changed.'
         }

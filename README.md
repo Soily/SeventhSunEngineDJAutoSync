@@ -88,14 +88,14 @@ available for diagnostics and is not required by Automatic Sync.
 Review Settings → Removal before enabling Automatic Sync. This also applies
 to an existing configuration with removal enabled. Removing a missing managed
 track from Collection affects every playlist that uses it. No source file
-is deleted. Keep move detection enabled. For moves and renames within one source,
-AutoSync verifies the replacement's direct membership. If the old playlist is
-the only reference across connected libraries, macOS opens the old playlist and
-uses Remove from Collection directly from the missing track’s menu. Keep the
-old playlist visible and uniquely named. It checks the references again before
-clicking and verifies the old record is gone and the replacement remains.
-If additional playlist links exist, keep the old playlist visible and uniquely
-named for Remove from Playlist. This preserves the other links.
+is deleted. Keep move detection enabled. For moves and renames within one source, AutoSync verifies the replacement's
+exact direct membership before removing the old managed record from Collection.
+This removes all playlist references to that missing record, including links
+outside the mirrored playlist tree. The replacement and source audio are retained.
+When the original playlist is available, both native backends use its verified
+row to invoke Remove from Collection. Previously queued orphan cleanup remains
+available. On macOS, the menu is isolated from changes in the captured screen,
+including menus opening above or to the left of the clicked row.
 No extra path or filename column is required on macOS.
 For duplicate titles, every missing entry must be queued for the same verified
 replacement. One matching live entry is allowed only if its ID, path and size
@@ -111,7 +111,7 @@ with Title followed by Artist and the complete unique title visible in Collectio
 In the local Mac Terminal, from the checkout, run:
 
 ```sh
-./.venv/bin/python -m engine_dj_auto_sync.macos.removal "$HOME/Music/DJ-Music-Test/Techno/Perc2 04.aif"
+./.venv/bin/python -m engine_dj_auto_sync.macos.removal "$HOME/Music/Test/Genre/example.aif"
 ```
 
 This probe selects the row and opens the context menu. It never requests
@@ -219,12 +219,10 @@ same byte count and modification time. A rename also requires an unchanged
 extension, a unique old/new pair in one scan, distinct database identities and
 an exclusive old filename match in the playlist. After the grace period it
 verifies the new direct membership and searches inside the old playlist.
-Only a unique match with an explicit Remove from Playlist command qualifies.
-AutoSync verifies both playlists after the action. A later cycle checks the
-old track ID and path, replacement ID, size, timestamp and direct membership.
-Any remaining playlist reference in a connected library protects the old record.
-Otherwise AutoSync requests Remove from Collection and verifies absence using
-read-only queries. Unconfirmed clicks are never automatically repeated.
+The worker selects only Remove from Collection after verifying the original
+track and replacement again. Success requires the old Track and all PlaylistEntity
+references to disappear and the replacement membership to remain correct.
+Unconfirmed clicks are never automatically repeated.
 Offline libraries cannot be checked. Keep all relevant libraries connected.
 
 For earlier builds that released ownership after playlist cleanup, exit AutoSync

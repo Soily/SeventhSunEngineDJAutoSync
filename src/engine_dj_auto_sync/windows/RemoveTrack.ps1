@@ -60,7 +60,7 @@ try {
     if ($anchor.Count -ne 1) { throw 'Library search anchor unavailable.' }
     $box = $anchor[0].Current.BoundingRectangle
     if ($track.navigation) {
-        # Playlist cleanup must never enter either Collection removal path.
+        # Use the verified original playlist as the search scope for Collection removal.
         if (!$track.move_to -or !$track.playlist_id -or !$ModeFile) { throw 'Incomplete move.' }
         $project = Split-Path -Parent $ModeFile
         . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')

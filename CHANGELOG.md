@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Complete managed move and rename removal using the native Remove from Collection command on Windows and macOS, including additional playlist references. Verify the replacement and complete old identity absence; retain legacy cleanup and unconfirmed-action evidence.
+- Detect macOS context-menu panels from changed screen pixels in a larger region, regardless of the menu's opening direction. Add regression coverage for same-name replacement protection, legacy cleanup and popup geometry.
+
 - macOS verifies the dimmed row selection with an open menu and uses Remove from Collection in the original playlist for verified single-link moves.
 
 - On macOS, move the pointer to the target before right-clicking and wait for a stable context menu. Read the command from the verified frame and reject captures showing only the track list.

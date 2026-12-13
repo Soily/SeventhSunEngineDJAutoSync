@@ -98,8 +98,8 @@ def test_mac_playlist_menu_requires_footer_and_exact_command(monkeypatch):
                     popup[:1]+popup[2:]]:
         with pytest.raises(ValueError):
             run('Techno', invalid, True)
-    assert run('Techno',[command,collection]) == ((1140,503),6)
-    for name, menu in [('House',[command]), ('Techno',[collection]), ('Techno',[command,command])]:
+    assert run('Techno', popup) == ((685,419),6)
+    for name, menu in [('House',popup), ('Techno',[command]), ('Techno',[command,collection]), ('Techno',[command,command])]:
         with pytest.raises(ValueError):
             run(name,menu)
 

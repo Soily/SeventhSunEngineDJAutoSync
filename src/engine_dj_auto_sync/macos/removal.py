@@ -14,8 +14,7 @@ from ..core.engine_library import EngineLibraryReader
 from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
-from ..removal import absent, only_old_playlist, unreferenced, check_source, move_plan, search_target, validate_cleanup
-from .drag import Point
+from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup, validate_direct_move, replacement_intact
 from .vision import capture, label_key, window
 
 COMMAND = 'Remove from Collection'
@@ -48,6 +47,7 @@ def ensure_identity(batch, row, probe=False):
 
 
 def click(pid, point, right=False):
+    from .drag import Point
     api = c.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
     ptr = c.c_void_p
     def function(name, result, *args):
@@ -98,6 +98,62 @@ def check_selection(image, height, target_y):
     if (len(blue) < 10*scale or min(blue) >= target_y or max(blue) <= target_y
             or max(abs(y-target_y) for y in blue) > 22):
         raise ValueError('Expected only the target row selected. Clear other selections.')
+
+
+def changed_popup_bounds(image, before, region):
+    """Locate a new neutral popup panel regardless of its opening direction.
+
+    Work in logical coordinates, including Retina displays. Join text gaps
+    within panel rows, then require a single coherent new rectangular panel.
+    """
+    x, y, w, h = region
+    if (image.width(), image.height()) != (before.width(), before.height()) or not w or not h:
+        return region
+    step = 3
+    sx, sy = image.width()/w, image.height()/h
+    groups = []
+    for j in range(0, h, step):
+        runs = []
+        start = last = None
+        for i in range(0, w, step):
+            px, py = int(i*sx), int(j*sy)
+            r, g, b, _ = image.pixelColor(px, py).getRgb()
+            old = before.pixelColor(px, py).getRgb()[:3]
+            panel = (35 <= min(r,g,b) and max(r,g,b) <= 125
+                     and max(r,g,b)-min(r,g,b) <= 20
+                     and max(abs(a-z) for a,z in zip((r,g,b),old)) >= 12)
+            if panel:
+                if last is None or i-last > 30:
+                    if start is not None and last-start+step >= 140:
+                        runs.append((start,last+step))
+                    start = i
+                last = i
+        if start is not None and last-start+step >= 140:
+            runs.append((start,last+step))
+        for left,right in runs:
+            matches = [group for group in groups if j-group[-1][0] <= 12
+                       and abs(left-group[-1][1]) <= 35
+                       and abs(right-group[-1][2]) <= 35]
+            if len(matches) == 1:
+                matches[0].append((j,left,right))
+            elif not matches:
+                groups.append([(j,left,right)])
+    candidates = []
+    for group in groups:
+        top, bottom = group[0][0], group[-1][0]+step
+        height = bottom-top
+        if height < 75 or len(group)*step < height*.65:
+            continue
+        lefts = sorted(row[1] for row in group)
+        rights = sorted(row[2] for row in group)
+        left, right = lefts[len(lefts)//2], rights[len(rights)//2]
+        if right-left < 140:
+            continue
+        # Include the menu edges and text that crosses the sampled rectangle.
+        left, top = max(0,left-6), max(0,top-6)
+        right, bottom = min(w,right+6), min(h,bottom+6)
+        candidates.append((x+left,y+top,right-left,bottom-top))
+    return candidates[0] if len(candidates) == 1 else region
 
 
 def popup_bounds(image, region):
@@ -160,11 +216,14 @@ class Screen:
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp)/'screen.png'
             digest = capture(region, raw)
+            self._last_frame = ((region, digest), raw.read_bytes())
             return self.recognize(raw, region), (region, digest)
 
     def read_popup(self, region, previous):
         """Wait for a stable panel and OCR that frame, never the underlying table."""
         from PySide6.QtGui import QImage
+        frame = getattr(self, '_last_frame', None)
+        before = QImage.fromData(frame[1]) if frame and frame[0] == previous else None
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp)/'popup.png'
             crop = Path(tmp)/'panel.png'
@@ -177,7 +236,9 @@ class Screen:
                     last = view
                     continue
                 image = QImage(str(raw))
-                bounds = popup_bounds(image, region)
+                bounds = (changed_popup_bounds(image, before, region)
+                          if before is not None and not before.isNull()
+                          else popup_bounds(image, region))
                 if bounds == region:
                     continue
                 x, y, w, h = region
@@ -249,13 +310,15 @@ def cleanup_group(batch, row):
     title = caption(tracks[identity])
     if not title or not title.isprintable():
         raise ValueError('No complete title.')
+    if row.get('direct_collection'):
+        validate_direct_move(batch, row)
+        # The original playlist and its exact unique visible row are rechecked.
+        # Titles in other playlists are irrelevant to this scoped operation.
+        return title, {identity: row}, False
     normalized = ' '.join(title.casefold().split())
     with closing(sqlite3.connect(batch.inventory)) as db:
         pending = {(u, i): json.loads(data) for u, i, data in db.execute(
             'SELECT uuid,track,evidence FROM move_cleanup WHERE submitted=0')}
-    direct = row.get('direct_collection', False)
-    if direct:
-        pending.clear()
     pending[identity] = row
     group = {}
     live = False
@@ -272,18 +335,7 @@ def cleanup_group(batch, row):
                 or item['move_to'] != row['move_to'] or item['path'] != track.resolved_path
                 or key != (item['database_uuid'], item['track_id'])):
             raise ValueError('Same title belongs to a protected or unverified track.')
-        if direct:
-            h = batch.hierarchy()
-            if (not batch.cfg.detect_moves or not batch.cfg.remove_missing or not batch.can_submit()
-                    or h.library_ids != row['libraries'] or h.root != row['root_id']
-                    or h.primary.uuid != (row['primary_uuid'] or identity[0])
-                    or move_plan(batch, h, row) != row['move_target']
-                    or list(h.index[batch.mapper.comparison_key(row['move_to'])][0].identity)
-                       != row['replacement']
-                    or not only_old_playlist(batch.cfg, identity, row['move_target']['playlist_id'])):
-                raise ValueError('Move destination or playlist references changed.')
-        else:
-            validate_cleanup(batch, item)
+        validate_cleanup(batch, item)
         group[key] = item
     return title, group, live
 
@@ -308,7 +360,7 @@ def submit_group(batch, group, current, screen, command, view):
             if gone:
                 break
             time.sleep(.25)
-        if len(gone) != 1:
+        if len(gone) != 1 or not replacement_intact(batch, group[gone[0]]):
             return 'unconfirmed'
         with closing(sqlite3.connect(batch.inventory)) as db, db:
             db.execute('DELETE FROM move_cleanup WHERE uuid=? AND track=?', gone[0])
@@ -329,10 +381,10 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
     target = collection
     command_text = COMMAND
     if playlist is not None:
+        direct = True
         target = exact(sidebar, playlist, label_key)
         if target['point'][1] <= collection['point'][1]:
             raise ValueError('Old playlist not visible under Collection.')
-        command_text = COMMAND if direct else PLAYLIST_COMMAND
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
@@ -388,10 +440,12 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
 
 def inspect_row(screen, point, view, header, command_text, live, probe, *, direct=False):
     x,y,w,h = screen.x,screen.y,screen.width,screen.height
-    # Isolate the popup from underlying track titles on its left.
-    bottom = y+h-4
-    start = point[1] if bottom-point[1] >= 260 else max(y+35, point[1]-260)
-    menu_region = (point[0], start, min(330, x+w-point[0]), min(bottom-start, point[1]+260-start))
+    # Qt can open a context menu in any direction depending on space.
+    left = max(x, point[0]-360)
+    right = min(x+w, point[0]+420)
+    top = max(y, point[1]-420)
+    bottom = min(y+h-4, point[1]+420)
+    menu_region = (left, top, right-left, bottom-top)
     before, previous = screen.read(menu_region)
     if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
@@ -469,12 +523,7 @@ def remove(batch, row):
                     current = (row['database_uuid'], row['track_id'])
                     return submit_group(batch, group, current, screen, command, view)
             elif 'move_target' in row.keys():
-                playlist = verified_playlist(batch, row)
-                screen = Screen()
-                command, view = open_menu(screen, row['move_target']['title'], playlist=playlist)
-                recheck_files(batch, row)
-                if verified_playlist(batch, row) != playlist:
-                    raise ValueError('Old playlist changed.')
+                raise ValueError('Move requires verified Collection removal evidence.')
             else:
                 title = ensure_identity(batch, row)
                 screen = Screen()

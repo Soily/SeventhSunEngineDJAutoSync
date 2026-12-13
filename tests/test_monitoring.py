@@ -9,7 +9,6 @@ import pytest
 from engine_dj_auto_sync.core.config import AppConfig
 from engine_dj_auto_sync.core.library_store import LibraryStore
 from engine_dj_auto_sync.core.nas_scanner import MusicFile, ScanResult
-from engine_dj_auto_sync.gui.browser import Browser, Playlists, preview, report
 from engine_dj_auto_sync.hierarchy_import import HierarchyBatch
 from engine_dj_auto_sync.removal import candidates, reconcile
 from engine_dj_auto_sync.sync_service import SyncService
@@ -41,6 +40,7 @@ def library(tmp_path):
 
 
 def test_playlist_path_and_search(qtbot, library):
+    from engine_dj_auto_sync.gui.browser import Playlists
     cfg, store, batch = library
     dlg = Playlists(cfg.engine_databases[0], 'House', ('library',2))
     qtbot.addWidget(dlg)
@@ -103,6 +103,7 @@ def test_nonautomatic_never_removes(library,mode,monkeypatch):
 
 
 def test_browser_and_report(library,qtbot):
+    from engine_dj_auto_sync.gui.browser import Browser, preview, report
     cfg,store,batch=library
     service=SyncService(cfg,store.path,logging.getLogger('test'))
     dlg=Browser(service,None)
@@ -239,7 +240,7 @@ def test_local_playlist_preview(library, monkeypatch):
         store.apply_scan(ScanResult(files), stability_seconds=1, now=now)
     service = SimpleNamespace(config=cfg, database=store.path, monitor=SimpleNamespace(store=store))
     monkeypatch.setattr(browser, 'os', SimpleNamespace(name='posix'))
-    _, rows, summary = preview(service)
+    _, rows, summary = browser.preview(service)
     assert '4 missing tracks' in summary
     assert {row for row in rows if row[0]=='Folder'} == {
         ('Folder', 'AutoSync Test', root + '/' + name) for name in ('House','Techno','Trance')}
@@ -247,7 +248,7 @@ def test_local_playlist_preview(library, monkeypatch):
         db.execute("INSERT INTO Playlist VALUES (5,'House',2)")
         db.execute("UPDATE Track SET path=?, isAvailable=1 WHERE id=7", (files[0].path,))
         db.execute("INSERT INTO PlaylistEntity VALUES (5,7,'library')")
-    _, rows, summary = preview(service)
+    _, rows, summary = browser.preview(service)
     assert '1 correct' in summary and '3 missing tracks' in summary
     assert len([r for r in rows if r[0]=='Folder']) == 2
 
@@ -428,7 +429,7 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late'])
+@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late', 'legacy'])
 def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
     from pathlib import Path
     from engine_dj_auto_sync.macos import removal as mac
@@ -469,10 +470,12 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist=None, direct=False):
+    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False):
         assert title == old.name
-        assert playlist == 'Techno'
-        assert direct == (case != 'protected')
+        if case == 'legacy':
+            assert playlist is None and not direct and cleanup_count == 1 and live
+        else:
+            assert playlist == 'Techno' and direct is True
         if case == 'late':
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
                 db.execute("INSERT INTO PlaylistEntity VALUES (3,7,'library')")
@@ -486,23 +489,32 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         calls.append(point)
         if case != 'uncertain':
             with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
-                db.execute('DELETE FROM PlaylistEntity WHERE trackId=7 AND listId=5')
-
-                if case != 'protected':
-                    db.execute('DELETE FROM Track WHERE id=7')
+                db.execute('DELETE FROM PlaylistEntity WHERE trackId=7')
+                db.execute('DELETE FROM Track WHERE id=7')
 
     monkeypatch.setattr(mac.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(Path, 'home', lambda: tmp_path)
     monkeypatch.setattr(mac, 'Screen', Screen)
     monkeypatch.setattr(mac, 'open_menu', menu)
     monkeypatch.setattr(mac, 'click', click)
+    if case == 'legacy':
+        # An older build unlinked the old row and persisted cleanup evidence.
+        with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+            db.execute('DELETE FROM PlaylistEntity WHERE trackId=7')
+        assert not reconcile(batch, store, lambda *_: pytest.fail())
+        assert store.cleanup_pending()
+        import json
+        with closing(store._connect()) as db, db:
+            evidence = json.loads(db.execute('SELECT evidence FROM move_cleanup').fetchone()[0])
+            evidence.pop('all_references', None)
+            db.execute('UPDATE move_cleanup SET evidence=?', (json.dumps(evidence),))
     result = reconcile(batch, store)
-    if case in ('move','rename','protected'):
+    if case in ('move','rename','protected','late','legacy'):
         assert not result and store.status()['managed_missing'] == 0
         assert calls == [(500,300)] and not store.cleanup_pending()
         with closing(sqlite3.connect(cfg.engine_databases[0])) as db:
-            assert db.execute('SELECT count(*) FROM Track WHERE id=7').fetchone()[0] == int(case=='protected')
-            assert db.execute('SELECT count(*) FROM PlaylistEntity WHERE trackId=7').fetchone()[0] == int(case=='protected')
+            assert db.execute('SELECT count(*) FROM Track WHERE id=7').fetchone()[0] == 0
+            assert db.execute('SELECT count(*) FROM PlaylistEntity WHERE trackId=7').fetchone()[0] == 0
         assert new.read_bytes() == b'123'
         assert batch.hierarchy().plan()[0]['correct'] == 1
     elif case == 'uncertain':
