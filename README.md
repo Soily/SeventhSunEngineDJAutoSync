@@ -91,8 +91,10 @@ track from Collection affects every playlist that uses it. No source file
 is deleted. Keep move detection enabled. For moves and renames within one source,
 keep the old playlist visible and uniquely named. AutoSync checks its footer and
 requires the exact visible title (old filename for renames). Once the new direct
-membership is verified it uses only Remove from Playlist. The old Collection
-record remains. Ambiguous changes require review.
+membership is verified it uses Remove from Playlist. A separate Collection
+cleanup checks all configured libraries for other playlist links. Duplicate
+titles require a full visible path in a recognized path column on macOS.
+If Engine DJ cannot show the exact path, cleanup waits for review.
 
 Test with a disposable managed track first. Leave the file in place, select
 Performance Mode and clear the Engine DJ search. Use the English interface,
@@ -209,8 +211,27 @@ extension, a unique old/new pair in one scan, distinct database identities and
 an exclusive old filename match in the playlist. After the grace period it
 verifies the new direct membership and searches inside the old playlist.
 Only a unique match with an explicit Remove from Playlist command qualifies.
-AutoSync verifies both playlists after the action. The prior Collection record
-can remain as a missing file. Ambiguous changes remain for review.
+AutoSync verifies both playlists after the action. A later cycle checks the
+old track ID and path, replacement ID, size, timestamp and direct membership.
+Any remaining playlist reference in a connected library protects the old record.
+Otherwise AutoSync requests Remove from Collection and verifies absence using
+read-only queries. Unconfirmed clicks are never automatically repeated.
+Offline libraries cannot be checked. Keep all relevant libraries connected.
+
+For earlier builds that released ownership after playlist cleanup, exit AutoSync
+and run the following from the configured project directory with absolute paths
+in chronological order. The last argument is the current managed file.
+
+```sh
+python -m engine_dj_auto_sync.move_review OLD_PATH INTERMEDIATE_PATH CURRENT_PATH
+```
+
+Omit intermediate paths for a single move. Review checks inventory history,
+current ownership and playlist references. It never clicks in Engine DJ.
+Previous versions only recorded the destination in Activity, so check the
+reported former paths and IDs yourself. To schedule those specific paths,
+select Performance Mode, exit AutoSync, then repeat with `--queue`. Automatic
+Sync processes the queue with the same live safeguards as new moves.
 This does not preserve cue points by relocating tracks or remove empty playlists.
 No source files or Engine DJ database rows are directly modified by AutoSync.
 

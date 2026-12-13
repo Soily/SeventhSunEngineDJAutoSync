@@ -12,7 +12,7 @@ import time
 from ..core.library_store import LibraryStore
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
-from ..removal import check_source, move_plan, search_target
+from ..removal import check_source, move_plan, search_target, validate_cleanup
 from .drag import Point
 from .vision import capture, label_key, window
 
@@ -125,7 +125,7 @@ def verified_playlist(batch, row):
     return name
 
 
-def open_menu(screen, title, probe=False, *, playlist=None):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_path=None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar, view = screen.read((x, y+270, 265, h-380))
     collection = exact(sidebar, 'Collection', lambda s: label_key(s).removeprefix('v '))
@@ -139,30 +139,46 @@ def open_menu(screen, title, probe=False, *, playlist=None):
     screen.verify(view)
     click(screen.pid, target['point'])
     time.sleep(.5)
-    if playlist is not None:
+    if playlist is not None or cleanup_path is not None:
         footer, footer_view = screen.read((x+w//2-300, y+h-48, 600, 48))
-        pattern = re.compile(re.escape(playlist) + r'\s*\(\s*\d+\s+Tracks?\b', re.I)
+        pattern = re.compile(re.escape(playlist or 'Collection') + r'\s*\(\s*\d+\s+Tracks?\b', re.I)
         hits = [r for r in footer if pattern.match(r['text'].strip())]
         if len(hits) != 1 or hits[0]['confidence'] < .9:
-            raise ValueError('Cannot verify old playlist in Engine DJ footer.')
+            raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. A clipped title is not proof.
     region = (x+265, y+220, min(680, w-265), h-278)
-    rows, view = screen.read(region)
-    header = exact(rows, 'Title')
-    artist = exact(rows, 'Artist')
-    left, top = header['point']
-    right, second = artist['point']
-    if abs(top-second) > 8 or right <= left:
-        raise ValueError('Show Title followed by Artist in Engine DJ.')
-    tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
-    if probe:
-        print('Visible titles:', [r['text'] for r in tracks], flush=True)
-    point = exact(tracks, title)['point']
+    if cleanup_path and title is None:
+        # A duplicate title can only be targeted by its full visible path.
+        region = (x+265, y+220, w-265, h-278)
+        rows, view = screen.read(region)
+        headers = [r for r in rows if r['text'].strip().casefold() in
+                   ('file path', 'path', 'location', 'file location') and r['point'][1] < y+270]
+        if len(headers) != 1 or headers[0]['confidence'] < .9:
+            raise ValueError('Show the full file path column for duplicate titles.')
+        left, top = headers[0]['point']
+        right = min((r['point'][0] for r in rows if abs(r['point'][1]-top) < 8
+                     and r['point'][0] > left), default=x+w)
+        title = cleanup_path
+        point = exact(rows, title, str)['point']
+        if not (left-18 <= point[0] < right-10 and point[1] > top+14):
+            raise ValueError('Cannot verify full path in the path column.')
+    else:
+        rows, view = screen.read(region)
+        header = exact(rows, 'Title')
+        artist = exact(rows, 'Artist')
+        left, top = header['point']
+        right, second = artist['point']
+        if abs(top-second) > 8 or right <= left:
+            raise ValueError('Show Title followed by Artist in Engine DJ.')
+        tracks = [r for r in rows if left-18 <= r['point'][0] < right-10 and r['point'][1] > top+14]
+        if probe:
+            print('Visible titles:', [r['text'] for r in tracks], flush=True)
+        point = exact(tracks, title)['point']
     screen.verify(view)
     click(screen.pid, point)
     time.sleep(.35)
     selected, view = screen.read(region)
-    selected_point = exact(selected, title)['point']
+    selected_point = exact(selected, title, str if cleanup_path else str.casefold)['point']
     if any(abs(a-b) > 3 for a, b in zip(point, selected_point)):
         raise ValueError('Track moved after selection.')
     screen.verify(view)
@@ -172,7 +188,7 @@ def open_menu(screen, title, probe=False, *, playlist=None):
     if any(r['text'].strip().casefold() == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
-    if playlist is not None:
+    if playlist is not None or cleanup_path is not None:
         screen.verify(footer_view)
     click(screen.pid, point, right=True)
     time.sleep(.4)
@@ -191,7 +207,7 @@ def recheck_files(batch, row):
         raise ValueError('Source scan incomplete or empty.')
     matches = [Path(f.path) for f in scan.files
                if (f.size, f.modified_ns) == (row['size'], row['modified_ns'])]
-    if 'move_target' in row.keys():
+    if 'move_to' in row.keys():
         if matches != [Path(row['move_to'])]:
             raise ValueError('Move destination changed or ambiguous.')
     elif batch.cfg.detect_moves and matches:
@@ -204,7 +220,17 @@ def remove(batch, row):
     submitted = False
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
-            if 'move_target' in row.keys():
+            if 'cleanup' in row.keys():
+                validate_cleanup(batch, row)
+                target = search_target(batch.cfg, batch.mapper, row)
+                screen = Screen()
+                command, view = open_menu(screen, target['title'] if target else None,
+                                          cleanup_path=row['path'])
+                recheck_files(batch, row)
+                validate_cleanup(batch, row)
+                if search_target(batch.cfg, batch.mapper, row) != target:
+                    raise ValueError('Collection title changed.')
+            elif 'move_target' in row.keys():
                 playlist = verified_playlist(batch, row)
                 screen = Screen()
                 command, view = open_menu(screen, row['move_target']['title'], playlist=playlist)

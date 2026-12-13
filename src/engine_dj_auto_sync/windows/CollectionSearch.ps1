@@ -143,6 +143,11 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         if ($PlaylistMove) { Assert-PlaylistFooter $labels $playlistName -Single }
         else { Assert-OneTrack $labels }
         $labels = @(Read-RegionLabels $processId $menu)
+        if ($track.replacement) {
+            Confirm-MoveCleanup 'menu'
+            Assert-OneTrack @(Read-RegionLabels $processId $footer)
+            $labels = @(Read-RegionLabels $processId $menu)
+        }
         $again = if ($PlaylistMove) { Get-PlaylistRemovalPoint $labels } else { Get-RemovalPoint $labels }
         if (!$command.Equals($again) -or !([SssAutoDrop]::ClientArea($hwnd)).Equals($bounds)) {
             throw 'Menu or window changed.'

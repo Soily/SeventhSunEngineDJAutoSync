@@ -54,6 +54,14 @@ class LibraryStore:
             db.execute("""CREATE TABLE IF NOT EXISTS removal_attempt (
                 uuid TEXT, track INTEGER, PRIMARY KEY(uuid,track))""")
 
+            db.execute("""CREATE TABLE IF NOT EXISTS move_cleanup (
+                uuid TEXT, track INTEGER, evidence TEXT NOT NULL, submitted INTEGER DEFAULT 0,
+                PRIMARY KEY(uuid,track))""")
+
+    def cleanup_pending(self):
+        with closing(self._connect()) as db:
+            return bool(db.execute('SELECT 1 FROM move_cleanup LIMIT 1').fetchone())
+
     def activity(self, operation, detail, seconds=0):
         with closing(self._connect()) as db, db:
             db.execute("INSERT INTO activity VALUES (?,?,?,?)",

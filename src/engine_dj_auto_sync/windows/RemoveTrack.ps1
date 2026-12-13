@@ -1,4 +1,4 @@
-param([string]$SourceRoot, [string]$Target, [string]$TrackPath, [string]$ModeFile, [switch]$Probe)
+param([string]$SourceRoot, [string]$Target, [string]$TrackPath, [string]$ModeFile, [string]$Guard, [switch]$Probe)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $submitted = $false
@@ -20,8 +20,27 @@ try {
         $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
         $parent.FindAll($scope, $filter)
     }
+    function Confirm-MoveCleanup([string]$stageName) {
+        if (!$track.replacement) { return }
+        if (!$Guard) { throw 'Cleanup verification unavailable.' }
+        $request = Join-Path $Guard $stageName
+        [IO.File]::WriteAllText($request, 'check')
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        while (![IO.File]::Exists("$request.reply")) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'Cleanup verification timeout.' }
+            Start-Sleep -Milliseconds 50
+        }
+        if ([IO.File]::ReadAllText("$request.reply") -cne 'ok') { throw 'Cleanup cancelled.' }
+    }
     function Confirm-SourceMissing {
         if ((Get-Content -LiteralPath $ModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') { throw 'Mode changed.' }
+        if ($track.replacement) {
+            $replacement = Get-Item -LiteralPath $track.replacement -ErrorAction Stop
+            if ($replacement.PSIsContainer -or $replacement.Length -ne $track.expected_size -or
+                $replacement.LastWriteTimeUtc.ToFileTimeUtc() -ne [long]$track.expected_ticks) {
+                throw 'Replacement file changed.'
+            }
+        }
         if (!$SourceRoot -or ![IO.Directory]::Exists($SourceRoot) -or
             !([IO.Directory]::EnumerateFileSystemEntries($SourceRoot) | Select-Object -First 1)) {
             throw 'Source offline or empty.'
@@ -109,6 +128,7 @@ try {
             ForEach-Object { $_.Current.Name })
         $paths = @($names | Where-Object { $_ -match '^(?:[A-Za-z]:[\\/]|[\\/]{2})' } |
             ForEach-Object { $_.Replace('/','\') })
+        if ($track.require_path -and !$paths.Count) { throw 'Full path required.' }
         if ($paths.Count) {
             if ($paths -notcontains $track.path -or @($paths | Where-Object { $_ -ine $track.path }).Count) {
                 throw 'Result path mismatch.'
@@ -154,6 +174,7 @@ try {
             $_.Current.ControlType -eq [Windows.Automation.ControlType]::MenuItem })
     if ($commands.Count -ne 1) { throw 'No unique Remove From Collection menu item.' }
     $invoke = $commands[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+    Confirm-MoveCleanup 'menu'
     Confirm-Row
     Confirm-SourceMissing
     $previous = @($windows | ForEach-Object { $_.Current.NativeWindowHandle })
@@ -171,6 +192,7 @@ try {
         })
         if ($dialog.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Current.IsModal -and
             $buttons.Count -eq 1 -and @(Find-ExactName $dialog $track.path).Count -eq 1) {
+            Confirm-MoveCleanup 'dialog'
             Confirm-SourceMissing
             $buttons[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         } else { throw 'Review the unverified collection dialog.' }

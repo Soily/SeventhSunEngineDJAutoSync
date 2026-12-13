@@ -159,7 +159,12 @@ class Settings(QDialog):
             self.field(form, cfg, name, caption)
         self.field(form, cfg, 'startup_mode', 'Initial mode', ['performance', 'automatic', 'paused'])
 
-        form = self.page('Removal', 'Automatic Sync can remove verified missing managed tracks from Collection and all playlists. Keep Collection and track titles visible. Verified moves remove only the old playlist entry. Keep the old playlist visible.' if sys.platform == 'darwin' else 'Automatic Sync only. Removes verified managed tracks from the Engine DJ collection and its playlists. Source files are never deleted. Verified moves remove only the old playlist entry. Ambiguous changes require review.')
+        removal_help = ('Automatic Sync removes missing managed tracks. After a verified move, '
+                        'the old Collection entry is removed only if no playlist still references it. '
+                        'Source files are never deleted.')
+        if sys.platform == 'darwin':
+            removal_help += ' Keep the old playlist and track visible.'
+        form = self.page('Removal', removal_help)
         self.field(form, cfg, 'remove_missing', 'Remove missing managed tracks')
         self.field(form, cfg, 'removal_delay_seconds', 'Removal delay (s)')
         self.field(form, cfg, 'detect_moves', 'Check for moves and renames')

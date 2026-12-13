@@ -213,3 +213,77 @@ def test_rename_in_same_playlist(moved,case):
             assert db.execute('SELECT listId,trackId FROM PlaylistEntity ORDER BY listId').fetchall()==[(2,8),(4,7)]
     else:
         assert 'Possible move' in result and not calls and store.status()['managed_missing']==1
+
+
+@pytest.mark.parametrize('case', ['protected', 'secondary', 'clean', 'late', 'uncertain', 'changed'])
+def test_windows_move_collection_cleanup(moved, case):
+    batch, store, primary, secondary = moved
+    if case != 'protected':
+        execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=4')
+    if case == 'secondary':
+        execute(secondary, "INSERT INTO PlaylistEntity VALUES (99,7,'drive')")
+
+    def playlist(_, row):
+        assert row['move_target']['playlist_id'] == 2
+        execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
+        return 'submitted'
+
+    assert not reconcile(batch, store, playlist)
+    if case in ('protected', 'secondary'):
+        assert not store.cleanup_pending()
+        return
+    assert store.cleanup_pending()
+    if case == 'late':
+        execute(primary, "INSERT INTO PlaylistEntity VALUES (4,7,'drive')")
+    if case == 'changed':
+        execute(secondary, "UPDATE Track SET path='different.wav' WHERE id=7")
+    calls = []
+
+    def collection(_, row):
+        assert row['cleanup'] and row['track_id'] == 7 and 'move_target' not in row
+        calls.append(row['path'])
+        if case == 'clean':
+            execute(secondary, 'DELETE FROM Track WHERE id=7')
+        return 'submitted'
+
+    result = reconcile(batch, store, collection)
+    if case == 'clean':
+        assert not result and not store.cleanup_pending() and len(calls) == 1
+    elif case == 'uncertain':
+        assert 'unconfirmed' in result and len(calls) == 1
+        assert 'unconfirmed' in reconcile(batch, store, lambda *_: pytest.fail())
+    else:
+        assert 'held' in result and not calls
+    assert batch.hierarchy().plan()[0]['correct'] == 1
+
+
+@pytest.mark.parametrize('allow', [True, False])
+def test_windows_cleanup_rechecks_menu_and_dialog(monkeypatch, allow):
+    import sys
+    import logging
+    from types import SimpleNamespace
+    from engine_dj_auto_sync import removal
+    checks = []
+
+    def validate(batch, row, **kwargs):
+        checks.append(row)
+        if not allow:
+            raise ValueError('Playlist changed')
+
+    monkeypatch.setattr(removal, 'validate_cleanup', validate)
+    stub = """
+import sys, time
+from pathlib import Path
+for stage in ('menu','dialog'):
+    request = Path(sys.argv[-1])/stage
+    request.touch()
+    reply = request.with_suffix('.reply')
+    while not reply.exists():
+        time.sleep(.01)
+    if reply.read_text() != 'ok':
+        sys.exit(10)
+"""
+    result = removal.guarded_cleanup([sys.executable,'-c',stub],
+                                     SimpleNamespace(log=logging.getLogger()), 7, 0)
+    assert result.returncode == (0 if allow else 10)
+    assert checks == ([7,7] if allow else [7])

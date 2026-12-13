@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows and macOS now verify and clean up unreferenced Collection records after managed moves and renames. Add explicit historical path review and persistent verification of submitted cleanup actions.
+
 - Verify macOS moves and renames before retiring the old playlist membership. Preserve the Collection record.
 - Add experimental managed Collection removal for visible macOS tracks, an inspection-only menu probe and read-only absence verification. Hold ambiguous moves and unconfirmed submissions for review.
 

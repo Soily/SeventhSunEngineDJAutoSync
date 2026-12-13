@@ -1,10 +1,13 @@
 """Reconcile confirmed AutoSync ownership without writing Engine DJ databases."""
 from contextlib import closing
 from collections import Counter
+import json
 import ntpath
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
+import tempfile
 import time
 
 from .core.config import source_databases
@@ -170,22 +173,68 @@ def probe_payload():
     print(search_payload(target))
 
 
+def guarded_cleanup(command, batch, row, flags):
+    """Check the live databases again when the native menu or dialog is ready."""
+    with tempfile.TemporaryDirectory() as directory:
+        guard = Path(directory)
+        command = command + ['-Guard', directory]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              creationflags=flags) as process:
+            deadline = time.monotonic() + 60
+            try:
+                while process.poll() is None:
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(command, 60)
+                    for stage in ('menu', 'dialog'):
+                        reply = guard/(stage + '.reply')
+                        if (guard/stage).exists() and not reply.exists():
+                            try:
+                                validate_cleanup(batch, row, check_idle=False)
+                                answer = 'ok'
+                            except (OSError, ValueError) as exc:
+                                batch.log.warning('Cleanup cancelled: %s', exc)
+                                answer = 'stop'
+                            temp = guard/'answer'
+                            temp.write_text(answer, encoding='ascii')
+                            temp.replace(reply)
+                    time.sleep(.05)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                out, err = process.communicate()
+            return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
 def invoke(batch, row):
     if 'move_target' in row.keys():
         target = row['move_target']
     else:
         target = search_target(batch.cfg, batch.mapper, row)
+    if 'cleanup' in row.keys():
+        try:
+            validate_cleanup(batch, row)
+        except (ValueError, OSError) as exc:
+            return 'deferred: ' + str(exc)
+        if not target:
+            path = batch.mapper.map_path(row['path'])
+            target = dict(title=path, path=path, filename=ntpath.basename(path), require_path=True)
+        target.update(replacement=row['move_to'], expected_size=row['size'],
+                      expected_ticks=str(row['modified_ns'] // 100 + 116444736000000000))
     if not target or not batch.can_submit():
         batch.log.warning('No unique search target or desktop no longer idle.')
         return 'deferred'
     script = Path(__file__).parent/'windows'/'RemoveTrack.ps1'
     try:
-        result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
+        command = ['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
                                  '-ExecutionPolicy', 'Bypass', '-File', str(script),
                                  '-SourceRoot', batch.cfg.music_folders[batch.roots.index(row['source_root'])],
                                  '-Target', search_payload(target), '-TrackPath', row['path'],
-                                 '-ModeFile', str(batch.state/'mode.json')],
-                                capture_output=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                 '-ModeFile', str(batch.state/'mode.json')]
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        if 'cleanup' in row.keys():
+            result = guarded_cleanup(command, batch, row, flags)
+        else:
+            result = subprocess.run(command, capture_output=True, timeout=60, creationflags=flags)
     except subprocess.TimeoutExpired:
         return 'unconfirmed'
     if result.returncode == 10:
@@ -204,10 +253,11 @@ def move_plan(batch, h, row):
     if root not in h.base:
         return 'Original source no longer configured'
     paths = batch.mapper.paths
-    if isinstance(batch.mapper, PosixPathMapper) and not row.get('paired_scan'):
+    paired = row.get('paired_scan') or row.get('reviewed_history')
+    if isinstance(batch.mapper, PosixPathMapper) and not paired:
         return 'Move not uniquely paired in the same scan'
     rename = paths.basename(old).casefold() != paths.basename(new).casefold()
-    if rename and (not row.get('paired_scan') or
+    if rename and (not paired or
                    paths.splitext(old)[1].casefold() != paths.splitext(new)[1].casefold()):
         return 'Rename not uniquely paired in the same scan'
     target = h.rows.get(batch.mapper.comparison_key(new))
@@ -300,7 +350,11 @@ def reconcile_move(batch, store, row, h, deliver):
         checked = move_plan(batch, fresh, row)
         if isinstance(checked, str) or not checked.get('done') or checked['playlist_id'] != plan['playlist_id']:
             return 'Playlist removal unconfirmed • review Engine DJ'
+    current = h if plan.get('done') else fresh
+    evidence = cleanup_evidence(batch, current, row)
     with closing(store._connect()) as db, db:
+        if evidence:
+            enqueue_cleanup(db, evidence)
         db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
         db.execute('DELETE FROM managed_tracks WHERE database_uuid=? AND track_id=?', identity)
     store.activity('Verified playlist move', row['move_to'])
@@ -370,4 +424,91 @@ def reconcile(batch, store, deliver=native_remove):
             store.activity('Verified absent', row['path'])
             batch.log.info('Verified collection absence: %s', row['path'])
             return ''
+        if cfg.detect_moves and store.cleanup_pending():
+            return cleanup_moves(batch, store, deliver) or note
         return note
+
+
+def unreferenced(cfg, identity):
+    # Hierarchy.memberships covers only the configured subtree.
+    for path in source_databases(cfg.engine_databases, cfg.music_folders):
+        with EngineLibraryReader(path).connection() as db:
+            if db.execute("""SELECT 1 FROM PlaylistEntity WHERE trackId=?
+                    AND (lower(databaseUuid)=? OR coalesce(databaseUuid,'')='') LIMIT 1""",
+                          (identity[1], identity[0])).fetchone():
+                return False
+    return True
+
+
+def cleanup_evidence(batch, h, row):
+    identity = (row['database_uuid'], row['track_id'])
+    old = h.index.get(batch.mapper.comparison_key(row['path']), [])
+    if (len(old) != 1 or old[0].identity != identity or old[0].size != row['size']
+            or not unreferenced(batch.cfg, identity)):
+        return None
+    target = h.rows[batch.mapper.comparison_key(row['move_to'])]
+    return dict(row, cleanup=True, libraries=h.library_ids,
+                replacement=list(h.index[target['key']][0].identity),
+                destination_id=h.resolve(target['destination']))
+
+
+def enqueue_cleanup(db, row):
+    db.execute('INSERT OR IGNORE INTO move_cleanup(uuid,track,evidence) VALUES (?,?,?)',
+               (row['database_uuid'], row['track_id'], json.dumps(row)))
+
+
+def validate_cleanup(batch, row, *, check_idle=True):
+    h = batch.hierarchy()
+    if (not batch.cfg.remove_missing or not batch.cfg.detect_moves
+            or h.library_ids != row['libraries'] or h.root != row['root_id']
+            or h.primary.uuid != (row['primary_uuid'] or row['database_uuid'])):
+        raise ValueError('Library, target or settings changed.')
+    plan = move_plan(batch, h, row)
+    if not isinstance(plan, dict) or not plan.get('done'):
+        raise ValueError('Move no longer verified.')
+    if cleanup_evidence(batch, h, row) != row:
+        raise ValueError('Track identity or playlist references changed.')
+    with closing(sqlite3.connect(Path(batch.inventory).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        if db.execute('SELECT 1 FROM managed_tracks WHERE database_uuid=? AND track_id=?',
+                      (row['database_uuid'], row['track_id'])).fetchone():
+            raise ValueError('Old identity is under management again.')
+    # Windows-generated input itself resets the idle timer. PowerShell checks
+    # the current mode file, foreground window and selection at the click.
+    if check_idle and not batch.can_submit():
+        raise ValueError('Automatic session paused.')
+
+
+def cleanup_moves(batch, store, deliver):
+    with closing(store._connect()) as db:
+        pending = db.execute('SELECT * FROM move_cleanup ORDER BY rowid').fetchall()
+    note = ''
+    for record in pending:
+        row = json.loads(record['evidence'])
+        identity = (record['uuid'], record['track'])
+        if not absent(batch.cfg, row):
+            if record['submitted']:
+                note = 'Collection cleanup unconfirmed • review Engine DJ'
+                continue
+            try:
+                validate_cleanup(batch, row)
+            except (ValueError, OSError) as exc:
+                note = 'Collection cleanup held • ' + str(exc)
+                continue
+            with closing(store._connect()) as db, db:
+                db.execute('UPDATE move_cleanup SET submitted=1 WHERE uuid=? AND track=?', identity)
+            result = deliver(batch, row)
+            store.activity('Move cleanup', result + ' • ' + row['path'])
+            if result.startswith('deferred'):
+                with closing(store._connect()) as db, db:
+                    db.execute('UPDATE move_cleanup SET submitted=0 WHERE uuid=? AND track=?', identity)
+                return 'Collection cleanup ' + result
+            if not absent(batch.cfg, row):
+                return 'Collection cleanup unconfirmed • review Engine DJ'
+        if not unreferenced(batch.cfg, identity):
+            return 'Collection cleanup • playlist references remain'
+        with closing(store._connect()) as db, db:
+            db.execute('DELETE FROM move_cleanup WHERE uuid=? AND track=?', identity)
+        store.activity('Verified move cleanup', row['path'])
+        batch.log.info('Verified old Collection record absent: %s', row['path'])
+        return ''
+    return note

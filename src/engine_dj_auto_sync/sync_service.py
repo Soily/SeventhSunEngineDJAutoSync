@@ -133,7 +133,8 @@ class SyncService:
         if isinstance(store, LibraryStore):
             store.activity('Reconcile', 'Deferred' if code else 'Check complete', time.monotonic()-started)
         verified = 0
-        if (not code and getattr(batch, 'supports_removal', True) and counts.get('managed_missing') and self.config.remove_missing
+        if (not code and getattr(batch, 'supports_removal', True) and self.config.remove_missing
+                and (counts.get('managed_missing') or (isinstance(store, LibraryStore) and store.cleanup_pending()))
                 and self.can_submit()):
             from .removal import reconcile
             self.runtime.publish('removing', 'Checking managed missing tracks.', counts)

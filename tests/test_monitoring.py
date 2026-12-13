@@ -491,8 +491,76 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         assert calls == [(500,300)]
         with closing(sqlite3.connect(cfg.engine_databases[0])) as db:
             assert db.execute('SELECT count(*) FROM Track').fetchone()[0] == 2
+        assert store.cleanup_pending()
+        if case == 'rename':
+            from engine_dj_auto_sync.move_review import review
+            store.record_imports([(store.path_key(new),'library',8,1,str(root))], 'library')
+            with closing(store._connect()) as db, db:
+                db.execute('DELETE FROM move_cleanup')
+            review(batch, store, [old,new])
+            assert not store.cleanup_pending()
+            review(batch, store, [old,new], queue=True)
+            assert store.cleanup_pending()
+
+        def collection_menu(screen, title, *, cleanup_path):
+            assert cleanup_path == str(old)
+            assert title == (old.name if case == 'rename' else None)
+            return (600,400), 'menu'
+
+        def remove_old(pid, point):
+            assert point == (600,400)
+            with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+                db.execute('DELETE FROM Track WHERE id=7')
+
+        monkeypatch.setattr(mac, 'open_menu', collection_menu)
+        monkeypatch.setattr(mac, 'click', remove_old)
+        assert not reconcile(batch, store)
+        assert not store.cleanup_pending()
+        assert new.read_bytes() == b'123'
+        assert batch.hierarchy().plan()[0]['correct'] == 1
     elif case == 'uncertain':
         assert 'unconfirmed' in result and 'unconfirmed' in reconcile(batch, store)
         assert calls == [(500,300)]
     else:
         assert ('unverified' if case == 'missing' else 'deferred') in result and not calls
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
+def test_review_two_old_paths_preserves_other_playlists(library, tmp_path):
+    from engine_dj_auto_sync.move_review import review
+    from engine_dj_auto_sync.macos.backend import MacHierarchyBatch
+    cfg, _, _ = library
+    root = tmp_path/'Music'
+    paths = [root/'Techno'/'Perc2 02.aif', root/'House'/'Perc2 02.aif',
+             root/'House'/'Perc2 02_Furz.aif']
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    paths[-1].write_bytes(b'123')
+    stamp = paths[-1].stat().st_mtime_ns
+    cfg.music_folders = [str(root)]
+    cfg.target_playlist, cfg.target_playlist_id = 'Music', 1
+    store = LibraryStore(tmp_path/'legacy.db')
+    for n, path in enumerate(paths):
+        for now in (10*n+1, 10*n+3):
+            store.apply_scan(ScanResult([MusicFile(str(path),3,stamp)]), stability_seconds=1, now=now)
+        if n:
+            store.activity('Verified playlist move', str(path))
+    store.record_imports([(store.path_key(paths[-1]),'library',9,1,str(root))], 'library')
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("INSERT INTO Playlist VALUES (5,'Techno',1)")
+        db.execute('UPDATE PlaylistEntity SET trackId=9')
+        db.execute("INSERT INTO PlaylistEntity VALUES (3,8,'library')")
+        db.execute('DELETE FROM Track')
+        db.executemany('INSERT INTO Track VALUES (?,?,1,?,3)',
+                       [(i,str(p),int(i==9)) for i,p in enumerate(paths,7)])
+    batch = MacHierarchyBatch(cfg,store.path,tmp_path/'state',logging.getLogger(),lambda: True)
+    with pytest.raises(ValueError, match='Protected'):
+        review(batch, store, paths, queue=True)
+    assert not store.cleanup_pending()
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute('DELETE FROM PlaylistEntity WHERE listId=3')
+    review(batch, store, paths)
+    assert not store.cleanup_pending()
+    review(batch, store, paths, queue=True)
+    with closing(store._connect()) as db:
+        assert [r[0] for r in db.execute('SELECT track FROM move_cleanup ORDER BY track')] == [7,8]
