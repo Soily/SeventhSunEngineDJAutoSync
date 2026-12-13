@@ -406,8 +406,12 @@ def reconcile_move(batch, store, row, h, deliver):
     evidence = cleanup_evidence(batch, current, row, allow_references=True)
     if not evidence and (not absent(batch.cfg, row) or not unreferenced(batch.cfg, identity)):
         return 'Collection removal unconfirmed • review Engine DJ'
+    # The original playlist link is now verified absent. A legacy
+    # unconfirmed move may have removed only that link. Transfer the
+    # verified surviving identity to the Collection cleanup journal
+    # instead of replaying the old playlist action or blocking forever.
     if evidence and row['submitted'] is not None:
-        return 'Previous move unconfirmed • review Engine DJ'
+        batch.log.info('Recovering incomplete move as Collection cleanup: %s', row['path'])
     with closing(store._connect()) as db, db:
         if evidence:
             enqueue_cleanup(db, evidence)

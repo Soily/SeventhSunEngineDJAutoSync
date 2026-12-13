@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover interrupted legacy playlist-only moves by transferring verified surviving old identities to the Collection cleanup journal instead of leaving them blocked by stale removal attempts.
+
 - Complete managed move and rename removal using the native Remove from Collection command on Windows and macOS, including additional playlist references. Verify the replacement and complete old identity absence; retain legacy cleanup and unconfirmed-action evidence.
 - Detect macOS context-menu panels from changed screen pixels in a larger region, regardless of the menu's opening direction. Add regression coverage for same-name replacement protection, legacy cleanup and popup geometry.
 

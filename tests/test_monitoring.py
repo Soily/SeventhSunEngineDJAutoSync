@@ -429,7 +429,7 @@ def test_mac_collection_removal(library, tmp_path, monkeypatch, outcome):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late', 'legacy'])
+@pytest.mark.parametrize('case', ['move', 'rename', 'changed', 'uncertain', 'missing', 'paused', 'protected', 'late', 'legacy', 'legacy_attempt'])
 def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
     from pathlib import Path
     from engine_dj_auto_sync.macos import removal as mac
@@ -472,7 +472,7 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
 
     def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False):
         assert title == old.name
-        if case == 'legacy':
+        if case in ('legacy', 'legacy_attempt'):
             assert playlist is None and not direct and cleanup_count == 1 and live
         else:
             assert playlist == 'Techno' and direct is True
@@ -497,10 +497,13 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
     monkeypatch.setattr(mac, 'Screen', Screen)
     monkeypatch.setattr(mac, 'open_menu', menu)
     monkeypatch.setattr(mac, 'click', click)
-    if case == 'legacy':
+    if case in ('legacy', 'legacy_attempt'):
         # An older build unlinked the old row and persisted cleanup evidence.
         with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
             db.execute('DELETE FROM PlaylistEntity WHERE trackId=7')
+        if case == 'legacy_attempt':
+            with closing(store._connect()) as db, db:
+                db.execute("INSERT INTO removal_attempt VALUES ('library',7)")
         assert not reconcile(batch, store, lambda *_: pytest.fail())
         assert store.cleanup_pending()
         import json
@@ -509,7 +512,7 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
             evidence.pop('all_references', None)
             db.execute('UPDATE move_cleanup SET evidence=?', (json.dumps(evidence),))
     result = reconcile(batch, store)
-    if case in ('move','rename','protected','late','legacy'):
+    if case in ('move','rename','protected','late','legacy','legacy_attempt'):
         assert not result and store.status()['managed_missing'] == 0
         assert calls == [(500,300)] and not store.cleanup_pending()
         with closing(sqlite3.connect(cfg.engine_databases[0])) as db:

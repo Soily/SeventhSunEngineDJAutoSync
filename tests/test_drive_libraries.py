@@ -151,7 +151,9 @@ def test_move_unconfirmed_never_replayed(moved):
     assert 'unconfirmed' in reconcile(batch,store,lambda *_:'submitted')
     assert 'unconfirmed' in reconcile(batch,store,lambda *_:pytest.fail())
     execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
-    assert 'unconfirmed' in reconcile(batch,store,lambda *_:pytest.fail())
+    # Verified phase transition: queue cleanup rather than replay the old action.
+    assert reconcile(batch,store,lambda *_:pytest.fail()) == ''
+    assert store.cleanup_pending()
     execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
     execute(secondary, 'DELETE FROM Track WHERE id=7')
     assert reconcile(batch,store,lambda *_:pytest.fail())==''
@@ -265,8 +267,11 @@ def test_windows_move_collection_removal(moved, case, monkeypatch):
                 assert not db.execute('SELECT 1 FROM PlaylistEntity WHERE trackId=7').fetchone()
     elif case in ('uncertain', 'partial', 'replacement_lost'):
         assert 'unconfirmed' in result and len(calls) == 1
-        assert reconcile(batch, store, lambda *_: pytest.fail())
-        assert store.status()['managed_missing'] == 1
+        retry_result = reconcile(batch, store, lambda *_: pytest.fail())
+        if case == 'partial':
+            assert not retry_result and store.cleanup_pending()
+        else:
+            assert retry_result and store.status()['managed_missing'] == 1
     else:
         assert 'deferred' in result and not calls
     if case != 'replacement_lost':
@@ -288,6 +293,32 @@ def test_previously_unlinked_move_is_queued_and_cleaned(moved, monkeypatch):
     assert not reconcile(batch, store, collection)
     assert not store.cleanup_pending()
     assert batch.hierarchy().plan()[0]['correct'] == 1
+
+
+def test_recover_unconfirmed_legacy_move(moved, monkeypatch):
+    batch, store, primary, secondary = moved
+    monkeypatch.setattr('engine_dj_auto_sync.removal.time.sleep', lambda _: None)
+    with closing(store._connect()) as db, db:
+        db.execute("INSERT INTO removal_attempt VALUES ('drive',7)")
+    execute(primary, 'DELETE FROM PlaylistEntity WHERE listId=2')
+    assert reconcile(batch, store, lambda *_: pytest.fail('must not replay old action')) == ''
+    assert store.cleanup_pending()
+    with closing(store._connect()) as db:
+        assert db.execute('SELECT count(*) FROM removal_attempt').fetchone()[0] == 0
+        assert db.execute('SELECT submitted FROM move_cleanup').fetchone()[0] == 0
+
+    def collection(_, row):
+        assert row['cleanup'] and row['all_references'] and row['track_id'] == 7
+        assert row['replacement'] == ['drive', 8]
+        execute(primary, 'DELETE FROM PlaylistEntity WHERE trackId=7')
+        execute(secondary, 'DELETE FROM Track WHERE id=7')
+        return 'submitted'
+
+    assert reconcile(batch, store, collection) == ''
+    assert not store.cleanup_pending()
+    assert store.status()['managed_missing'] == 0
+    assert batch.hierarchy().plan()[0]['correct'] == 1
+    assert reconcile(batch, store, lambda *_: pytest.fail('already complete')) == ''
 
 
 @pytest.mark.parametrize('allow', [True, False])
