@@ -66,8 +66,9 @@ def click(pid, point, right=False):
         create = function('CGEventCreateMouseEvent', ptr, ptr, c.c_int, Point, c.c_int)
         post = function('CGEventPost', None, c.c_int, ptr)
         flags = function('CGEventSetFlags', None, ptr, c.c_uint64)
-        for kind in ((3, 4) if right else (1, 2)):
-            event = create(None, kind, Point(*point), int(right))
+        # Let Engine DJ update its hover target before the context click.
+        for kind in ((5, 3, 4) if right else (1, 2)):
+            event = create(None, kind, Point(*point), int(right and kind != 5))
             if not event:
                 raise RuntimeError('Cannot create pointer event.')
             flags(event, 0)
@@ -143,27 +144,50 @@ class Screen:
         if self.width < 950 or self.height < 630:
             raise ValueError('Enlarge Engine DJ.')
 
-    def read(self, region):
+    def recognize(self, raw, region):
         x, y, w, h = region
-        with tempfile.TemporaryDirectory() as tmp:
-            raw, scaled = Path(tmp)/'screen.png', Path(tmp)/'ocr.png'
-            digest = capture(region, raw)
-            subprocess.run(['sips', '-Z', str(min(4096, 4*max(w, h))), raw, '--out', scaled],
-                           check=True, timeout=10, stdout=subprocess.DEVNULL)
-            rows = json.loads(subprocess.check_output(
-                ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+        scaled = raw.with_name('ocr.png')
+        subprocess.run(['sips', '-Z', str(min(4096, 4*max(w, h))), raw, '--out', scaled],
+                       check=True, timeout=10, stdout=subprocess.DEVNULL)
+        rows = json.loads(subprocess.check_output(
+            ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
         for row in rows:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
-        return rows, (region, digest)
+        return rows
+
+    def read(self, region):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)/'screen.png'
+            digest = capture(region, raw)
+            return self.recognize(raw, region), (region, digest)
 
     def read_popup(self, region, previous):
+        """Wait for a stable panel and OCR that frame, never the underlying table."""
         from PySide6.QtGui import QImage
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp)/'popup.png'
-            if (region, capture(region, raw)) == previous:
-                raise ValueError('No new context menu detected.')
-            bounds = popup_bounds(QImage(str(raw)), region)
-        return self.read(bounds)
+            crop = Path(tmp)/'panel.png'
+            last = None
+            for attempt in range(10):
+                if attempt:
+                    time.sleep(.12)
+                view = (region, capture(region, raw))
+                if view == previous or view != last:
+                    last = view
+                    continue
+                image = QImage(str(raw))
+                bounds = popup_bounds(image, region)
+                if bounds == region:
+                    continue
+                x, y, w, h = region
+                left, top, width, height = bounds
+                sx, sy = image.width()/w, image.height()/h
+                panel = image.copy(round((left-x)*sx), round((top-y)*sy),
+                                   round(width*sx), round(height*sy))
+                if not panel.save(str(crop)):
+                    raise ValueError('Cannot isolate Engine DJ menu.')
+                return self.recognize(crop, bounds), view
+        raise ValueError(f'No stable Engine DJ context menu at {region}. No command selected.')
 
     def close_menu(self, view):
         self.verify(view)

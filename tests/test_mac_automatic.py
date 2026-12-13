@@ -198,3 +198,37 @@ def test_single_visible_selection():
             image.setPixelColor(x,y,QColor('#3d4a7c'))
     with pytest.raises(ValueError):
         check_selection(image,200,100)
+
+
+@pytest.mark.parametrize('scale', [1, 2])
+def test_popup_ocr_waits_for_panel_and_uses_same_frame(monkeypatch, scale):
+    from PySide6.QtGui import QImage, QColor, QPainter
+    from engine_dj_auto_sync.macos import removal
+    region = (575, 490, 330, 260)
+    frames = iter(['before', 'title', 'title', 'moving', 'menu', 'menu'])
+    def capture(area, path):
+        assert area == region
+        frame = next(frames)
+        image = QImage(330*scale, 260*scale, QImage.Format.Format_RGB32)
+        image.fill(QColor('#151515'))
+        painter = QPainter(image)
+        painter.scale(scale, scale)
+        if frame in ('menu', 'moving'):
+            painter.fillRect(0, 0, 176, 130, QColor('#444444'))
+        elif frame == 'title':
+            painter.fillRect(0, 0, 330, 16, QColor('#414c78'))
+        painter.end()
+        assert image.save(str(path))
+        return frame
+    def recognize(path, bounds):
+        assert bounds == (575, 490, 176, 130)
+        assert QImage(str(path)).width() == 176*scale
+        return ['Remove from Collection']
+    screen = removal.Screen.__new__(removal.Screen)
+    monkeypatch.setattr(removal, 'capture', capture)
+    monkeypatch.setattr(removal.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(screen, 'recognize', recognize)
+    assert screen.read_popup(region, (region, 'before')) == (['Remove from Collection'], (region, 'menu'))
+    frames = iter(['title']*10)
+    with pytest.raises(ValueError, match='No stable'):
+        screen.read_popup(region, (region, 'before'))

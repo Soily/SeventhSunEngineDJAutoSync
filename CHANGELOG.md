@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On macOS, move the pointer to the target before right-clicking and wait for a stable context menu. Read the command from the verified frame and reject captures showing only the track list.
+
 - Keep automatic imports running while a failed macOS menu check pauses removals.
 
 - On macOS, remove the old Collection record directly after a verified move or rename when only the old playlist references it. Recheck links before clicking and protect shared tracks.
