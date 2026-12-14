@@ -68,10 +68,11 @@ available to exit safely. Running the Windows installer requires Windows.
 #### macOS installer
 
 On macOS 14 or newer, install the package for your Mac and open **Seventh Sun
-Engine DJ AutoSync** from **Applications**. Set up your library and check the
-preview first. When you enable Automatic Sync, the dashboard reports which
-permission is needed before affecting Engine DJ. See the User Guide for
-Accessibility, Screen Recording, and System Events access. The package includes
+Engine DJ AutoSync** from **Applications**. The first launch guides you through
+Accessibility, Screen Recording, and System Events consent, then opens the
+library setup. AutoSync checks for new Accessibility and Screen Recording
+grants while the dialog is open. If a grant requires a restart, choose
+**Quit & Reopen**. The package includes
 Python, Qt, and the compiled Vision helper. The installer displays the user
 notice and open-source information. The installed license texts are in
 `Contents/Resources/licenses` inside the app bundle.
@@ -86,8 +87,7 @@ package into `dist/`. The task uses a separate build environment and requires
 native Python 3.12 or newer and the Xcode command-line tools. **Test Installer**
 builds the package, opens macOS Installer, and checks the installed version and
 runtime when you close Installer. To test permissions, open the installed app
-from Applications and try Automatic Sync with a test library. The equivalent
-build commands are:
+from Applications. The equivalent build commands are:
 
 ```sh
 python3.13 -m venv .venv-macos-package
