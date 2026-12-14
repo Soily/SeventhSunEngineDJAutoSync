@@ -132,12 +132,65 @@ function Find-ScrollOverlap($before,$after) {
     for ($i=1; $i -lt $ordered.Count; $i++) {
         if ($ordered[$i].New.Y -le $ordered[$i-1].New.Y) { return $null }
     }
-    return [pscustomobject]@{First=$ordered[0].New; Last=$ordered[-1].New}
+    return [pscustomobject]@{First=$ordered[0].New; Last=$ordered[-1].New; Delta=$best[0].Delta}
 }
 function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
     if (@($rows).Count -eq 0) { throw 'No readable playlist rows for scrolling.' }
     [SssAutoDrop]::ScrollTree($enginePid,$rows[[int][Math]::Floor($rows.Count/2)].Point,$delta)
     return @(Read-OcrRows $enginePid)
+}
+# Learn the real wheel displacement (including Qt/Windows scroll settings).
+# Aim for a page with several overlapping rows, not an arbitrary number of lines.
+function Get-PageNotches($rows,$overlap,[int]$used,[int]$maximum=4) {
+    if ($null -eq $overlap -or $rows.Count -lt 6 -or $overlap.Delta -le 3) { return 1 }
+    $span = $rows[-1].Y-$rows[0].Y
+    $pitch = $span/[double]($rows.Count-1)
+    $distance = $span-[Math]::Max(4*$pitch,$span*0.25)
+    return [int][Math]::Max(1,[Math]::Min($maximum,[Math]::Floor($distance*$used/$overlap.Delta)))
+}
+function Get-PageOverlap($before,$after,[int]$direction) {
+    if ($direction -lt 0) { return Find-ScrollOverlap $before $after }
+    return Find-ScrollOverlap $after $before
+}
+function Scroll-TreePage([int]$enginePid,$rows,[int]$direction,$state) {
+    $used = [int]$state.Notches
+    $next = @(Scroll-Tree $enginePid $rows ($direction*$used))
+    if (Same-TreeView $rows $next) {
+        # A first capture may still contain the previous frame during a redraw.
+        Start-Sleep -Milliseconds 300
+        $next = @(Read-OcrRows $enginePid)
+        if (Same-TreeView $rows $next) {
+            # Retry a single physical wheel step before declaring an endpoint.
+            $next = @(Scroll-Tree $enginePid $next $direction)
+            if (Same-TreeView $rows $next) {
+                Start-Sleep -Milliseconds 300
+                $next = @(Read-OcrRows $enginePid)
+            }
+            $used = 1
+        }
+    }
+    if (Same-TreeView $rows $next) { $state.Notches=1; return $next }
+    $overlap = Get-PageOverlap $rows $next $direction
+    if ($used -gt 1 -and $null -eq $overlap) {
+        # Recover an unexpectedly large jump in single wheel steps. Do not
+        # infer continuity from an unrelated page. Reduce speed for this pass.
+        $state.Maximum = 1
+        for ($j=0; $j -lt $used; $j++) {
+            $next = @(Scroll-Tree $enginePid $next (-$direction))
+            if (Same-TreeView $rows $next) {
+                $next = @(Scroll-Tree $enginePid $next $direction)
+                break
+            }
+            $overlap = Get-PageOverlap $rows $next $direction
+            if ($null -ne $overlap) { break }
+        }
+        # If OCR cannot establish continuity even at single-step speed, the
+        # existing branch validator decides whether this target needs it.
+        $state.Notches = 1
+        return $next
+    }
+    $state.Notches = Get-PageNotches $rows $overlap $used $state.Maximum
+    return $next
 }
 function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$directions=@(120,-120)) {
     $rows = @(Read-OcrRows $enginePid)
@@ -147,9 +200,10 @@ function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$di
     # A title proved unique in the database does not require continuous OCR
     # of unrelated sibling labels. Search exact names, not approximate ones.
     foreach ($direction in $directions) {
+        $scrollState = @{Notches=1; Maximum=4}
         for ($i=0; $i -lt $limit; $i++) {
             $previous = $rows
-            $rows = @(Scroll-Tree $enginePid $rows $direction)
+            $rows = @(Scroll-TreePage $enginePid $rows $direction $scrollState)
             $hit = @($rows | Where-Object {$_.Name -ceq $name -or $_.Raw -ceq $name})
             if ($hit.Count -eq 1) { return $hit[0] }
             if ($hit.Count -gt 1) { throw "Ambiguous visible playlist: $name" }
@@ -264,6 +318,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         throw "Could not establish direct-child indentation of $($parent.Name)."
     }
     $last = $parent
+    $scrollState = @{Notches=1; Maximum=4}
     for ($i=0; $i -lt $limit; $i++) {
         foreach ($row in $after) {
             if ($row.Y-$last.Y -gt $pitch*1.55) { throw 'Unreadable row in playlist path; no delivery.' }
@@ -277,7 +332,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         # After the parent scrolls out, the entire traversed viewport is in the branch.
         if ($i -gt 0) { $before = @($rows | Where-Object {$_.Y -ge $pageStartY -and $_.Y -le $last.Y}) }
         $previous = $rows
-        $rows = @(Scroll-Tree $enginePid $rows -120)
+        $rows = @(Scroll-TreePage $enginePid $rows -120 $scrollState)
         if (Same-TreeView $previous $rows) { break }
         $overlap = Find-ScrollOverlap $before $rows
         if ($null -eq $overlap) {

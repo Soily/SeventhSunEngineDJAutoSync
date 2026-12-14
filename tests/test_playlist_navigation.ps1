@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -131,4 +131,66 @@ function Read-OcrRows([int]$enginePid) {
 $rejected = $false
 try { $null = Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected = $_.Exception.Message -like '*direct-child indentation*' }
 Assert-True $rejected 'Do not infer depth from another branch or a grandchild'
+# Simulate a long list, three rows per wheel notch, with 17 visible rows.
+# Exercise the real search in both directions and ensure the first search
+# reaches an entry near the end without reversing or reading every notch.
+$script:treePosition=0; $script:wheelCalls=0; $script:fastCalls=0
+$script:directionsSeen=@()
+function Read-OcrRows([int]$enginePid) {
+    for ($i=0; $i -lt 17; $i++) { New-Row ('Artist {0:D3}' -f ($script:treePosition+$i)) 60 (100+20*$i) }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    $script:directionsSeen += [Math]::Sign($delta)
+    if ([Math]::Abs($delta) -gt 120) { $script:fastCalls++ }
+    $script:treePosition = [int][Math]::Max(0,[Math]::Min(239,$script:treePosition-3*($delta/120)))
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-UniqueTreeRow 1 'Artist 250' 600 @(-120,120)
+Assert-True ($hit.Name -ceq 'Artist 250' -and $script:fastCalls -gt 0 -and $script:wheelCalls -lt 35 -and $script:directionsSeen -notcontains 1) 'Reach end of a 256-row list using overlapping pages without reversing'
+$script:wheelCalls=0; $script:fastCalls=0; $script:directionsSeen=@()
+$hit=Find-UniqueTreeRow 1 'Artist 005' 600 @(120,-120)
+Assert-True ($hit.Name -ceq 'Artist 005' -and $script:fastCalls -gt 0 -and $script:wheelCalls -lt 35 -and $script:directionsSeen -notcontains -1) 'Adaptive pages also work upward'
+# Simulate a stale first frame after a wheel event; the next read is fresh.
+$script:treePosition=0
+$script:wheelCalls=0
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    $script:treePosition += 3
+    return $rows
+}
+$state=@{Notches=1;Maximum=4}
+$next=@(Scroll-TreePage 1 @(Read-OcrRows 1) -120 $state)
+Assert-True ($next[0].Name -ceq 'Artist 003' -and $script:wheelCalls -eq 1 -and $state.Notches -gt 1) 'Re-read stale scroll frame without reversing or sending a second wheel event'
+# Unexpected wheel acceleration: a fast step jumps beyond the old viewport.
+$script:treePosition=0
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $step = if ([Math]::Abs($delta) -gt 120) { 21 } else { 6 }
+    $script:treePosition = [int][Math]::Max(0,$script:treePosition-[Math]::Sign($delta)*$step)
+    return @(Read-OcrRows $enginePid)
+}
+$state=@{Notches=3;Maximum=4}
+$before=@(Read-OcrRows 1)
+$next=@(Scroll-TreePage 1 $before -120 $state)
+Assert-True ($null -ne (Find-ScrollOverlap $before $next) -and $state.Notches -eq 1 -and $state.Maximum -eq 1) 'Recover a large wheel jump with overlapping single steps'
+# Nonunique names must remain inside the proven branch during fast scrolling.
+$script:treePosition=0; $script:wheelCalls=0; $script:fastCalls=0
+function Read-OcrRows([int]$enginePid) {
+    for ($i=0; $i -lt 17; $i++) {
+        $index=$script:treePosition+$i
+        if ($index -eq 0) { New-Row 'Parent' 40 (100+20*$i) }
+        else { New-Row ('Artist {0:D3}' -f $index) 60 (100+20*$i) }
+    }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    if ([Math]::Abs($delta) -gt 120) { $script:fastCalls++ }
+    $script:treePosition = [int][Math]::Max(0,[Math]::Min(240,$script:treePosition-3*($delta/120)))
+    return @(Read-OcrRows $enginePid)
+}
+$parent=New-Row 'Parent' 40 100
+$parentNode=[pscustomobject]@{children=@(1..256 | ForEach-Object {'Artist {0:D3}' -f $_})}
+$child=[pscustomobject]@{name='Artist 250';unique=$false}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 600
+Assert-True ($hit.Name -ceq 'Artist 250' -and $script:fastCalls -gt 0 -and $script:wheelCalls -lt 35) 'Accelerate long nonunique child searches within the confirmed branch'
 Write-Host 'Playlist navigation tests passed.'
