@@ -102,4 +102,33 @@ $nodes = @([pscustomobject]@{name='AutoSync Test';unique=$true;children=@('House
            [pscustomobject]@{name='Techno';unique=$false})
 $hit = Find-HierarchyTarget 1 $nodes 5
 Assert-True ($hit.Y -eq 180) 'Resolve Techno inside AutoSync Test despite identical title in Other'
+# A misread first sibling must not block a verified, scrollable branch.
+$parent = New-Row 'Parent' 40 100
+$parentNode = [pscustomobject]@{children=@('First artist','Second artist','Third artist','Fourth artist','Target')}
+$child = [pscustomobject]@{name='Target';unique=$false}
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'F1rst artlst' 60 120
+    New-Row 'Second artist' 61 140
+    New-Row 'Third artist' 60 160
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    New-Row 'Second artist' 60 100
+    New-Row 'Third artist' 61 120
+    New-Row 'Fourth artist' 60 140
+    New-Row 'Target' 60 160
+}
+$hit = Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Name -ceq 'Target') 'Misread first sibling does not block scrolling within a verified branch'
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'Misread' 60 120
+    New-Row 'Target' 80 140
+    New-Row 'Other parent' 40 160
+    New-Row 'Second artist' 60 180
+    New-Row 'Target' 60 200
+}
+$rejected = $false
+try { $null = Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected = $_.Exception.Message -like '*direct-child indentation*' }
+Assert-True $rejected 'Do not infer depth from another branch or a grandchild'
 Write-Host 'Playlist navigation tests passed.'

@@ -238,15 +238,32 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         $parent = $parentHits[0]; $after = @($rows | Where-Object {$_.Y -gt $parent.Y})
     }
     if ($after.Count -eq 0) { throw "Expanded parent has no readable children: $($parent.Name)" }
-    # The first visible row immediately after an expanded parent must be a known direct child.
+    # Infer direct-child depth from the visible branch, not from the OCR
+    # spelling of its first sibling. Stop at the next parent-level row.
     $gaps = @($(for($j=1;$j -lt $rows.Count;$j++){ $rows[$j].Y-$rows[$j-1].Y }) | Where-Object {$_ -gt 0} | Sort-Object)
     if ($gaps.Count -eq 0) { throw 'Cannot determine playlist row spacing.' }
     $pitch = $gaps[[int][Math]::Floor(($gaps.Count-1)/2)]
     $first = $after[0]
-    if ($first.X -le $parent.X+3 -or $first.Y-$parent.Y -gt $pitch*1.55 -or $parentNode.children -cnotcontains $first.Name) {
+    if ($first.X -le $parent.X+3 -or $first.Y-$parent.Y -gt $pitch*1.55) {
         throw "Could not establish direct-child indentation of $($parent.Name)."
     }
-    $depthX = $first.X; $last = $parent
+    $branch = @()
+    $previousRow = $parent
+    foreach ($row in $after) {
+        if ($row.X -le $parent.X+3 -or $row.Y-$previousRow.Y -gt $pitch*1.55) { break }
+        $branch += $row
+        $previousRow = $row
+    }
+    $depthX = ($branch | Measure-Object -Property X -Minimum).Minimum
+    # A recognized database child at the shallowest visible indentation
+    # confirms the level even if unrelated siblings are misread by OCR.
+    $known = @($branch | Where-Object {
+        [Math]::Abs($_.X-$depthX) -le 3 -and $parentNode.children -contains $_.Name
+    })
+    if (!$known.Count -or [Math]::Abs($first.X-$depthX) -gt 3) {
+        throw "Could not establish direct-child indentation of $($parent.Name)."
+    }
+    $last = $parent
     for ($i=0; $i -lt $limit; $i++) {
         foreach ($row in $after) {
             if ($row.Y-$last.Y -gt $pitch*1.55) { throw 'Unreadable row in playlist path; no delivery.' }
