@@ -61,9 +61,18 @@ class LibraryStore:
                 uuid TEXT, track INTEGER, evidence TEXT NOT NULL, submitted INTEGER DEFAULT 0,
                 PRIMARY KEY(uuid,track))""")
 
+            db.execute("""CREATE TABLE IF NOT EXISTS folder_cleanup (
+                uuid TEXT, playlist INTEGER, evidence TEXT NOT NULL, action TEXT,
+                PRIMARY KEY(uuid,playlist))""")
+
+    def folder_cleanup_pending(self):
+        with closing(self._connect()) as db:
+            return bool(db.execute('SELECT 1 FROM folder_cleanup LIMIT 1').fetchone())
+
     def cleanup_pending(self):
         with closing(self._connect()) as db:
-            return bool(db.execute('SELECT 1 FROM move_cleanup LIMIT 1').fetchone())
+            return bool(db.execute('SELECT 1 FROM move_cleanup LIMIT 1').fetchone() or
+                        db.execute('SELECT 1 FROM folder_cleanup LIMIT 1').fetchone())
 
     def activity(self, operation, detail, seconds=0):
         with closing(self._connect()) as db, db:

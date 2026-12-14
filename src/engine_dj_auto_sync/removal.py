@@ -174,6 +174,7 @@ def refresh_managed_scope(batch, store, now=None):
 
 
 def native_remove(batch, row):
+    batch.removal_preflight_safe = False
     if isinstance(batch.mapper, PosixPathMapper):
         from .macos.removal import remove
         return remove(batch, row)
@@ -255,7 +256,7 @@ def probe_payload():
     print(search_payload(target))
 
 
-def guarded_cleanup(command, batch, row, flags):
+def guarded_cleanup(command, batch, row, flags, *, group_validator=None):
     """Check the live databases again when the native menu or dialog is ready."""
     with tempfile.TemporaryDirectory() as directory:
         guard = Path(directory)
@@ -272,7 +273,10 @@ def guarded_cleanup(command, batch, row, flags):
                         if (guard/stage).exists() and not reply.exists():
                             try:
                                 validator = validate_direct_move if isinstance(row, dict) and row.get('direct_collection') else validate_cleanup
-                                validator(batch, row, check_idle=False)
+                                if group_validator is not None:
+                                    group_validator()
+                                else:
+                                    validator(batch, row, check_idle=False)
                                 answer = 'ok'
                             except (OSError, ValueError) as exc:
                                 batch.log.warning('Cleanup cancelled: %s', exc)
@@ -312,6 +316,7 @@ def invoke(batch, row):
                       expected_size=row['size'],
                       expected_ticks=str(row['modified_ns'] // 100 + 116444736000000000))
     if not target or not batch.can_submit():
+        batch.removal_preflight_safe = True
         batch.log.warning('No unique search target or desktop no longer idle.')
         return 'deferred'
     script = Path(__file__).parent/'windows'/'RemoveTrack.ps1'
@@ -508,7 +513,7 @@ def reconcile_move(batch, store, row, h, deliver):
     return ''
 
 
-def reconcile(batch, store, deliver=native_remove):
+def reconcile(batch, store, deliver=native_remove, *, group_deliver=None):
     cfg = batch.cfg
     if not cfg.remove_missing or not batch.can_submit():
         return ''
@@ -517,7 +522,16 @@ def reconcile(batch, store, deliver=native_remove):
             return 'Pending import verification'
         note = ''
         h = None
-        for row, reason in candidates(store, cfg):
+        pending = list(candidates(store, cfg))
+        reserved = set()
+        if deliver is native_remove or group_deliver is not None:
+            from .folder_removal import reconcile_folders, native_deliver
+            attempted, note, reserved = reconcile_folders(batch, store, pending, group_deliver or native_deliver)
+            if attempted:
+                return note
+        for row, reason in pending:
+            if (row['database_uuid'], row['track_id']) in reserved:
+                continue
             if not batch.can_submit():
                 return 'Waiting for an idle automatic session'
             if reason and row['submitted'] is None and 'move_to' not in row.keys():
@@ -555,7 +569,10 @@ def reconcile(batch, store, deliver=native_remove):
                 if result.startswith('deferred'):
                     with closing(store._connect()) as db, db:
                         db.execute('DELETE FROM removal_attempt WHERE uuid=? AND track=?', identity)
-                    return 'Removal ' + result if ':' in result else 'Removal deferred • check Engine DJ and log'
+                    note = 'Removal ' + result if ':' in result else 'Removal deferred • check Engine DJ and log'
+                    if getattr(batch, 'removal_preflight_safe', False) and not getattr(batch, 'removal_hold', None):
+                        continue
+                    return note
                 if result == 'submitted':
                     # Engine DJ commits Track and PlaylistEntity changes asynchronously.
                     for _ in range(8):

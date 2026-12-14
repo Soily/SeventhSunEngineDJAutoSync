@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Group complete missing mirror playlist branches by verified database IDs, paths and source ownership, independently of track captions. Submit one Collection action per whole branch and remove its verified empty playlist branch separately. Journal both actions and preserve mixed or foreign memberships. On macOS, scope individual deletion to its original playlist rather than requiring globally unique titles. Native desktop validation remains required.
+
 - Recognize a space replacing the final filename extension dot in macOS OCR only against a verified database title scope. Reject collisions, unexpected row counts and low confidence; retain native removal checks.
 
 - Add macOS removal failure diagnostics with exact call site, failed move or submission condition, and changed capture bounds. Keep native removal verification and retry behavior unchanged.

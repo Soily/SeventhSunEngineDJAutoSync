@@ -139,14 +139,33 @@ def ensure_identity(batch, row, probe=False):
             or identity not in h.primary.members or len(matches) != 1
             or matches[0].identity != identity or matches[0].size != row['size']):
         raise ValueError('Track identity or membership changed.')
-    target = search_target(batch.cfg, batch.mapper, row)
-    if not target or target['filename'] != Path(row['path']).name:
-        raise ValueError('Track title, filename or path is ambiguous.')
+    # The DB identity and full path above authorize removal. A caption is
+    # only a UI locator, not a global metadata search query.
+    title = dict(track_title_scope(batch)).get(identity, '')
+    if not title or not title.isprintable():
+        raise ValueError('Track has no usable display caption.')
     if not probe:
         reason = check_source(batch, row)
         if reason or not batch.cfg.remove_missing or not batch.can_submit():
             raise ValueError(reason or 'Automatic removal paused or desktop in use.')
-    return target['title']
+    return title
+
+
+def deletion_playlist(batch, row):
+    """Prefer the actual source playlist over a global Collection lookup."""
+    h = batch.hierarchy()
+    root = row['source_root']
+    if root not in h.base:
+        raise ValueError('Source no longer configured.')
+    paths = batch.mapper.paths
+    parent = paths.dirname(batch.mapper.comparison_key(row['path']))
+    rel = paths.relpath(parent, root)
+    dest = list(h.base[root]) + ([] if rel == '.' else rel.split(paths.sep))
+    pid = h.resolve(dest)
+    identity = (row['database_uuid'], row['track_id'])
+    if pid is not None and pid != h.root and identity in h.primary.memberships.get(pid, set()):
+        return pid, h.navigation(dest)
+    return None, None
 
 
 def click(pid, point, right=False):
@@ -412,6 +431,7 @@ class Screen:
                 key code 53
             end tell"""], check=True, timeout=5)
         time.sleep(.25)
+        self.menu_active = False
 
     def verify_selection(self, header, point):
         from PySide6.QtGui import QImage
@@ -662,9 +682,11 @@ def inspect_row(screen, point, view, header, command_text, live, probe, *, direc
     if any(menu_label_key(r['text']) == command_text.casefold() for r in before):
         raise ValueError('Close the existing menu first.')
     screen.verify(view)
+    screen.menu_active = True
     click(screen.pid, point, right=True)
     time.sleep(.4)
     menu, view = screen.read_popup(menu_region, previous)
+    screen.menu_view = view
     if probe:
         print('Menu region:', [r['text'] for r in menu], flush=True)
     try:
@@ -717,6 +739,8 @@ def recheck_files(batch, row):
 
 def remove(batch, row):
     submitted = False
+    screen = None
+    batch.removal_preflight_safe = False
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
             if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
@@ -747,11 +771,15 @@ def remove(batch, row):
             else:
                 title = ensure_identity(batch, row)
                 screen = Screen()
-                playlist_id = None
-                scope = track_title_scope(batch)
-                command, view = open_menu(screen, title, scope=scope)
-                if ensure_identity(batch, row) != title:
-                    raise ValueError('Track title changed.')
+                playlist_id, navigation = deletion_playlist(batch, row)
+                scope = track_title_scope(batch, playlist_id)
+                if navigation:
+                    command, view = open_menu(screen, title, playlist=navigation[-1]['name'],
+                                              direct=True, scope=scope, navigation=navigation)
+                else:
+                    command, view = open_menu(screen, title, scope=scope)
+                if ensure_identity(batch, row) != title or deletion_playlist(batch, row) != (playlist_id, navigation):
+                    raise ValueError('Track identity or original playlist changed.')
                 recheck_files(batch, row)
             if track_title_scope(batch, playlist_id) != scope:
                 raise ValueError('Title scope changed.')
@@ -763,7 +791,14 @@ def remove(batch, row):
             return 'submitted'
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         if not submitted:
-            batch.removal_hold = str(exc)
+            if screen is not None and getattr(screen, 'menu_active', False):
+                try:
+                    if getattr(screen, 'menu_view', None) is None:
+                        raise ValueError('Unverified open menu.')
+                    screen.close_menu(screen.menu_view)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                    batch.removal_hold = str(exc)
+            batch.removal_preflight_safe = not getattr(screen, 'menu_active', False)
         batch.log.warning('Mac removal: %s', exc, exc_info=True)
         return 'unconfirmed' if submitted else 'deferred: ' + str(exc)
 

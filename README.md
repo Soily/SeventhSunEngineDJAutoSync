@@ -205,11 +205,25 @@ and move detection. This also applies to an existing configuration without
 these fields. Set `remove_missing` to false to monitor only missing records
 while continuing imports. Native removal runs in Automatic Sync with automatic
 import enabled, after a complete scan and successful import check. It requires
-an idle Windows desktop and the same primary library, root playlist and
-managed track identity. It checks at most one submitted removal per cycle.
+an idle interactive desktop and the same primary library, root playlist and
+managed track identity. It submits at most one removal command per cycle,
+which may cover a complete playlist branch.
 Collection removal can affect every playlist referencing that track.
 
-On Windows the worker searches by unique title. For Qt views without an
+For a deleted directory whose entire mirrored playlist branch contains only verified
+managed missing tracks, AutoSync groups all track identities independently of their
+captions. It selects the complete playlist (including descendants), submits one
+Remove from Collection command and verifies every Track and PlaylistEntity identity
+across configured libraries. Only then does it remove the verified empty playlist
+branch. If the directory still exists, a complete missing group can be removed while
+retaining the playlist. Both operations are journaled before submission; unconfirmed
+commands are not blindly repeated. Live or unmanaged branch members prevent group
+selection. On macOS the target must be visible after expanding its ancestors and
+unambiguous; individual deletion uses the original verified playlist scope where
+available. Mixed playlists still use individual removal; duplicate captions within
+that scope may require review. Native group delivery needs desktop validation.
+
+For individual removal on Windows the worker searches by unique title. For Qt views without an
 accessible edit, it uses the library filter as a position reference. It checks
 the search text and single-result Collection footer. The database check rejects
 other tracks matching the title in their title, filename, artist or path.

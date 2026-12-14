@@ -124,7 +124,7 @@ def test_removal_failure_logs_traceback_without_submitting(monkeypatch, caplog):
     monkeypatch.setattr(removal, 'click', click)
     batch = SimpleNamespace(log=logging.getLogger('test-removal'))
     assert removal.remove(batch, {}) == 'deferred: example identity failure'
-    assert batch.removal_hold == 'example identity failure'
+    assert batch.removal_preflight_safe and not getattr(batch, 'removal_hold', None)
     click.assert_not_called()
     assert 'Traceback' in caplog.text and 'ensure_identity' in caplog.text
 

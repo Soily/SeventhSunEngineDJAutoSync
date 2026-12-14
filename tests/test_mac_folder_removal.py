@@ -1,0 +1,52 @@
+"""Exercise native group command sequencing without a real desktop."""
+from contextlib import nullcontext
+import logging
+from types import SimpleNamespace
+import pytest
+from engine_dj_auto_sync.macos import folder_removal as ui
+
+
+def label(text,point):
+    return dict(text=text,point=point,confidence=1)
+
+
+@pytest.mark.parametrize('kind,count', [('tracks',26),('playlist',0)])
+@pytest.mark.parametrize('changed',[False,True])
+def test_native_delivery_validates_before_exact_command(monkeypatch,kind,count,changed):
+    events=[]
+    screen=SimpleNamespace(x=0,y=30,width=1920,height=960,pid=1,bounds=(1,0,30,1920,960),verify=lambda view:None,read=lambda _:None)
+    batch=SimpleNamespace(log=logging.getLogger('native-folder-test'))
+    def validate(*args,**kwargs):
+        events.append('validate')
+        if changed and kwargs.get('scan',True): raise ValueError('Membership changed')
+    monkeypatch.setattr(ui,'batch_lock',lambda _:nullcontext())
+    monkeypatch.setattr(ui,'validate_action',validate)
+    monkeypatch.setattr(ui.ui,'Screen',lambda:screen)
+    monkeypatch.setattr(ui,'expand_to',lambda *args:(dict(point=(120,435)),'sidebar'))
+    monkeypatch.setattr(ui.ui,'click',lambda pid,point,**kw:events.append(point))
+    monkeypatch.setattr(ui,'verify_footer',lambda *args:'footer')
+    monkeypatch.setattr(ui,'table_rows',lambda *args:((300,250),[(320,280),(320,310)],'table'))
+    monkeypatch.setattr(ui,'select_all',lambda *args:events.append('select_all'))
+    monkeypatch.setattr(ui,'verify_selected',lambda *args:events.append('selection'))
+    monkeypatch.setattr(ui.time,'sleep',lambda _:None)
+    menu=([label('Remove from Playlist',(600,300)),label('Remove from Collection',(600,325))] if kind=='tracks' else [label('Rename',(600,300)),label('Remove',(600,325)),label('Export',(600,350))])
+    monkeypatch.setattr(ui,'open_popup',lambda *args:(menu,'popup'))
+    result=ui.deliver(batch,{},dict(kind=kind,count=count,navigation=[dict(name='Album')]))
+    if changed:
+        assert result.startswith('deferred') and (600,325) not in events
+    else:
+        assert result=='submitted' and events[-2:]==['validate',(600,325)]
+        assert events.count((600,325))==1
+        assert events.count('select_all')==(kind=='tracks')
+
+
+def test_footer_requires_exact_count():
+    screen=SimpleNamespace(x=0,y=30,width=1920,height=960,read=lambda _:([label('Album (1,200 Tracks)',(800,970))],'footer'),verify=lambda _:None)
+    assert ui.verify_footer(screen,'Album',1200)=='footer'
+    with pytest.raises(ValueError): ui.verify_footer(screen,'Album',1199)
+    with pytest.raises(ValueError): ui.verify_footer(screen,'Other',1200)
+
+
+def test_collection_command_not_playlist_command():
+    assert ui.track_command([label('Remove from Playlist',(600,300)),label('Remove from Collection',(600,325))])==(600,325)
+    with pytest.raises(ValueError): ui.track_command([label('Remove from Playlist',(600,300))])
