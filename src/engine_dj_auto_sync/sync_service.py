@@ -100,7 +100,19 @@ class SyncService:
                               self.log, native_delivery(self.log), can_submit=self.can_submit)
 
     def can_submit(self):
-        return not self.stop_event.is_set() and self.config.auto_import and self.runtime.mode() == 'automatic' and self.ready()
+        # Keep the existing submission conditions and their short-circuit order,
+        # but record the actual condition that rejected this operation.
+        if self.stop_event.is_set():
+            reason = 'Service stopping.'
+        elif not self.config.auto_import:
+            reason = 'Automatic import disabled.'
+        else:
+            mode = self.runtime.mode()
+            reason = f'Current mode: {mode}.' if mode != 'automatic' else self.block_reason()
+        if reason is not None:
+            self.log.info('Submission deferred: %s', reason)
+            return False
+        return True
 
     def cycle(self):
         if self.stop_event.is_set():

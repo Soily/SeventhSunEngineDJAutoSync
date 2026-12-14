@@ -34,8 +34,10 @@ def desktop_block_reason(idle_seconds):
             return 'Accessibility permission required for the local AutoSync session.'
         if not api.CGPreflightScreenCaptureAccess():
             return 'Screen Recording permission required for the local AutoSync session.'
-        if api.CGEventSourceSecondsSinceLastEventType(1, 0xffffffff) < idle_seconds:
-            return 'Recent keyboard or mouse input; import deferred.'
+        elapsed = api.CGEventSourceSecondsSinceLastEventType(1, 0xffffffff)
+        if elapsed < idle_seconds:
+            return (f'Recent keyboard or mouse input; import deferred. '
+                    f'Idle {elapsed:.3f}s, required {idle_seconds}s.')
     except (AttributeError, OSError) as exc:
         return f'Cannot check Mac desktop: {exc}'
     return None

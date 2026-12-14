@@ -274,6 +274,44 @@ def popup_bounds(image, region):
     return (x+left,y+top,right-left,end-top)
 
 
+def frame_delta(before, after, width, height):
+    """Return the number and bounding rectangle of differing RGBA pixels."""
+    stride = width * 4
+    if width <= 0 or height <= 0 or len(before) != stride * height or len(after) != len(before):
+        raise ValueError('Incompatible diagnostic pixel buffers.')
+    changed = 0
+    left, top, right, bottom = width, height, 0, 0
+    for y in range(height):
+        start = y * stride
+        a, b = before[start:start+stride], after[start:start+stride]
+        if a == b:
+            continue
+        for x in range(width):
+            i = x * 4
+            if a[i:i+4] != b[i:i+4]:
+                changed += 1
+                left, top = min(left, x), min(top, y)
+                right, bottom = max(right, x+1), max(bottom, y+1)
+    return changed, (left, top, right-left, bottom-top) if changed else None
+
+
+def describe_frame_delta(previous, current):
+    """Diagnostic only: retain neither screenshot nor OCR text in the log."""
+    from PySide6.QtGui import QImage
+    a, b = QImage.fromData(previous), QImage(str(current))
+    if a.isNull() or b.isNull():
+        return 'diagnostic image unavailable'
+    size_a, size_b = (a.width(), a.height()), (b.width(), b.height())
+    if size_a != size_b:
+        return f'capture size changed from {size_a} to {size_b}'
+    a = a.convertToFormat(QImage.Format.Format_RGBA8888)
+    b = b.convertToFormat(QImage.Format.Format_RGBA8888)
+    width, height = size_a
+    count, bounds = frame_delta(bytes(a.constBits()), bytes(b.constBits()), width, height)
+    return (f'changed_pixels={count}/{width*height}, pixel_bounds={bounds}, '
+            f'capture_size={size_a}')
+
+
 class Screen:
     def __init__(self):
         subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
@@ -295,12 +333,23 @@ class Screen:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
         return rows
 
+    def remember_frame(self, view, raw):
+        # Frames are held in memory only for this removal operation, so a failed
+        # verification can identify the changed area without writing screenshots
+        # to a persistent diagnostics directory.
+        if not hasattr(self, '_frames'):
+            self._frames = {}
+        data = raw.read_bytes()
+        self._frames[view] = data
+        return data
+
     def read(self, region):
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp)/'screen.png'
             digest = capture(region, raw)
-            self._last_frame = ((region, digest), raw.read_bytes())
-            return self.recognize(raw, region), (region, digest)
+            view = (region, digest)
+            self._last_frame = (view, self.remember_frame(view, raw))
+            return self.recognize(raw, region), view
 
     def read_popup(self, region, previous):
         """Wait for a stable panel and OCR that frame, never the underlying table."""
@@ -331,6 +380,7 @@ class Screen:
                                    round(width*sx), round(height*sy))
                 if not panel.save(str(crop)):
                     raise ValueError('Cannot isolate Engine DJ menu.')
+                self.remember_frame(view, raw)
                 return self.recognize(crop, bounds), view
         raise ValueError(f'No stable Engine DJ context menu at {region}. No command selected.')
 
@@ -355,17 +405,47 @@ class Screen:
     def verify(self, view):
         region, digest = view
         with tempfile.TemporaryDirectory() as tmp:
-            if window() != self.bounds or capture(region, Path(tmp)/'check.png') != digest:
-                raise ValueError('Engine DJ view changed.')
+            current = window()
+            if current != self.bounds:
+                raise ValueError(f'Engine DJ view changed: window identity or geometry; '
+                                 f'expected={self.bounds}, current={current}, region={region}.')
+            raw = Path(tmp)/'check.png'
+            if capture(region, raw) != digest:
+                previous = getattr(self, '_frames', {}).get(view)
+                detail = 'original diagnostic frame unavailable'
+                if previous is not None:
+                    try:
+                        detail = describe_frame_delta(previous, raw)
+                    except Exception as exc:
+                        # Diagnostics must not change the original rejection.
+                        detail = f'pixel diagnostic unavailable ({type(exc).__name__})'
+                raise ValueError(f'Engine DJ view changed: capture checksum mismatch; '
+                                 f'region={region}; {detail}.')
 
 
 def verified_playlist(batch, row):
     plan = row['move_target']
     h = batch.hierarchy()
-    if (not batch.cfg.detect_moves or not batch.cfg.remove_missing or not batch.can_submit()
-            or h.root != row['root_id'] or h.primary.uuid.lower() != (row['primary_uuid'] or row['database_uuid'])
-            or move_plan(batch, h, row) != plan):
-        raise ValueError('Move target or automatic session changed.')
+    if not batch.cfg.detect_moves:
+        raise ValueError('Move target verification: move detection disabled.')
+    if not batch.cfg.remove_missing:
+        raise ValueError('Move target verification: managed removal disabled.')
+    if not batch.can_submit():
+        raise ValueError('Move target verification: automatic session cannot submit (see Submission deferred).')
+    if h.root != row['root_id']:
+        raise ValueError('Move target verification: configured playlist root changed.')
+    if h.primary.uuid.lower() != (row['primary_uuid'] or row['database_uuid']):
+        raise ValueError('Move target verification: primary database identity changed.')
+    current_plan = move_plan(batch, h, row)
+    if current_plan != plan:
+        if isinstance(current_plan, dict):
+            fields = sorted(key for key in current_plan.keys() | plan.keys()
+                            if current_plan.get(key) != plan.get(key) or
+                            (key in current_plan) != (key in plan))
+            detail = f'changed fields={fields}'
+        else:
+            detail = f'plan unavailable: {current_plan}'
+        raise ValueError(f'Move target verification: move plan changed; {detail}.')
     node = plan['navigation'][-1]
     name = node['name']
     key = label_key(name)
@@ -664,7 +744,7 @@ def remove(batch, row):
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         if not submitted:
             batch.removal_hold = str(exc)
-        batch.log.warning('Mac removal: %s', exc)
+        batch.log.warning('Mac removal: %s', exc, exc_info=True)
         return 'unconfirmed' if submitted else 'deferred: ' + str(exc)
 
 
