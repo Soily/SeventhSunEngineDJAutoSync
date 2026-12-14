@@ -76,8 +76,13 @@ def track_title_scope(batch, playlist_id=None):
     return tuple(sorted(tracks.items()))
 
 
+def extension_space(caption):
+    """Model one OCR error: a space in place of the final extension dot."""
+    return re.sub(r'(?<=\S)\.(?=[a-z0-9]{2,5}$)', ' ', caption, count=1)
+
+
 def title_rows(rows, title, count, scope=None):
-    """Accept explicit ellipses only for a unique DB caption, never fuzzy OCR.
+    """Accept explicit ellipses or a missing extension dot in verified DB scope.
 
     Duplicate instances of that same caption are allowed only if the caller
     already verified their complete identity group and exact expected count.
@@ -86,6 +91,11 @@ def title_rows(rows, title, count, scope=None):
     known = None if scope is None else [caption.casefold() for _, caption in scope]
     if known is not None and known.count(key) != count:
         raise ValueError('Database title count changed or ambiguous in selected view.')
+    representations = {}
+    if known is not None:
+        for name in set(known):
+            for spelling in {name, extension_space(name)}:
+                representations.setdefault(spelling, set()).add(name)
     hits = []
     for row in rows:
         text = row['text'].strip()
@@ -93,6 +103,16 @@ def title_rows(rows, title, count, scope=None):
         # Vision can return either the single Unicode ellipsis or three dots.
         suffix = '…' if visible.endswith('…') else '...' if visible.endswith('...') else ''
         prefix = visible[:-len(suffix)].rstrip() if suffix else ''
+        # Compare all database captions, including literal space variants.
+        # Never let an exact match conceal a collision with another caption's
+        # possible OCR representation. No punctuation folding elsewhere.
+        if known is not None and not suffix:
+            candidates = representations.get(visible, set())
+            if key in candidates:
+                if candidates != {key}:
+                    raise ValueError('Ambiguous extension punctuation in selected view.')
+                hits.append(row)
+                continue
         if visible == key:
             if known is not None and prefix and {name for name in known if name.startswith(prefix)} != {key}:
                 raise ValueError('Ambiguous abbreviated title in selected view.')

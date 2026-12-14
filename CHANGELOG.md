@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize a space replacing the final filename extension dot in macOS OCR only against a verified database title scope. Reject collisions, unexpected row counts and low confidence; retain native removal checks.
+
 - Add macOS removal failure diagnostics with exact call site, failed move or submission condition, and changed capture bounds. Keep native removal verification and retry behavior unchanged.
 
 - On macOS, expand collapsed verified playlist ancestors for both import and managed move removal. Rebuild the full original playlist path from the database, verify each disclosure frame, and retain the existing target, title and Collection removal checks.

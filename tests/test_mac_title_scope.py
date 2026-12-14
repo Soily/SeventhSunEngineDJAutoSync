@@ -87,7 +87,7 @@ def test_scope_reads_all_playlist_members_and_collection_captions(tmp_path):
         removal.track_title_scope(batch, 10)
 
 
-@pytest.mark.parametrize('case', ['unique', 'collision', 'wrong_menu', 'changed_row', 'other_column'])
+@pytest.mark.parametrize('case', ['unique', 'collision', 'wrong_menu', 'changed_row', 'other_column', 'extension_space', 'extension_collision'])
 def test_native_menu_with_clipped_playlist_title(monkeypatch, case):
     sidebar = [row('Collection', 99, 365), row('House', 120, 420)]
     footer = [row('House (1 Track - 0s)', 960, 970)]
@@ -96,6 +96,10 @@ def test_native_menu_with_clipped_playlist_title(monkeypatch, case):
     target = row(PREFIX + '...', 545, 355, width=160)
     if case == 'other_column':
         target = row(PREFIX + '...', 605, 355, width=80)
+    title = TITLE
+    if case in ('extension_space', 'extension_collision'):
+        title = 'Example Track.aif'
+        target = row('Example Track aif', 545, 355, width=160)
     column = headers + [target]
     second = headers + [dict(target, point=(545, 385))] if case == 'changed_row' else column
     menu = [row('Remove from Playlist', 670, 393), row('Remove from Collection', 685, 419),
@@ -103,19 +107,21 @@ def test_native_menu_with_clipped_playlist_title(monkeypatch, case):
     if case == 'wrong_menu':
         menu[-1] = row('Show in Finder', 680, 471)
     views = iter([(sidebar, 1), (footer, 2), (column, 3), (second, 4), ([], 5), (menu, 6)])
-    scope = captions(TITLE, PREFIX+' - Alternate.wav') if case == 'collision' else captions(TITLE)
+    scope = captions(title, PREFIX+' - Alternate.wav') if case == 'collision' else captions(title)
+    if case == 'extension_collision':
+        scope = captions(title, 'Example Track aif')
     calls = []
     screen = SimpleNamespace(x=0, y=30, width=1920, height=960, pid=42,
                              read=lambda _: next(views), read_popup=lambda *_: next(views),
                              verify=lambda _: None, verify_selection=lambda *_: None)
     monkeypatch.setattr(removal.time, 'sleep', lambda *_: None)
     monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: calls.append((pos, right)))
-    if case == 'unique':
-        assert removal.open_menu(screen, TITLE, playlist='House', scope=scope) == ((685, 419), 6)
+    if case in ('unique', 'extension_space'):
+        assert removal.open_menu(screen, title, playlist='House', scope=scope) == ((685, 419), 6)
         assert calls == [((120, 420), False), ((545, 355), True)]
     else:
         with pytest.raises(ValueError):
-            removal.open_menu(screen, TITLE, playlist='House', scope=scope)
+            removal.open_menu(screen, title, playlist='House', scope=scope)
         if case != 'wrong_menu':
             assert calls == [((120, 420), False)]
     assert not any(pos == (685, 419) for pos, _ in calls)
@@ -141,3 +147,34 @@ def test_scoped_collection_removal_verifies_active_view(monkeypatch, footer_name
         with pytest.raises(ValueError, match='active view'):
             removal.open_menu(screen, TITLE, scope=captions(TITLE))
         assert calls == [((99, 365), False)]
+
+
+@pytest.mark.parametrize('extension', ['aif', 'wav', 'flac', 'mp3'])
+def test_ocr_space_replaces_extension_dot(extension):
+    title = f'Example Track.{extension}'
+    visible = row(f'Example Track {extension}')
+    assert removal.title_rows([visible, row(OTHER)], title, 1, captions(title, OTHER)) == [visible]
+
+
+@pytest.mark.parametrize('target,visible,scope,count', [
+    ('Example Track.aif', 'Example Track aif', None, 1),
+    ('Example Track.aif', 'Example Track aif', captions('Example Track.aif', 'Example Track aif'), 1),
+    ('Example Track aif', 'Example Track aif', captions('Example Track.aif', 'Example Track aif'), 1),
+    ('Example.Track.aif', 'Example Track aif', captions('Example.Track.aif'), 1),
+    ('Example Track.aif', 'Example Trackaif', captions('Example Track.aif'), 1),
+    ('Example Track.aif', 'Example Track wav', captions('Example Track.aif'), 1),
+    ('Example Track.aif', 'Example Track aif', captions('Example Track.aif', 'Example Track.aif'), 1),
+])
+def test_extension_ocr_requires_unambiguous_database_scope(target, visible, scope, count):
+    with pytest.raises(ValueError):
+        removal.title_rows([row(visible)], target, count, scope)
+
+
+def test_extension_ocr_retains_count_and_confidence_checks():
+    title = 'Example Track.aif'
+    visible = row('Example Track aif')
+    with pytest.raises(ValueError):
+        removal.title_rows([dict(visible, confidence=.89)], title, 1, captions(title))
+    with pytest.raises(ValueError):
+        removal.title_rows([visible, row(title, y=390)], title, 1, captions(title))
+    assert removal.title_rows([visible, row(title, y=390)], title, 2, captions(title, title)) == [visible, row(title, y=390)]
