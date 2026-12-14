@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Confirm-NavigationMode','Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -193,4 +193,29 @@ $parentNode=[pscustomobject]@{children=@(1..256 | ForEach-Object {'Artist {0:D3}
 $child=[pscustomobject]@{name='Artist 250';unique=$false}
 $hit=Find-ExpandedChild 1 $parent $parentNode $child 600
 Assert-True ($hit.Name -ceq 'Artist 250' -and $script:fastCalls -gt 0 -and $script:wheelCalls -lt 35) 'Accelerate long nonunique child searches within the confirmed branch'
+# A wheel setting of just one row per notch must still move almost a page.
+$script:treePosition=0; $script:wheelCalls=0; $script:fastCalls=0
+function Read-OcrRows([int]$enginePid) {
+    for ($i=0; $i -lt 17; $i++) { New-Row ('Artist {0:D3}' -f ($script:treePosition+$i)) 60 (100+20*$i) }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    if ([Math]::Abs($delta) -gt 480) { $script:fastCalls++ }
+    $script:treePosition = [int][Math]::Max(0,[Math]::Min(239,$script:treePosition-$delta/120))
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-UniqueTreeRow 1 'Artist 250' 600 @(-120,120)
+Assert-True ($hit.Name -ceq 'Artist 250' -and $script:fastCalls -gt 0 -and $script:wheelCalls -lt 35) 'Measure the actual page size rather than cap at four notches'
+$script:NavigationModeFile = [IO.Path]::GetTempFileName()
+try {
+    Set-Content -LiteralPath $script:NavigationModeFile -Value '{"mode":"automatic"}'
+    Confirm-NavigationMode
+    Set-Content -LiteralPath $script:NavigationModeFile -Value '{"mode":"paused"}'
+    $rejected=$false
+    try { Confirm-NavigationMode } catch { $rejected=$_.Exception.Message -like '*Mode changed*' }
+    Assert-True $rejected 'Pause remains effective during long navigation'
+} finally {
+    Remove-Item -LiteralPath $script:NavigationModeFile -Force
+    $script:NavigationModeFile=$null
+}
 Write-Host 'Playlist navigation tests passed.'

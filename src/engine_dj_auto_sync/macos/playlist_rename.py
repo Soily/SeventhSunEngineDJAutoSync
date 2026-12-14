@@ -69,7 +69,8 @@ def deliver(batch, action):
 
         target,view = expand_to(screen.read,screen.verify,
                                 lambda p:ui.click(screen.pid,p),region,h.navigation(action['source']),
-                                confirm_selection=confirm_selection, guard=guard)
+                                confirm_selection=confirm_selection, guard=guard,
+                                  scroll=lambda point,steps: ui.scroll_sidebar(screen.pid,point,steps))
         # expand_to may return an exact caption without selecting it. Always
         # confirm the actual selection before invoking the Rename menu.
         guard()

@@ -195,3 +195,53 @@ def test_status_locked_does_not_stop_import_or_hide_mode_failure(scenario, monke
     assert 'Status file unavailable' in s.runtime.status()['detail']
     with pytest.raises(PermissionError):
         s.runtime.set_mode('paused')
+
+
+@pytest.mark.parametrize('interval', [2, 60])
+def test_full_interval_after_long_native_navigation(scenario, monkeypatch, interval):
+    s, monitor, batch, _ = scenario
+    import engine_dj_auto_sync.sync_service as sync
+    s.config.scan_interval_seconds = interval
+    clock = [0.0]
+    scans = []
+    def scan():
+        scans.append(clock[0])
+        if len(scans) == 2:
+            s.stop()
+        return SimpleNamespace(skipped=False)
+    def navigate(*args, **kwargs):
+        # A long synchronous native navigation is not an interval overrun
+        # that needs catching up. Even a 2s interval waits for the full cycle.
+        clock[0] += 90
+        assert monitor.scan_once.call_count == 1
+        return 0
+    def wait(seconds):
+        clock[0] += seconds
+        return s.wake_event.is_set()
+    monitor.scan_once.side_effect = scan
+    batch.run.side_effect = navigate
+    monkeypatch.setattr(sync.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(s.wake_event, 'wait', wait)
+    s.run()
+    assert scans == [0, 90 + interval]
+    batch.run.assert_called_once()
+
+
+def test_manual_wake_during_native_cycle_runs_only_after_completion(scenario, monkeypatch):
+    s, monitor, batch, _ = scenario
+    order = []
+    def scan():
+        order.append('scan')
+        if monitor.scan_once.call_count == 2:
+            s.stop()
+        return SimpleNamespace(skipped=False)
+    def navigate(*args, **kwargs):
+        order.append('navigation start')
+        s.run_now()
+        assert monitor.scan_once.call_count == 1
+        order.append('navigation end')
+        return 0
+    monitor.scan_once.side_effect = scan
+    batch.run.side_effect = navigate
+    s.run()
+    assert order == ['scan', 'navigation start', 'navigation end', 'scan']

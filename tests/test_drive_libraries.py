@@ -373,3 +373,34 @@ def test_windows_historical_missing_requires_exact_membership(drives,monkeypatch
     execute(primary,'UPDATE PlaylistEntity SET listId=2')
     assert refresh_managed_scope(batch,store,now=80) == 1
     assert store.status()['managed_missing'] == 1
+
+
+
+def test_group_navigation_no_global_timeout_and_no_output_pipe_deadlock(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from engine_dj_auto_sync import removal
+    clock = [0]
+    def monotonic():
+        clock[0] += 90
+        return clock[0]
+    monkeypatch.setattr(removal.time, 'monotonic', monotonic)
+    checked = []
+    stub = """
+import sys, time
+from pathlib import Path
+# More than a typical pipe buffer, before the native menu guard.
+print('x' * 131072, flush=True)
+request = Path(sys.argv[-1])/'menu'
+request.touch()
+reply = request.with_suffix('.reply')
+while not reply.exists():
+    time.sleep(.01)
+assert reply.read_text() == 'ok'
+"""
+    result = removal.guarded_cleanup([sys.executable, '-c', stub],
+        SimpleNamespace(log=logging.getLogger()), {}, 0,
+        group_validator=lambda: checked.append(True), timeout=None)
+    assert result.returncode == 0
+    assert len(result.stdout) >= 131072
+    assert checked == [True]

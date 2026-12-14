@@ -316,7 +316,7 @@ def test_mac_automatic_delivery(library, tmp_path, monkeypatch, folder):
             db.execute("INSERT INTO PlaylistEntity VALUES (?,8,'library')", (5 if folder else 2,))
         return 1  # Even an ambiguous native result requires a database check.
 
-    monkeypatch.setattr(backend, 'target', lambda title, navigation: (42, (130, 435), (0, 300, 265, 580), "digest"))
+    monkeypatch.setattr(backend, 'target', lambda title, navigation, **kwargs: (42, (130, 435), (0, 300, 265, 580), "digest"))
     monkeypatch.setattr(backend, 'drop', simulate)
     service.set_mode('performance')
     service.cycle()
@@ -348,13 +348,13 @@ def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
     batch = backend.MacHierarchyBatch(cfg, store.path, tmp_path/'state', logging.getLogger(), lambda: True)
     batch.sleep = lambda seconds: None
     monkeypatch.setattr(backend, 'drop', lambda *args: calls.append(args) or 0)
-    def pause(name, navigation):
+    def pause(name, navigation, **kwargs):
         batch.can_submit = lambda: False
         return 42, (10, 10), (), "digest"
     monkeypatch.setattr(backend, 'target', pause)
     assert batch.run(1) == 2 and not calls
     batch.can_submit = lambda: True
-    monkeypatch.setattr(backend, 'target', lambda title, navigation: (42, (10, 10), (), "digest"))
+    monkeypatch.setattr(backend, 'target', lambda title, navigation, **kwargs: (42, (10, 10), (), "digest"))
     assert batch.run(1) == 2
     assert batch.run(1) == 2
     assert batch.request.exists() and len(calls) == 1

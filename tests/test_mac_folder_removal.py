@@ -67,7 +67,7 @@ def test_clipped_sidebar_candidate_needs_full_footer_before_removal(monkeypatch)
     ]
     frames = iter([(sidebar, 'sidebar'), ([label('Other (26 Tracks)', (800, 970))], 'footer'),
                    (sidebar, 'sidebar2'), ([label('House (26 Tracks)', (800, 970))], 'footer2'),
-                   (sidebar, 'sidebar3')])
+                   (sidebar, 'sidebar3')] + [(sidebar, 'end of tree')]*5)
     screen = SimpleNamespace(x=0, y=30, width=1920, height=960, pid=1,
                              read=lambda _: next(frames), verify=lambda _: None)
     clicks = []
@@ -75,10 +75,11 @@ def test_clipped_sidebar_candidate_needs_full_footer_before_removal(monkeypatch)
     monkeypatch.setattr(ui, 'validate_action', lambda *args, **kwargs: None)
     monkeypatch.setattr(ui.ui, 'Screen', lambda: screen)
     monkeypatch.setattr(ui.ui, 'click', lambda pid, point, **kwargs: clicks.append(point))
+    monkeypatch.setattr(ui.ui, 'scroll_sidebar', lambda *_: None)
     monkeypatch.setattr(ui.time, 'sleep', lambda _: None)
     batch = SimpleNamespace(log=logging.getLogger('native-folder-test'))
     result = ui.deliver(batch, {}, dict(kind='tracks', count=26, navigation=navigation))
-    assert result.startswith(f'deferred: Cannot confirm active playlist {name!r}')
+    assert result.startswith(f'deferred: Playlist not visible in expanded branch: {name}')
     assert clicks == [(161, 571), (122, 468)]
 
 

@@ -27,7 +27,14 @@ function Resolve-OcrSpacing($rows, $navigation) {
     }
 }
 
+function Confirm-NavigationMode {
+    if ($script:NavigationModeFile -and
+        (Get-Content -LiteralPath $script:NavigationModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') {
+        throw 'Mode changed during playlist navigation.'
+    }
+}
 function Read-OcrRows([int]$enginePid) {
+    Confirm-NavigationMode
     $region = [SssAutoDrop]::PlaylistRegion($enginePid)
     Read-RegionLabels $enginePid $region -Playlist -PreferredScale $script:PlaylistScale
 }
@@ -135,6 +142,7 @@ function Find-ScrollOverlap($before,$after) {
     return [pscustomobject]@{First=$ordered[0].New; Last=$ordered[-1].New; Delta=$best[0].Delta}
 }
 function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    Confirm-NavigationMode
     if (@($rows).Count -eq 0) { throw 'No readable playlist rows for scrolling.' }
     [SssAutoDrop]::ScrollTree($enginePid,$rows[[int][Math]::Floor($rows.Count/2)].Point,$delta)
     return @(Read-OcrRows $enginePid)
@@ -200,7 +208,7 @@ function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$di
     # A title proved unique in the database does not require continuous OCR
     # of unrelated sibling labels. Search exact names, not approximate ones.
     foreach ($direction in $directions) {
-        $scrollState = @{Notches=1; Maximum=4}
+        $scrollState = @{Notches=1; Maximum=$rows.Count}
         for ($i=0; $i -lt $limit; $i++) {
             $previous = $rows
             $rows = @(Scroll-TreePage $enginePid $rows $direction $scrollState)
@@ -238,6 +246,7 @@ function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$l
     # Never toggle a branch if the child is already readable at another scale.
     $visible = Find-ChildInView $enginePid $parent $childNode
     if ($visible) { return $visible }
+    Confirm-NavigationMode
     [SssAutoDrop]::ExpandTreeRow($enginePid,$parent.Point)
     Start-Sleep -Milliseconds 350
     $visible = Find-ChildInView $enginePid $parent $childNode
@@ -249,6 +258,7 @@ function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$l
         $below = @($rows | Where-Object { $_.Y -gt $same[0].Y })
         if (!$below.Count -or $below[0].X -le $same[0].X+3) {
             # Click only a freshly located right-facing disclosure arrow.
+            Confirm-NavigationMode
             [SssAutoDrop]::LibraryClick($enginePid,$same[0].Disclosure,$false)
             $arrowClicked = $true
             Start-Sleep -Milliseconds 500
@@ -318,7 +328,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         throw "Could not establish direct-child indentation of $($parent.Name)."
     }
     $last = $parent
-    $scrollState = @{Notches=1; Maximum=4}
+    $scrollState = @{Notches=1; Maximum=$rows.Count}
     for ($i=0; $i -lt $limit; $i++) {
         foreach ($row in $after) {
             if ($row.Y-$last.Y -gt $pitch*1.55) { throw 'Unreadable row in playlist path; no delivery.' }

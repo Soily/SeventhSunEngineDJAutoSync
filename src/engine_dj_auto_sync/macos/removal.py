@@ -169,6 +169,15 @@ def deletion_playlist(batch, row):
 
 
 def click(pid, point, right=False):
+    _pointer_input(pid, point, right=right)
+
+
+def scroll_sidebar(pid, point, steps):
+    """Tagged wheel input at a verified Engine DJ point (positive = up)."""
+    _pointer_input(pid, point, steps=steps)
+
+
+def _pointer_input(pid, point, right=False, steps=0):
     from .drag import Point
     from .native_input import private_source, post_event
     api = c.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
@@ -189,6 +198,19 @@ def click(pid, point, right=False):
         create = function('CGEventCreateMouseEvent', ptr, ptr, c.c_int, Point, c.c_int)
         # Keep synthetic removal input separate from hardware input.
         with private_source(api) as source:
+            if steps:
+                # Move the pointer without clicking, then deliver a line-unit
+                # wheel event at the same location. Keep both events tagged.
+                post_event(api, create(source, 5, Point(*point), 0))
+                create_scroll = function('CGEventCreateScrollWheelEvent', ptr,
+                                         ptr, c.c_uint32, c.c_uint32, c.c_int32)
+                set_location = function('CGEventSetLocation', None, ptr, Point)
+                event = create_scroll(source, 1, 1, steps)
+                if not event:
+                    raise RuntimeError('Cannot create scroll event.')
+                set_location(event, Point(*point))
+                post_event(api, event)
+                return
             for kind in ((5, 3, 4) if right else (1, 2)):
                 event = create(
                     source, kind, Point(*point),
@@ -596,7 +618,7 @@ def submit_group(batch, group, current, screen, command, view):
         return 'unconfirmed'
 
 
-def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None, navigation=None):
+def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None, navigation=None, guard=lambda: None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
     sidebar_region = (x, y+270, 265, h-380)
     command_text = COMMAND
@@ -604,7 +626,8 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if playlist != navigation[-1]['name']:
             raise ValueError('Old playlist navigation mismatch.')
         target, view = expand_to(screen.read, screen.verify,
-                                 lambda point: click(screen.pid, point), sidebar_region, navigation)
+                                 lambda point: click(screen.pid, point), sidebar_region, navigation,
+                                 scroll=lambda point,steps: scroll_sidebar(screen.pid,point,steps), guard=guard)
         direct = True
     else:
         sidebar, view = screen.read(sidebar_region)
@@ -747,6 +770,9 @@ def remove(batch, row):
     submitted = False
     screen = None
     batch.removal_preflight_safe = False
+    def guard():
+        if not batch.can_submit():
+            raise ValueError('Automatic removal paused or desktop in use.')
     try:
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
             if 'cleanup' in row.keys() or 'direct_collection' in row.keys():
@@ -757,7 +783,7 @@ def remove(batch, row):
                     playlist, navigation = verified_playlist(batch, row)
                     playlist_id = row['move_target']['playlist_id']
                     scope = track_title_scope(batch, playlist_id)
-                    command, view = open_menu(screen, title, playlist=playlist, direct=True, scope=scope, navigation=navigation)
+                    command, view = open_menu(screen, title, playlist=playlist, direct=True, scope=scope, navigation=navigation, guard=guard)
                     if verified_playlist(batch, row) != (playlist, navigation):
                         raise ValueError('Old playlist changed.')
                 else:
@@ -781,7 +807,7 @@ def remove(batch, row):
                 scope = track_title_scope(batch, playlist_id)
                 if navigation:
                     command, view = open_menu(screen, title, playlist=navigation[-1]['name'],
-                                              direct=True, scope=scope, navigation=navigation)
+                                              direct=True, scope=scope, navigation=navigation, guard=guard)
                 else:
                     command, view = open_menu(screen, title, scope=scope)
                 if ensure_identity(batch, row) != title or deletion_playlist(batch, row) != (playlist_id, navigation):

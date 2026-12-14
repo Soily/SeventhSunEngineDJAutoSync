@@ -198,7 +198,6 @@ class SyncService:
             try:
                 while not self.stop_event.is_set():
                     self.wake_event.clear()
-                    started = time.monotonic()
                     mode = self.runtime.mode()
                     try:
                         self.cycle()
@@ -209,8 +208,10 @@ class SyncService:
                         except OSError as status_error:
                             self.log.warning('Status unavailable: %s', status_error)
                     self.on_change()
-                    remaining = max(1, self.config.scan_interval_seconds - (time.monotonic() - started))
-                    deadline = time.monotonic() + remaining
+                    # Fixed delay AFTER the complete synchronous cycle, including
+                    # native navigation, delivery and database verification.
+                    # No missed ticks to catch up after a long operation.
+                    deadline = time.monotonic() + self.config.scan_interval_seconds
                     while not self.stop_event.is_set() and time.monotonic() < deadline:
                         if self.wake_event.wait(min(1, max(0, deadline - time.monotonic()))) or self.runtime.mode() != mode:
                             break

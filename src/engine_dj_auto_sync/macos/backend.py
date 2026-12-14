@@ -93,7 +93,10 @@ class MacHierarchyBatch(HierarchyBatch):
         try:
             if not item['navigation'][-1]['unique']:
                 return self.defer(f'Ambiguous playlist: {name}')
-            pid, point, region, digest = target(name, item['navigation'])
+            def guard():
+                if not self.can_submit():
+                    raise ValueError('Mode changed or recent input during navigation.')
+            pid, point, region, digest = target(name, item['navigation'], guard=guard)
             h = self.hierarchy()
             if (h.library_ids != item['checked_libraries'] or h.root != item['root_id']
                     or h.resolve(item['target']) != item['target_id']

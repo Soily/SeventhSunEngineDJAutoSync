@@ -165,3 +165,46 @@ def test_removal_reveals_old_playlist_before_opening_menu(monkeypatch):
     monkeypatch.setattr(removal, 'click', lambda pid, pos, right=False: calls.append((pos,right)))
     assert removal.open_menu(screen, title, playlist='Techno', navigation=NAV) == ((685,419),7)
     assert calls == [((68,373),False), (TECHNO['point'],False), ((620,355),True)]
+
+
+
+@pytest.mark.parametrize('rows_per_step', [1, 3])
+def test_scroll_long_expanded_branch_without_restarting(monkeypatch, rows_per_step):
+    monkeypatch.setattr(vision.time, 'sleep', lambda *_: None)
+    names = [f'Artist {i:03d}' for i in range(256)]
+    entries = [('Collection', 64), ('Mirror', 80)] + [(n, 98) for n in names]
+    position = 0
+    steps = []
+    def read(_):
+        rows = [row(name, left, 315 + 30*i)
+                for i, (name,left) in enumerate(entries[position:position+17])]
+        return rows, position
+    def scroll(point, count):
+        nonlocal position
+        steps.append(count)
+        position = max(0, min(len(entries)-17, position-rows_per_step*count))
+    def click(point):
+        pytest.fail(f'Already expanded branch must not toggle: {point}')
+    target, _ = vision.expand_to(read, lambda _: None, click, REGION,
+        [node('Mirror', names), node(names[250])], scroll=scroll)
+    assert target['text'] == names[250]
+    assert all(n < 0 for n in steps)
+    assert any(abs(n)>1 for n in steps)
+    assert len(steps)<35
+    if rows_per_step == 1:
+        assert any(abs(n)>4 for n in steps)
+
+
+def test_scroll_rejects_outside_branch(monkeypatch):
+    monkeypatch.setattr(vision.time, 'sleep', lambda *_: None)
+    sibling = row('Sibling branch', 80, 460)
+    target = row('Target', 98, 490)
+    # First page only contains a known child, but scrolling reaches another
+    # branch. The matching caption there must not authorize a delivery.
+    frames = iter([([COLLECTION, ROOT, HOUSE, TECHNO],1),
+                   ([dict(HOUSE,point=(HOUSE['point'][0],342)),
+                     dict(TECHNO,point=(TECHNO['point'][0],370)),sibling,target],2)])
+    with pytest.raises(ValueError, match='End of parent subtree'):
+        vision.expand_to(lambda _:next(frames), lambda _:None, lambda _:None,
+                         REGION, [node('Mirror', ('House','Techno','Target')),node('Target')],
+                         scroll=lambda *_:None)

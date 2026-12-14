@@ -52,7 +52,8 @@ def windows_rename(batch, action):
             command = ['powershell.exe','-NoProfile','-STA','-NonInteractive','-ExecutionPolicy','Bypass',
                        '-File',str(script),'-TargetFile',str(request),'-ModeFile',str(batch.state/'mode.json')]
             result = guarded_cleanup(command, batch, {}, getattr(subprocess,'CREATE_NO_WINDOW',0),
-                                     group_validator=lambda:validate_rename(batch,action,check_idle=False))
+                                     group_validator=lambda:validate_rename(batch,action,check_idle=False),
+                                     timeout=None)
             detail = (result.stdout+result.stderr).decode('utf-8', 'replace').strip()
             if detail:
                 batch.log.info('Windows playlist rename: %s', detail)

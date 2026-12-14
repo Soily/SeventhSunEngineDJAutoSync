@@ -13,6 +13,8 @@ try {
     Add-Type -Path (Join-Path $PSScriptRoot 'AutoDrop.cs') -ReferencedAssemblies $refs
     [SssAutoDrop]::InitializeDpi()
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+    $modePath = Join-Path $project 'mode.json'
+    if (Test-Path -LiteralPath $modePath) { $script:NavigationModeFile = $modePath }
     $file = Get-Item -LiteralPath $item.music_file
     if ($item.kind -eq 'folder') {
         if (-not $file.PSIsContainer) { throw 'Source folder changed or is invalid.' }
@@ -48,6 +50,7 @@ try {
     Write-Output "Preflight target: $point"
     $display = [Windows.Forms.Screen]::FromPoint($point)
     Write-Output "Engine DJ monitor: $($display.DeviceName) $($display.Bounds)"
+    Confirm-NavigationMode
     $started = $true
     $result = [SssAutoDrop]::Run($file.FullName, $engine[0].Id, $item.playlist, $resolver)
     Write-Output $result

@@ -19,6 +19,7 @@ try {
     if (!$script:OcrNavigation.Count -or $track.kind -notin @('tracks','playlist')) { throw 'Incomplete folder action.' }
     $name=$script:OcrNavigation[-1].name
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+    $script:NavigationModeFile = $ModeFile
     . (Join-Path $PSScriptRoot 'CollectionSearch.ps1')
     $window=[Windows.Automation.AutomationElement]::FromHandle($engine[0].MainWindowHandle)
     $anchor=$window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'FilterBoxButton'))

@@ -158,7 +158,8 @@ def deliver(batch, plan, action):
 
             target,view=expand_to(screen.read,screen.verify,
                                   lambda point:ui.click(screen.pid,point),region,navigation,
-                                  confirm_selection=confirm_selection, guard=guard)
+                                  confirm_selection=confirm_selection, guard=guard,
+                                  scroll=lambda point,steps: ui.scroll_sidebar(screen.pid,point,steps))
             screen.verify(view)
             ui.click(screen.pid,target['point'])
             time.sleep(.5)
@@ -181,7 +182,8 @@ def deliver(batch, plan, action):
                 # from Drive or Remove from Collection.
                 current,view=expand_to(screen.read,screen.verify,
                     lambda point:ui.click(screen.pid,point),region,navigation,
-                    confirm_selection=confirm_selection, guard=guard)
+                    confirm_selection=confirm_selection, guard=guard,
+                                  scroll=lambda point,steps: ui.scroll_sidebar(screen.pid,point,steps))
                 # Selection can shift the OCR center within the same row.
                 if abs(current['point'][1] - target['point'][1]) > 5:
                     raise ValueError('Selected playlist moved in the sidebar.')

@@ -37,7 +37,7 @@ def test_automation_denial_defers_import_instead_of_stopping_worker(tmp_path, mo
     request = tmp_path / 'request.json'
     request.write_text(json.dumps({'playlist': 'Test', 'navigation': [{'unique': True}]}),
                        encoding='utf-8')
-    monkeypatch.setattr(backend, 'target', lambda *_: vision.window())
+    monkeypatch.setattr(backend, 'target', lambda *_, **kwargs: vision.window())
     response = SimpleNamespace(returncode=1, stderr='Not authorized to send Apple events. (-1743)', stdout='')
     monkeypatch.setattr(vision.subprocess, 'run', lambda *args, **kwargs: response)
     drop = Mock()

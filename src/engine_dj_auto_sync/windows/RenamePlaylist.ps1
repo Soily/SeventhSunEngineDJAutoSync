@@ -17,6 +17,7 @@ try {
     $project=Split-Path -Parent $ModeFile
     $script:OcrNavigation=@($item.navigation)
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+    $script:NavigationModeFile = $ModeFile
     function Confirm-Mode {
         if ((Get-Content -LiteralPath $ModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') { throw 'Mode changed.' }
     }

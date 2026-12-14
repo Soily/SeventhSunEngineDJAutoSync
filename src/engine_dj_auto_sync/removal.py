@@ -256,18 +256,21 @@ def probe_payload():
     print(search_payload(target))
 
 
-def guarded_cleanup(command, batch, row, flags, *, group_validator=None):
+def guarded_cleanup(command, batch, row, flags, *, group_validator=None, timeout=60):
     """Check the live databases again when the native menu or dialog is ready."""
     with tempfile.TemporaryDirectory() as directory:
         guard = Path(directory)
         command = command + ['-Guard', directory]
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              creationflags=flags) as process:
-            deadline = time.monotonic() + 60
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr, \
+                subprocess.Popen(command, stdout=stdout, stderr=stderr,
+                                 creationflags=flags) as process:
+            # Folder/playlist navigation may need to traverse a large tree.
+            # Its own finite search and stage-specific guards still apply.
+            deadline = None if timeout is None else time.monotonic() + timeout
             try:
                 while process.poll() is None:
-                    if time.monotonic() >= deadline:
-                        raise subprocess.TimeoutExpired(command, 60)
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(command, timeout)
                     for stage in ('menu', 'dialog'):
                         reply = guard/(stage + '.reply')
                         if (guard/stage).exists() and not reply.exists():
@@ -288,7 +291,10 @@ def guarded_cleanup(command, batch, row, flags, *, group_validator=None):
             finally:
                 if process.poll() is None:
                     process.kill()
-                out, err = process.communicate()
+                process.wait()
+                stdout.seek(0)
+                stderr.seek(0)
+                out, err = stdout.read(), stderr.read()
             return subprocess.CompletedProcess(command, process.returncode, out, err)
 
 

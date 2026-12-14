@@ -81,20 +81,152 @@ def probe_playlist_rows(read, verify, click, region, rows, view, candidates, nam
     return None
 
 
-def expand_to(read, verify, click, region, navigation, *, confirm_selection=None, guard=lambda: None):
+def _ordered(rows):
+    return sorted(rows, key=lambda row: row['point'][1])
+
+
+def _same_row(a, b, region):
+    return (sidebar_key(a['text']) == sidebar_key(b['text'])
+            and abs(_left(a, region) - _left(b, region)) <= 4)
+
+
+def _left(row, region):
+    return row['point'][0] - row.get('width', 0) * region[2] / 2
+
+
+def _same_page(before, after, region):
+    return len(before) == len(after) and all(
+        _same_row(a, b, region) and abs(a['point'][1]-b['point'][1]) <= 4
+        for a,b in zip(_ordered(before), _ordered(after)))
+
+
+def _overlap(before, after, region, direction):
+    # Match unique captions and indentation, then require a common translation.
+    pairs = []
+    for old in before:
+        hits = [r for r in after if _same_row(old,r,region)]
+        if len(hits) == 1 and sum(_same_row(old,r,region) for r in before) == 1:
+            delta = direction * (hits[0]['point'][1] - old['point'][1])
+            if delta > 4:
+                pairs.append((old,hits[0],delta))
+    if len(pairs) < 2 or max(p[2] for p in pairs)-min(p[2] for p in pairs) > 6:
+        return None
+    pairs.sort(key=lambda p:p[0]['point'][1])
+    if any(a[1]['point'][1] >= b[1]['point'][1] for a,b in zip(pairs,pairs[1:])):
+        return None
+    return pairs
+
+
+class ScrollPages:
+    """Measure wheel displacement; keep adjacent viewports overlapping."""
+    def __init__(self, read, verify, scroll, region, guard):
+        self.read, self.verify, self.scroll = read, verify, scroll
+        self.region, self.guard = region, guard
+        self.notches = 1
+        self.maximum = None  # Limited by the measured overlapping viewport.
+
+    def step(self, rows, view, direction):
+        if not rows:
+            raise ValueError('No readable playlist rows for scrolling.')
+        self.guard()
+        self.verify(view)
+        point = _ordered(rows)[len(rows)//2]['point']
+        used = self.notches
+        self.scroll(point, direction*used)
+        time.sleep(.25)
+        after, next_view = self.read(self.region)
+        if _same_page(rows, after, self.region):
+            time.sleep(.3)
+            after, next_view = self.read(self.region)
+            if _same_page(rows, after, self.region):
+                self.guard()
+                self.verify(next_view)
+                self.scroll(point, direction)
+                time.sleep(.3)
+                after, next_view = self.read(self.region)
+                used = 1
+        if _same_page(rows,after,self.region):
+            self.notches = 1
+            return after,next_view,None,True
+        overlap = _overlap(rows,after,self.region,direction)
+        if overlap is None and used > 1:
+            # Undo a potentially oversized jump using smaller steps, rather
+            # than guessing that an unrelated viewport is still in the branch.
+            self.maximum = self.notches = 1
+            for _ in range(used):
+                self.guard()
+                self.verify(next_view)
+                if not after:
+                    break
+                self.scroll(_ordered(after)[len(after)//2]['point'], -direction)
+                time.sleep(.25)
+                after,next_view = self.read(self.region)
+                overlap = _overlap(rows,after,self.region,direction)
+                if overlap is not None:
+                    return after,next_view,overlap,False
+                if _same_page(rows,after,self.region):
+                    return self.step(after,next_view,direction)
+        self.notches = 1
+        if overlap and len(rows) >= 6:
+            ordered = _ordered(rows)
+            span = ordered[-1]['point'][1]-ordered[0]['point'][1]
+            pitch = span/(len(rows)-1)
+            distance = span-max(4*pitch,span*.25)
+            self.notches = max(1,min(self.maximum or len(rows),int(distance*used/overlap[0][2])))
+        return after,next_view,overlap,False
+
+
+def _scroll_child(read, verify, click, scroll, region, rows, view, parent, child, guard):
+    """Search an already expanded branch, without toggling or leaving it."""
+    pages = ScrollPages(read,verify,scroll,region,guard)
+    edge = _left(parent,region)
+    last_y = parent['point'][1]
+    seen = set()
+    while True:
+        for row in _ordered(rows):
+            if row['point'][1] <= last_y:
+                continue
+            if _left(row,region) <= edge+4:
+                raise ValueError(f'End of parent subtree before {child["name"]}.')
+            if sidebar_key(row['text']) == sidebar_key(child['name']) and row['confidence'] >= .9:
+                hits = [r for r in rows if sidebar_key(r['text']) == sidebar_key(child['name'])]
+                if len(hits) != 1 or not child['unique']:
+                    raise ValueError(f'Ambiguous visible playlist: {child["name"]}')
+                guard()
+                verify(view)
+                return row,rows,view
+        # All rows after the anchor belong to the branch until an outdent.
+        inside = [r for r in rows if r['point'][1] >= last_y]
+        if not inside:
+            raise ValueError('No readable rows in expanded playlist branch.')
+        signature = tuple((sidebar_key(r['text']),round(_left(r,region)),r['point'][1]) for r in _ordered(rows))
+        if signature in seen:
+            raise ValueError(f'Playlist scroll stopped progressing toward {child["name"]}.')
+        seen.add(signature)
+        rows,view,overlap,stopped = pages.step(rows,view,-1)
+        if stopped:
+            raise ValueError(f'Playlist not visible in expanded branch: {child["name"]}')
+        # Only overlap from within the traversed branch can carry its scope.
+        scoped = [p for p in overlap or () if p[0] in inside]
+        if not scoped:
+            raise ValueError(f'Cannot establish continuous playlist scrolling toward {child["name"]}.')
+        last_y = scoped[-1][1]['point'][1]
+
+
+def expand_to(read, verify, click, region, navigation, *, confirm_selection=None, guard=lambda: None, scroll=None):
     # A hover/selection repaint is not a permanent navigation failure. Start
     # recognition again, never click using coordinates from a rejected frame.
     for attempt in range(3):
         try:
             return _expand_to(read, verify, click, region, navigation,
-                              confirm_selection=confirm_selection, guard=guard)
+                              confirm_selection=confirm_selection, guard=guard, scroll=scroll)
         except SidebarFrameChanged:
             if attempt == 2:
                 raise
             guard()
 
 
-def _expand_to(read, verify, click, region, navigation, *, confirm_selection, guard):
+def _expand_to(read, verify, click, region, navigation, *, confirm_selection, guard, scroll):
     """Reveal a verified, unique destination; optionally probe playlist rows.
 
     Use fresh OCR coordinates for each disclosure click. Only known ancestors
@@ -110,6 +242,7 @@ def _expand_to(read, verify, click, region, navigation, *, confirm_selection, gu
     chain = [root, *navigation]
     rows, view = read(region)
     expanded = set()
+    anchor = None
 
     def find(node):
         if not node['unique']:
@@ -139,11 +272,25 @@ def _expand_to(read, verify, click, region, navigation, *, confirm_selection, gu
 
     for _ in chain:
         collection = find(root)
-        if collection is None:
+        if collection is None and anchor is None and scroll is not None:
+            # A previous operation may have left the tree scrolled far down.
+            pages = ScrollPages(read,verify,scroll,region,guard)
+            seen = set()
+            while collection is None:
+                signature = tuple((sidebar_key(r['text']),r['point']) for r in _ordered(rows))
+                if signature in seen:
+                    break
+                seen.add(signature)
+                rows,view,_,stopped = pages.step(rows,view,1)
+                collection = find(root)
+                if stopped:
+                    break
+        if collection is None and anchor is None:
             raise ValueError('Collection heading not visible.')
+        floor = collection or anchor
         target = find(leaf)
         if target is not None:
-            if target['point'][1] <= collection['point'][1]:
+            if target['point'][1] < floor['point'][1] or (collection is not None and target['point'][1] == floor['point'][1]):
                 raise ValueError('Destination not visible under Collection.')
             guard()
             verify(view)
@@ -155,7 +302,7 @@ def _expand_to(read, verify, click, region, navigation, *, confirm_selection, gu
         if confirm_selection is not None:
             parent_node = chain[-2]
             parent = find(parent_node)
-            if parent is not None and parent['point'][1] >= collection['point'][1]:
+            if parent is not None and parent['point'][1] >= floor['point'][1]:
                 def visible_children(frame):
                     parents = [r for r in frame if sidebar_key(r['text']) == sidebar_key(parent_node['name'])
                                and r['confidence'] >= .9]
@@ -168,26 +315,36 @@ def _expand_to(read, verify, click, region, navigation, *, confirm_selection, gu
                                                    visible_children, leaf['name'], confirm_selection, guard)
                     if selected is not None:
                         return selected
-                    raise ValueError(f'Cannot confirm active playlist {leaf["name"]!r} in visible branch; '
-                                     f'captions: {[r["text"] for r in visible_children(rows)]}')
+                    if scroll is None:
+                        raise ValueError(f'Cannot confirm active playlist {leaf["name"]!r} in visible branch; '
+                                         f'captions: {[r["text"] for r in visible_children(rows)]}')
+                    rows,view = read(region)
+                    parent = find(parent_node)
+                    if parent is None:
+                        raise ValueError('Playlist parent changed during selection.')
         # Start at the deepest visible globally unique ancestor. A unique
         # destination can be verified without guessing among identical names.
         for i in range(len(chain)-2, -1, -1):
             parent = find(chain[i])
-            if parent is not None and parent['point'][1] >= collection['point'][1]:
+            if parent is not None and parent['point'][1] >= floor['point'][1]:
                 break
         else:
             raise ValueError('No verified visible playlist ancestor.')
         node, child = chain[i], chain[i+1]
-        if i in expanded:
-            raise ValueError(f'Playlist not revealed after expanding {node["name"]}.')
+
         # If a known child is visible, the parent is already expanded. Do not
         # collapse it just because the desired child is outside the viewport.
         children = {sidebar_key(name) for name in node.get('children', [])}
         edge = left(parent)
-        for r in branch_rows(parent, rows):
-            if sidebar_key(r['text']) in children:
+        if any(sidebar_key(r['text']) in children for r in branch_rows(parent, rows)):
+            if scroll is None:
                 raise ValueError(f'Playlist branch {node["name"]} already open; destination not visible.')
+            anchor,rows,view = _scroll_child(read,verify,click,scroll,region,rows,view,parent,child,guard)
+            if child is leaf:
+                return anchor,view
+            continue
+        if i in expanded:
+            raise ValueError(f'Playlist not revealed after expanding {node["name"]}.')
         # Vision may include the triangle in its bounding box. Otherwise the
         # disclosure is just to the left of the measured caption's left edge.
         text = parent['text'].strip()
@@ -203,6 +360,8 @@ def _expand_to(read, verify, click, region, navigation, *, confirm_selection, gu
         time.sleep(.45)
         rows, view = read(region)
         revealed = find(child)
+        if revealed is not None:
+            anchor = revealed
         if revealed is not None and (revealed['point'][1] <= parent['point'][1]
                                     or left(revealed) <= edge+4):
             raise ValueError('Unexpected child playlist position after expansion.')
@@ -253,7 +412,7 @@ def activate_engine():
     subprocess.run(command, check=True, timeout=10)
 
 
-def target(title, navigation=None):
+def target(title, navigation=None, *, guard=lambda: None):
     activate_engine()
     time.sleep(.6)
     pid, x, y, width, height = window()
@@ -272,9 +431,10 @@ def target(title, navigation=None):
             return rows, (region, digest)
     if navigation:
         # Import and removal use the same guarded disclosure navigation.
-        from .removal import click
+        from .removal import click, scroll_sidebar
         row, (_, digest) = expand_to(read, lambda v: check_target(pid, *v),
-                                     lambda point: click(pid, point), region, navigation)
+                                     lambda point: click(pid, point), region, navigation,
+                                     scroll=lambda point,steps: scroll_sidebar(pid,point,steps), guard=guard)
         point = row['point']
     else:
         rows, (_, digest) = read(region)
