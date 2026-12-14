@@ -15,7 +15,7 @@ from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
 from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup, validate_direct_move, replacement_intact
-from .vision import capture, expand_to, label_key, window
+from .vision import activate_engine, capture, expand_to, label_key, recognize, window
 
 COMMAND = 'Remove from Collection'
 PLAYLIST_COMMAND = 'Remove from Playlist'
@@ -361,8 +361,7 @@ def describe_frame_delta(previous, current):
 
 class Screen:
     def __init__(self):
-        subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
-                       check=True, timeout=10)
+        activate_engine()
         time.sleep(.5)
         self.bounds = window()
         self.pid, self.x, self.y, self.width, self.height = self.bounds
@@ -374,8 +373,7 @@ class Screen:
         scaled = raw.with_name('ocr.png')
         subprocess.run(['sips', '-Z', str(min(4096, 4*max(w, h))), raw, '--out', scaled],
                        check=True, timeout=10, stdout=subprocess.DEVNULL)
-        rows = json.loads(subprocess.check_output(
-            ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+        rows = recognize(scaled)
         for row in rows:
             row['point'] = (round(x + row['x']*w), round(y + row['y']*h))
         return rows

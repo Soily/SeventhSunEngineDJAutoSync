@@ -45,6 +45,9 @@ def stage_runtime(build, runtime):
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copyfile(ROOT / "LICENSE", runtime / "AutoSync-license.txt")
     shutil.copytree(Path(__file__).with_name("licenses"), runtime / "licenses")
+    terms = (ROOT / "packaging/User-notice.txt").read_text(encoding="utf-8")
+    third_party = (runtime / "licenses/Third-party-notices.txt").read_text(encoding="utf-8")
+    (runtime / "Installer-notice.txt").write_text(terms + "\n\n" + third_party, encoding="utf-8-sig")
 
 
 def portable_makensis(build):

@@ -1,0 +1,19 @@
+SEVENTH SUN ENGINE DJ AUTOSYNC
+Important information before installing
+
+AutoSync manages an Engine DJ library based on the sources, playlists, and
+options you configure. In Automatic Sync mode it can add and remove library
+entries and playlists. You are responsible for your settings and for keeping
+current backups of your Engine DJ databases and music files. Review your
+configuration in Performance Mode before enabling Automatic Sync.
+
+To the extent permitted by applicable law, AutoSync is provided "AS IS",
+without voluntary warranty or guarantee. You use it at your own risk.
+Nothing in this notice excludes or limits mandatory statutory rights or
+liability that cannot lawfully be excluded or limited, including liability
+for willful misconduct, gross negligence, or injury to life, body, or health.
+
+AutoSync is independent software by Seventh Sun Studio. It is not affiliated
+with or endorsed by Engine DJ or its publisher. Third-party components
+remain subject to their own licenses. This notice does not restrict rights
+granted by those licenses.

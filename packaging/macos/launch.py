@@ -1,0 +1,56 @@
+"""Launch the installed app with a writable per-user profile."""
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from PySide6.QtGui import QColor, QFont, QImage, QPainter
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from engine_dj_auto_sync.__main__ import main
+from engine_dj_auto_sync.macos.permissions import authorize
+from engine_dj_auto_sync.macos.vision import recognize
+
+
+def self_test():
+    with TemporaryDirectory() as directory:
+        image = QImage(800, 200, QImage.Format_RGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        painter.setFont(QFont("Helvetica", 48))
+        painter.drawText(50, 125, "AutoSync Vision")
+        painter.end()
+        path = Path(directory) / "vision.png"
+        if not image.save(str(path)):
+            raise RuntimeError("Qt could not save the packaged OCR test image.")
+        if not any("autosync vision" in row["text"].casefold() for row in recognize(path)):
+            raise RuntimeError("Packaged Vision helper could not read the test image.")
+    if not (Path(sys._MEIPASS) / "licenses/Third-party-notices.txt").is_file():
+        raise RuntimeError("Packaged notices are missing.")
+    with sqlite3.connect(":memory:") as database:
+        database.execute("SELECT 1").fetchone()
+    return 0
+
+
+def launch():
+    app = QApplication(sys.argv)
+    app.setApplicationName("Seventh Sun Engine DJ AutoSync")
+    app.setQuitOnLastWindowClosed(False)
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
+    try:
+        profile = Path.home() / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"
+        profile.mkdir(parents=True, exist_ok=True)
+        os.chdir(profile)
+        if not authorize():
+            return 0
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        QMessageBox.critical(None, "AutoSync could not start", str(error))
+        return 1
+    return main(["gui"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(launch())

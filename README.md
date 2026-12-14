@@ -2,7 +2,7 @@
 
 A desktop companion with native Windows imports and experimental macOS imports for Engine DJ Desktop that monitors local and network music folders, reconciles the library and imports new audio through Engine DJ's native interface. It mirrors directory structure beneath an existing target playlist without directly writing to Engine DJ databases or moving source files.
 
-[Version 0.6.0 release notes](ReleaseNotes/v0.6.0.md) · Independent software by Seventh Sun Studio.
+[Version 0.6.1 release notes](ReleaseNotes/v0.6.1.md) · Independent software by Seventh Sun Studio.
 
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
 **Settings → Removal**. AutoSync can by default remove missing tracks it has
@@ -59,6 +59,36 @@ read-only. Screen capture requires an interactive desktop and the applicable
 macOS permission. The optional autostart task installs a per-user LaunchAgent
 for the next login. Removing the login item leaves an already running session
 available to exit safely. Running the Windows installer requires Windows.
+
+#### macOS installer
+
+On macOS 14 or newer, install the package for your Mac and open **Seventh Sun
+Engine DJ AutoSync** from **Applications**. The first launch guides you through
+Accessibility, Screen Recording, and System Events consent, then opens the
+library setup. If macOS asks you to quit and reopen after granting Screen
+Recording, reopen the installed app from Applications. The package includes
+Python, Qt, and the compiled Vision helper. The installer displays the user
+notice and open-source information. The installed license texts are in
+`Contents/Resources/licenses` inside the app bundle.
+
+The installed app stores its configuration, inventory, and logs in
+`~/Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync`.
+Review the initial library comparison in Performance Mode before enabling
+Automatic Sync.
+
+To build a local test package, run on the target architecture with native
+Python 3.13 and the Xcode command-line tools:
+
+```sh
+python3.13 -m venv .venv-macos-package
+./.venv-macos-package/bin/python -m pip install -r packaging/macos/requirements.txt
+./.venv-macos-package/bin/python packaging/macos/build.py
+```
+
+The **macOS Installer** GitHub Actions workflow builds test packages for both
+architectures. For public distribution, run the same builder with
+`--app-identity`, `--installer-identity`, and `--notary-profile` for Developer ID
+signing, notarization, and stapling. Packages are written to `dist/`.
 
 #### Automatic Sync on macOS (development build)
 

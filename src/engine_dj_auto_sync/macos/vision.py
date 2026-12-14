@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -177,15 +178,28 @@ def capture(region, raw):
     return sha256(image.constBits()).hexdigest()
 
 
+def recognize(image):
+    if getattr(sys, 'frozen', False):
+        command = [Path(sys._MEIPASS) / 'autosync-vision']
+    else:
+        command = ['swift', Path(__file__).with_name('mac_playlist.swift')]
+    return json.loads(subprocess.check_output([*command, image], timeout=60))
+
+
 def check_target(pid, region, digest):
     with tempfile.TemporaryDirectory() as tmp:
         if window()[0] != pid or capture(region, Path(tmp)/'check.png') != digest:
             raise ValueError('Engine DJ sidebar changed during recognition.')
 
 
+def activate_engine():
+    command = (['/usr/bin/open', '-a', 'Engine DJ'] if getattr(sys, 'frozen', False)
+               else ['osascript', '-e', 'tell application "Engine DJ" to activate'])
+    subprocess.run(command, check=True, timeout=10)
+
+
 def target(title, navigation=None):
-    subprocess.run(['osascript', '-e', 'tell application "Engine DJ" to activate'],
-                   check=True, timeout=10)
+    activate_engine()
     time.sleep(.6)
     pid, x, y, width, height = window()
     if width < 600 or height < 500:
@@ -197,8 +211,7 @@ def target(title, navigation=None):
             digest = capture(region, raw)
             subprocess.run(['sips', '-Z', str(min(4096, 4*max(region[2:]))), raw, '--out', scaled],
                            check=True, timeout=10, stdout=subprocess.DEVNULL)
-            rows = json.loads(subprocess.check_output(
-                ['swift', Path(__file__).with_name('mac_playlist.swift'), scaled], timeout=60))
+            rows = recognize(scaled)
             for row in rows:
                 row['point'] = (round(x + row['x']*region[2]), round(region[1] + row['y']*region[3]))
             return rows, (region, digest)
