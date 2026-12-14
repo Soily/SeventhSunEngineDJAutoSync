@@ -228,3 +228,76 @@ def test_macos_adapter_uses_common_controller_when_database_model_available(monk
                               make_path(catalog,[1,2]),scroll=lambda *_:pytest.fail('Already visible; no scroll needed'),
                               image=lambda _:b'fake capture')
     assert row['text']=='Child' and token=='snapshot' and calls==['snapshot']
+
+
+def test_duplicate_destination_visible_between_known_siblings_does_not_scroll_up():
+    catalog,path=large_tree()
+    desktop=Desktop(catalog,expanded=(1,2),offset=245*30,
+                    errors={255:('Various artists',10)})
+    # The import destination is the artist folder, not the not-yet-created
+    # album. Its duplicate global caption and bad OCR x must not force a
+    # return to the root when both neighbouring anchors prove its identity.
+    destination=make_path(catalog,[1,2,255])
+    assert Navigator(TreeModel(destination),desktop).locate()[1].raw==255
+    assert desktop.actions==[]
+
+
+def test_duplicate_destination_localized_by_unique_direct_child():
+    catalog=[(1,'Root',None),(2,'Artists',1),(3,'Various artists',2),
+             (4,'Unique Album',3),(5,'Other',None),(6,'Various artists',5)]
+    desktop=Desktop(catalog,(1,2,3,5),hidden=(1,2))
+    assert Navigator(TreeModel(make_path(catalog,[1,2,3])),desktop).locate()[1].raw==3
+    assert desktop.actions==[]
+
+
+def test_duplicate_inside_same_subtree_still_needs_direct_child_evidence():
+    catalog=[(1,'Root',None),(2,'A',1),(3,'Target',2),(4,'B',1),
+             (5,'Target',1),(6,'C',1),(7,'Other',None)]
+    desktop=Desktop(catalog,(1,2),hidden=(5,))
+    with pytest.raises(ValueError):
+        Navigator(TreeModel(make_path(catalog,[1,5])),desktop).locate()
+
+
+def test_accelerates_far_away_and_brakes_before_target_without_reversal():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,257)]
+    path=make_path(catalog,[1,250]); desktop=Desktop(catalog,(1,))
+    observed=[]; original=desktop.scroll
+    def scroll(frame,direction,notches):
+        observed.append((desktop.offset,direction,notches))
+        return original(frame,direction,notches)
+    desktop.scroll=scroll
+    assert Navigator(TreeModel(path),desktop).locate()[1].raw==250
+    assert all(direction==1 for _,direction,_ in observed)
+    far=[steps for offset,_,steps in observed if 600<offset<4500]
+    near=[steps for offset,_,steps in observed if offset>6300]
+    assert max(far)>=5
+    assert near and min(near)<max(far)
+    assert len(observed)<25
+
+
+def test_initial_direction_toward_target_when_only_sibling_anchors_visible():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,257)]
+    desktop=Desktop(catalog,(1,),offset=100*30)
+    assert Navigator(TreeModel(make_path(catalog,[1,250])),desktop).locate()[1].raw==250
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_unordered_siblings_do_not_supply_a_distance_hint():
+    catalog=[(1,'Root',None),(2,'C',1),(3,'A',1),(4,'B',1),(5,'Target',1)]
+    desktop=Desktop(catalog,(1,),hidden=(5,))
+    model=TreeModel(make_path(catalog,[1,5]))
+    assert model.distance_hint(desktop.observe(),*model.path) is None
+
+
+def test_stale_scroll_view_does_not_trigger_reverse_search():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,81)]
+    desktop=Desktop(catalog,(1,),stale=True)
+    assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_descending_order_supplies_correct_initial_direction():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in reversed(range(2,100))]
+    desktop=Desktop(catalog,(1,),offset=40*30)
+    assert Navigator(TreeModel(make_path(catalog,[1,8])),desktop).locate()[1].raw==8
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')

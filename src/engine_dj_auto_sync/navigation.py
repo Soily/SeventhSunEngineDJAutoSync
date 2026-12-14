@@ -189,11 +189,21 @@ class TreeModel:
             nxt = after[0] if after else None
             if not ((prev and prev[1] in inside) or (nxt and nxt[1] in inside)):
                 continue
-            # Two anchors inside the same DB subtree bracket the candidate.
-            # At either edge require an immediately adjacent verified row.
+            # A unique direct child immediately below this candidate also
+            # proves its parent, even if the earlier ancestor is offscreen.
+            if (pitch and nxt and nxt[1] in self.children[cid]
+                    and nxt[0].y-row.y <= pitch*1.35 and nxt[0].x>row.x+4):
+                hits.append(row); continue
+            # A caption between two proven subtree anchors belongs to that
+            # contiguous subtree. If the catalog admits only one identity there,
+            # OCR indentation cannot overturn this stronger identity evidence.
             bracketed = prev and nxt and prev[1] in inside and nxt[1] in inside
+            if bracketed and self.ids(row) & inside == {cid}:
+                hits.append(row); continue
             siblings = self.children[pid] | {pid}
-            adjacent = pitch and prev and prev[1] in siblings and row.y-prev[0].y <= pitch*1.45
+            adjacent = (pitch and prev and prev[1] in inside
+                        and (prev[1] in siblings or depth is not None)
+                        and row.y-prev[0].y <= pitch*1.35)
             if not (bracketed or adjacent):
                 continue
             if depth is None:
@@ -209,6 +219,38 @@ class TreeModel:
         if len(hits)>1:
             raise ValueError(f'Ambiguous visible child: {child["name"]}')
         return (hits[0] if hits else None),depth
+
+    def distance_hint(self, frame, parent, child):
+        """Signed remaining sibling rows, only a pacing/direction hint.
+
+        Infer ascending or descending display order from distinct, uniquely
+        identified direct siblings on screen. Catalog IDs and storage order
+        are not display positions. Never use this estimate to authorize input
+        on a playlist or declare the end of a branch.
+        """
+        pid,cid=parent['id'],child['id']
+        if any(cid in self.ids(row) for row in frame.rows):
+            return 0
+        siblings=sorted(self.children[pid],key=lambda i:(label(self.tree[i][0]),i))
+        if cid not in siblings:
+            return None
+        ranks={i:n for n,i in enumerate(siblings)}
+        seen=[ranks[i] for _,i in self.anchors(frame,pid) if i in ranks]
+        if len(seen)<2:
+            return None
+        if all(a<b for a,b in zip(seen,seen[1:])):
+            sign=1
+        elif all(a>b for a,b in zip(seen,seen[1:])):
+            sign=-1
+        else:
+            return None
+        target=ranks[cid]*sign
+        first,last=seen[0]*sign,seen[-1]*sign
+        if target<first:
+            return target-first
+        if target>last:
+            return target-last
+        return 0
 
     def abbreviated(self, frame, node):
         """Only a unique catalog match is a candidate; require independent selection proof."""
@@ -239,6 +281,7 @@ class Navigator:
     def __init__(self, model, adapter, report=lambda message: None):
         self.model, self.adapter, self.report = model, adapter, report
         self.notches=1
+        self.pixels_per_notch=None
         self.probed=set()
         self.coverage_uncertain=False
         self.stale=set()
@@ -246,9 +289,40 @@ class Navigator:
     def _visible(self, frame):
         for index in range(len(self.model.path)-1,-1,-1):
             row=self.model.unique(frame,self.model.path[index])
+            if row is None and index and not self.model.path[index].get('unique'):
+                parent=self.model.path[index-1]
+                # Localize a duplicate even if the root is offscreen. The
+                # same scope proof is required as during normal descent.
+                parent_row=self.model.unique(frame,parent)
+                row,_=self.model.scoped(frame,parent,self.model.path[index],parent_row,None)
             if row is not None:
                 return index,row
         return None
+
+    def _hint(self,frame,target=None):
+        pairs=[target] if target is not None else list(zip(self.model.path,self.model.path[1:]))[::-1]
+        for parent,child in pairs:
+            hint=self.model.distance_hint(frame,parent,child)
+            if hint is not None:
+                return hint
+        return None
+
+    def _paced_notches(self,frame,target,single):
+        if single:
+            return 1
+        hint=self._hint(frame,target)
+        if hint is None:
+            return self.notches
+        gaps=[b.y-a.y for a,b in zip(frame.rows,frame.rows[1:]) if b.y>a.y]
+        if hint==0 or not gaps or self.pixels_per_notch is None:
+            return 1 if hint==0 else self.notches
+        pitch=median(gaps)
+        # Approach in progressively shorter steps. The hint is approximate;
+        # actual image displacement still bounds the overlapping page size.
+        distance=abs(hint)*pitch
+        if distance<frame.region[3]:
+            return min(self.notches,max(1,int(distance*.65/self.pixels_per_notch)))
+        return self.notches
 
     def _try_clipped_leaf(self,frame,parent_row=None):
         leaf=self.model.path[-1]
@@ -279,8 +353,8 @@ class Navigator:
         fresh,hit=confirm(frame,candidate,leaf['name'])
         return fresh,hit
 
-    def _step(self, frame, direction, single=False):
-        used=1 if single else self.notches
+    def _step(self, frame, direction, single=False, target=None):
+        used=self._paced_notches(frame,target,single)
         try:
             self.adapter.verify(frame)
             self.adapter.scroll(frame,direction,used)
@@ -319,24 +393,34 @@ class Navigator:
             height=frame.region[3]
             # Ramp only from measured displacement to preserve overlap and
             # avoid a large jump after a short partial wheel movement.
-            self.notches=max(1,min(used*2,int(height*.5*used/abs(shift))))
+            self.pixels_per_notch=abs(shift)/used
+            # Far from the goal traverse up to 80% of the viewport, retaining
+            # physical overlap. The next frame can brake before another step.
+            self.notches=max(1,min(used*2,int(height*.8/self.pixels_per_notch)))
         elif used>1:
             self.coverage_uncertain=True
         self.report(f'Scroll direction={direction:+d}, steps={used}, pixels={shift}, next={self.notches}.')
         return new,False
 
-    def _pages(self,frame,direction,single=False):
+    def _pages(self,frame,direction,single=False,target=None):
         self.notches=1
         seen={frame.fingerprint}
+        repeated=set()
         while True:
-            frame,ended=self._step(frame,direction,single)
+            frame,ended=self._step(frame,direction,single,target)
             # Check even a repeated/last view before deciding there is no progress.
             yield frame
             if ended:
                 return
             if frame.fingerprint in seen:
-                self.report('Repeated physical viewport; search made no further progress.')
-                return
+                # A stale/repainted frame is not an endpoint. Retry once in
+                # the same direction with a physical step; never reverse on
+                # this evidence alone.
+                if frame.fingerprint in repeated:
+                    raise ValueError('Repeated viewport without verified scroll progress; direction unchanged.')
+                repeated.add(frame.fingerprint)
+                self.notches=1
+                self.report('Repeated viewport; recheck in the same direction.')
             seen.add(frame.fingerprint)
 
     def _finish(self,frame,row):
@@ -391,7 +475,9 @@ class Navigator:
                 frame=self.adapter.observe(); found=self._visible(frame)
         if found is None:
             expanded_collection=False
-            for direction in (-1,1):
+            hint=self._hint(frame)
+            first=1 if hint is not None and hint>0 else -1
+            for direction in (first,-first):
                 self.report('Seek database path anchor '+('up' if direction<0 else 'down')+'.')
                 for frame in self._pages(frame,direction):
                     found=self._visible(frame)
@@ -448,7 +534,7 @@ class Navigator:
             directions=[(1,False)]
             while directions:
                 direction,single=directions.pop(0)
-                for frame in self._pages(frame,direction,single):
+                for frame in self._pages(frame,direction,single,target=(parent,child)):
                     deepest=self._visible(frame)
                     if deepest is not None and deepest[0]>index:
                         index,row=deepest; hit=row; break
