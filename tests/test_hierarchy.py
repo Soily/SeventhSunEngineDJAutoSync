@@ -183,3 +183,11 @@ def test_ocr_spacing_requires_unique_database_title():
     h = scenario([], tree=tree, prefixes={})
     assert not h.navigation(())[0]['space_unique']
     assert h.navigation(('NAS-Music',))[1]['space_unique']
+
+
+def test_navigation_exposes_only_globally_unique_direct_child_anchors():
+    tree={**BASE,5:('Other',2),6:('Existing',5),7:('Unique sibling',3)}
+    h=scenario([row(r'Artist\Existing\a.mp3')],tree=tree)
+    artist=h.navigation(['Original Folder','Artist'])[-1]
+    assert set(artist['children'])=={'Existing','Unique sibling'}
+    assert artist['unique_children']==['Unique sibling']

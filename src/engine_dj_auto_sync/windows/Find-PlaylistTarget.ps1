@@ -272,6 +272,17 @@ function Find-DirectChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$l
     }
 }
 
+# A missing OCR line is not evidence that the branch has ended. A globally
+# unique, exact database child re-establishes the same contiguous subtree.
+# Never carry this proof past a visible outdent or use a duplicate caption.
+function Get-BranchAnchors($rows,$after,$parentNode,[int]$parentX,$depthX=$null) {
+    foreach ($row in $after) {
+        if ($row.X -le $parentX+3) { break }
+        if ($null -ne $depthX -and [Math]::Abs($row.X-$depthX) -gt 3) { continue }
+        if ($parentNode.unique_children -ccontains $row.Name -and
+            @($rows | Where-Object { $_.Name -ceq $row.Name }).Count -eq 1) { $row }
+    }
+}
 function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit,[switch]$VisibleOnly) {
     if ($childNode.unique) {
         # Exact globally unique database title, even if parent OCR changed.
@@ -308,35 +319,57 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
     if ($gaps.Count -eq 0) { throw 'Cannot determine playlist row spacing.' }
     $pitch = $gaps[[int][Math]::Floor(($gaps.Count-1)/2)]
     $first = $after[0]
-    if ($first.X -le $parent.X+3 -or $first.Y-$parent.Y -gt $pitch*1.55) {
-        throw "Could not establish direct-child indentation of $($parent.Name)."
-    }
-    $branch = @()
-    $previousRow = $parent
-    foreach ($row in $after) {
-        if ($row.X -le $parent.X+3 -or $row.Y-$previousRow.Y -gt $pitch*1.55) { break }
-        $branch += $row
-        $previousRow = $row
-    }
-    $depthX = ($branch | Measure-Object -Property X -Minimum).Minimum
-    # A recognized database child at the shallowest visible indentation
-    # confirms the level even if unrelated siblings are misread by OCR.
-    $known = @($branch | Where-Object {
-        [Math]::Abs($_.X-$depthX) -le 3 -and $parentNode.children -contains $_.Name
-    })
-    if (!$known.Count -or [Math]::Abs($first.X-$depthX) -gt 3) {
-        throw "Could not establish direct-child indentation of $($parent.Name)."
+    $anchors = @(Get-BranchAnchors $rows $after $parentNode $parent.X)
+    if ($anchors.Count) {
+        # Unique direct children establish the indentation even when an OCR
+        # row immediately below the parent is missing or is a grandchild.
+        $depthX = ($anchors | Measure-Object -Property X -Minimum).Minimum
+        if (@($anchors | Where-Object { [Math]::Abs($_.X-$depthX) -gt 3 }).Count) {
+            throw "Inconsistent direct-child indentation of $($parent.Name)."
+        }
+    } else {
+        if ($first.X -le $parent.X+3 -or $first.Y-$parent.Y -gt $pitch*1.55) {
+            if ($VisibleOnly) { return }
+            throw "Could not establish direct-child indentation of $($parent.Name)."
+        }
+        $branch = @()
+        $previousRow = $parent
+        foreach ($row in $after) {
+            if ($row.X -le $parent.X+3 -or $row.Y-$previousRow.Y -gt $pitch*1.55) { break }
+            $branch += $row
+            $previousRow = $row
+        }
+        $depthX = ($branch | Measure-Object -Property X -Minimum).Minimum
+        $known = @($branch | Where-Object {
+            [Math]::Abs($_.X-$depthX) -le 3 -and $parentNode.children -contains $_.Name
+        })
+        if (!$known.Count -or [Math]::Abs($first.X-$depthX) -gt 3) {
+            if ($VisibleOnly) { return }
+            throw "Could not establish direct-child indentation of $($parent.Name)."
+        }
     }
     $last = $parent
     $scrollState = @{Notches=1; Maximum=$rows.Count}
     for ($i=0; $i -lt $limit; $i++) {
+        $anchors = @(Get-BranchAnchors $rows $after $parentNode $parent.X $depthX)
+        $anchorY = if ($anchors.Count) { $anchors[-1].Y } else { $last.Y }
+        $gap = $false
         foreach ($row in $after) {
-            if ($row.Y-$last.Y -gt $pitch*1.55) { throw 'Unreadable row in playlist path; no delivery.' }
-            if ($row.X -le $parent.X+3) { throw "End of parent subtree before $($childNode.name)." }
+            if ($row.X -le $parent.X+3) {
+                if ($VisibleOnly) { return }
+                throw "End of parent subtree before $($childNode.name)."
+            }
+            if ($row.Y-$last.Y -gt $pitch*1.55 -and $row.Y -gt $anchorY) {
+                # No direct-child anchor yet. Retain the proven prefix and
+                # move a small step so the next capture can reveal the gap.
+                $gap = $true
+                break
+            }
             if ([Math]::Abs($row.X-$depthX) -le 3 -and $row.Name -ceq $childNode.name) { return $row }
             $last = $row
         }
         if ($VisibleOnly) { return }
+        if ($gap) { $scrollState.Notches=1 }
         # Only use rows already traversed within the established parent branch.
         $before = @($rows | Where-Object {$_.Y -ge $parent.Y -and $_.Y -le $last.Y})
         # After the parent scrolls out, the entire traversed viewport is in the branch.

@@ -266,7 +266,9 @@ class Hierarchy:
             compact = ''.join(name.split()).casefold()
             chain.append({'space_unique': bool(compact) and self.ocr_counts[compact] == 1,
                           'name':name,'id':pid,'unique':self.title_counts[name.casefold()]==1,
-                          'children':[self.tree[i][0] for ids in self.children[pid].values() for i in ids]})
+                          'children':[self.tree[i][0] for ids in self.children[pid].values() for i in ids],
+                          'unique_children':[self.tree[i][0] for ids in self.children[pid].values() for i in ids
+                                             if self.title_counts[self.tree[i][0].casefold()]==1]})
             pid=parent
         result = list(reversed(chain))
         self.navigation_cache[key] = result

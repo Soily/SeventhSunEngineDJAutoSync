@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Confirm-NavigationMode','Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild')
+$names = @('Confirm-NavigationMode','Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild','Get-BranchAnchors')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -218,4 +218,68 @@ try {
     Remove-Item -LiteralPath $script:NavigationModeFile -Force
     $script:NavigationModeFile=$null
 }
+# Missing unrelated OCR rows must not interrupt a database-anchored branch.
+$parent=New-Row 'Parent' 40 100
+$parentNode=[pscustomobject]@{children=@('Alpha','Bravo','Target','Zulu');unique_children=@('Alpha','Bravo','Zulu')}
+$child=[pscustomobject]@{name='Target';unique=$false}
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'Alpha' 60 120
+    New-Row 'Target' 60 160
+    New-Row 'Zulu' 60 180
+    New-Row 'Outside' 40 200
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Y -eq 160) 'Missing unrelated OCR row is bridged by a unique direct child'
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'Bravo' 60 140
+    New-Row 'Target' 60 160
+    New-Row 'Zulu' 60 180
+    New-Row 'Outside' 40 200
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Y -eq 160) 'Missing first OCR child does not prevent depth determination'
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'Alpha' 60 120
+    New-Row 'Other parent' 40 140
+    New-Row 'Target' 60 180
+    New-Row 'Other artist' 60 200
+}
+$rejected=$false
+try { $null=Find-ExpandedChild 1 $parent $parentNode $child 5 } catch { $rejected=$_.Exception.Message -like '*End of parent subtree*' }
+Assert-True $rejected 'Do not bridge a visible parent boundary to a duplicate title'
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Parent' 40 100
+    New-Row 'Alpha' 60 120
+    New-Row 'Target' 60 160
+    New-Row 'Other artist' 60 180
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5 -VisibleOnly
+Assert-True (!$hit) 'An unanchored gap does not authorize an ambiguous target'
+# Exercise real paging with a permanently omitted unrelated OCR row per page.
+$script:treePosition=0; $script:wheelCalls=0
+$parent=New-Row 'Parent' 40 100
+$parentNode=[pscustomobject]@{
+    children=@(1..256 | ForEach-Object {'Artist {0:D3}' -f $_})
+    unique_children=@(1..256 | Where-Object {$_ -ne 250} | ForEach-Object {'Artist {0:D3}' -f $_})
+}
+$child=[pscustomobject]@{name='Artist 250';unique=$false}
+function Read-OcrRows([int]$enginePid) {
+    for ($i=0; $i -lt 17; $i++) {
+        $index=$script:treePosition+$i
+        if ($index -eq 0) { New-Row 'Parent' 40 (100+20*$i) }
+        elseif ($index % 11 -ne 4 -or $index -eq 250) {
+            New-Row ('Artist {0:D3}' -f $index) 60 (100+20*$i)
+        }
+    }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    $script:treePosition=[int][Math]::Max(0,[Math]::Min(240,$script:treePosition-3*($delta/120)))
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 600
+Assert-True ($hit.Name -ceq 'Artist 250' -and $script:wheelCalls -lt 40) 'Search long branch across recurring missing OCR rows'
 Write-Host 'Playlist navigation tests passed.'
