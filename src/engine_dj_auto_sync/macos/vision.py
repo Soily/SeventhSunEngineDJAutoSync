@@ -1,6 +1,7 @@
 """Vision recognition of a visible, unique Engine DJ playlist."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -31,7 +32,21 @@ def sidebar_key(text):
     return 'collection' if value == 'v collection' else value
 
 
-def expand_to(read, verify, click, region, navigation):
+def truncated_playlist_matches(caption, names):
+    parts = re.split(r'\.{3}|…', sidebar_key(caption))
+    if len(parts) != 2 or not all(part.strip() for part in parts):
+        return []
+    # Vision can read the two lowercase Ls in a clipped caption as capital Is.
+    prefix, suffix = (part.replace('i', 'l') for part in parts)
+    matches = []
+    for name in names:
+        key = sidebar_key(name).replace('i', 'l')
+        if len(key) > len(prefix) + len(suffix) and key.startswith(prefix) and key.endswith(suffix):
+            matches.append(name)
+    return matches
+
+
+def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=False):
     """Reveal a verified, unique destination without selecting a track.
 
     Use fresh OCR coordinates for each disclosure click. Only known ancestors
@@ -61,6 +76,17 @@ def expand_to(read, verify, click, region, navigation):
             raise ValueError('Missing playlist disclosure geometry.')
         return row['point'][0] - row['width'] * region[2] / 2
 
+    def branch_rows(parent):
+        edge = left(parent)
+        below = sorted((r for r in rows if r['point'][1] > parent['point'][1]),
+                       key=lambda r: r['point'][1])
+        for row in below:
+            if 'width' not in row:
+                continue
+            if left(row) <= edge + 4:
+                break
+            yield row
+
     for _ in chain:
         collection = find(root)
         if collection is None:
@@ -71,6 +97,24 @@ def expand_to(read, verify, click, region, navigation):
                 raise ValueError('Destination not visible under Collection.')
             verify(view)
             return target, view
+        # Folder removal verifies the full name and track count after selecting
+        # this candidate. Require a visible real parent with known DB children.
+        if allow_truncated_leaf and len(navigation) > 1:
+            parent_node = navigation[-2]
+            parent = find(parent_node)
+            if parent is not None and parent['point'][1] > collection['point'][1]:
+                candidates = []
+                for row in branch_rows(parent):
+                    matches = truncated_playlist_matches(row['text'], parent_node.get('children', []))
+                    if leaf['name'] in matches:
+                        if matches != [leaf['name']] or row['confidence'] < .9:
+                            raise ValueError(f'Ambiguous clipped playlist: {leaf["name"]}')
+                        candidates.append(row)
+                if len(candidates) > 1:
+                    raise ValueError(f'Ambiguous clipped playlist: {leaf["name"]}')
+                if candidates:
+                    verify(view)
+                    return candidates[0], view
         # Start at the deepest visible globally unique ancestor. A unique
         # destination can be verified without guessing among identical names.
         for i in range(len(chain)-2, -1, -1):
@@ -86,13 +130,7 @@ def expand_to(read, verify, click, region, navigation):
         # collapse it just because the desired child is outside the viewport.
         children = {sidebar_key(name) for name in node.get('children', [])}
         edge = left(parent)
-        below = sorted((r for r in rows if r['point'][1] > parent['point'][1]),
-                       key=lambda r: r['point'][1])
-        for r in below:
-            if 'width' not in r:
-                continue
-            if left(r) <= edge + 4:
-                break
+        for r in branch_rows(parent):
             if sidebar_key(r['text']) in children:
                 raise ValueError(f'Playlist branch {node["name"]} already open; destination not visible.')
         # Vision may include the triangle in its bounding box. Otherwise the

@@ -24,14 +24,14 @@ SUB = row('Subfolder', 102, 458, 60)
 NAV = [node('Mirror', ('House', 'Techno')), node('Techno', ('Subfolder',))]
 
 
-def run(monkeypatch, frames, nav=NAV, verify=None):
+def run(monkeypatch, frames, nav=NAV, verify=None, **options):
     monkeypatch.setattr(vision.time, 'sleep', lambda *_: None)
     frames = iter(enumerate(frames, 1))
     calls = []
     def read(_):
         i, rows = next(frames)
         return rows, i
-    result = vision.expand_to(read, verify or (lambda _: None), calls.append, REGION, nav)
+    result = vision.expand_to(read, verify or (lambda _: None), calls.append, REGION, nav, **options)
     return result, calls
 
 
@@ -41,6 +41,33 @@ def test_collapsed_root_is_revealed(monkeypatch):
 
 def test_already_visible_does_not_toggle(monkeypatch):
     assert run(monkeypatch, [[COLLECTION, STEMS, ROOT, HOUSE, TECHNO]]) == ((TECHNO, 1), [])
+
+
+ALBUM = 'Bibi & Tina - Voll Verhext'
+CLIPPED = row('Bibi & Tin...II Verhext', 89, 458, 144)
+ALBUM_NAV = [node('Mirror', ('House', 'Techno', ALBUM)), node(ALBUM)]
+
+
+@pytest.mark.parametrize('caption', ['Bibi & Tin...II Verhext', 'Bibi & Tin…ll Verhext'])
+def test_clipped_leaf_in_verified_branch(monkeypatch, caption):
+    clipped = dict(CLIPPED, text=caption)
+    frames = [[COLLECTION, STEMS, ROOT, HOUSE, TECHNO, clipped]]
+    assert run(monkeypatch, frames, ALBUM_NAV, allow_truncated_leaf=True) == ((clipped, 1), [])
+    with pytest.raises(ValueError, match='already open'):
+        run(monkeypatch, frames, ALBUM_NAV)
+
+
+@pytest.mark.parametrize('extra,nav,message', [
+    ([row('Other branch', 80, 445), CLIPPED], ALBUM_NAV, 'already open'),
+    ([CLIPPED, dict(CLIPPED, point=(161, 485))], ALBUM_NAV, 'Ambiguous clipped'),
+    ([dict(CLIPPED, confidence=.89)], ALBUM_NAV, 'Ambiguous clipped'),
+    ([CLIPPED], [node('Mirror', ('House', ALBUM, 'Bibi & Tina II - Voll Verhext')), node(ALBUM)],
+     'Ambiguous clipped'),
+])
+def test_clipped_leaf_must_be_unambiguous_and_in_branch(monkeypatch, extra, nav, message):
+    with pytest.raises(ValueError, match=message):
+        run(monkeypatch, [[COLLECTION, STEMS, ROOT, HOUSE, TECHNO, *extra]], nav,
+            allow_truncated_leaf=True)
 
 
 def test_multiple_levels_and_collection_collapsed(monkeypatch):

@@ -22,7 +22,7 @@ def test_native_delivery_validates_before_exact_command(monkeypatch,kind,count,c
     monkeypatch.setattr(ui,'batch_lock',lambda _:nullcontext())
     monkeypatch.setattr(ui,'validate_action',validate)
     monkeypatch.setattr(ui.ui,'Screen',lambda:screen)
-    monkeypatch.setattr(ui,'expand_to',lambda *args:(dict(point=(120,435)),'sidebar'))
+    monkeypatch.setattr(ui,'expand_to',lambda *args, **kwargs:(dict(point=(120,435)),'sidebar'))
     monkeypatch.setattr(ui.ui,'click',lambda pid,point,**kw:events.append(point))
     monkeypatch.setattr(ui,'verify_footer',lambda *args:'footer')
     monkeypatch.setattr(ui,'table_rows',lambda *args:((300,250),[(320,280),(320,310)],'table'))
@@ -45,6 +45,33 @@ def test_footer_requires_exact_count():
     assert ui.verify_footer(screen,'Album',1200)=='footer'
     with pytest.raises(ValueError): ui.verify_footer(screen,'Album',1199)
     with pytest.raises(ValueError): ui.verify_footer(screen,'Other',1200)
+
+
+def test_clipped_sidebar_candidate_needs_full_footer_before_removal(monkeypatch):
+    name = 'Bibi & Tina - Voll Verhext'
+    navigation = [
+        dict(name='AutoSync Test', unique=True, children=['House', name]),
+        dict(name=name, unique=True, children=[]),
+    ]
+    sidebar = [
+        dict(label('• Collection', (95, 366)), width=84/265),
+        dict(label('• AutoSync Test', (121, 435)), width=112/265),
+        dict(label('House', (122, 468)), width=42/265),
+        dict(label('Bibi & Tin...II Verhext', (161, 571)), width=120/265),
+    ]
+    frames = iter([(sidebar, 'sidebar'), ([label('Other (26 Tracks)', (800, 970))], 'footer')])
+    screen = SimpleNamespace(x=0, y=30, width=1920, height=960, pid=1,
+                             read=lambda _: next(frames), verify=lambda _: None)
+    clicks = []
+    monkeypatch.setattr(ui, 'batch_lock', lambda _: nullcontext())
+    monkeypatch.setattr(ui, 'validate_action', lambda *args, **kwargs: None)
+    monkeypatch.setattr(ui.ui, 'Screen', lambda: screen)
+    monkeypatch.setattr(ui.ui, 'click', lambda pid, point, **kwargs: clicks.append(point))
+    monkeypatch.setattr(ui.time, 'sleep', lambda _: None)
+    batch = SimpleNamespace(log=logging.getLogger('native-folder-test'))
+    result = ui.deliver(batch, {}, dict(kind='tracks', count=26, navigation=navigation))
+    assert result.startswith(f'deferred: Playlist {name!r}: expected 26 tracks')
+    assert clicks == [(161, 571)]
 
 
 def test_collection_command_not_playlist_command():

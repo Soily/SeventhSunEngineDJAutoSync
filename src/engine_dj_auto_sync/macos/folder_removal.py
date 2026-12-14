@@ -132,7 +132,8 @@ def deliver(batch, plan, action):
             name=navigation[-1]['name']
             region=(screen.x,screen.y+270,265,screen.height-380)
             target,view=expand_to(screen.read,screen.verify,
-                                  lambda point:ui.click(screen.pid,point),region,navigation)
+                                  lambda point:ui.click(screen.pid,point),region,navigation,
+                                  allow_truncated_leaf=True)
             screen.verify(view)
             ui.click(screen.pid,target['point'])
             time.sleep(.5)
@@ -153,10 +154,13 @@ def deliver(batch, plan, action):
                 # The verified empty branch is selected in the sidebar. The
                 # playlist menu has its own exact Remove command, never Remove
                 # from Drive or Remove from Collection.
-                target,view=expand_to(screen.read,screen.verify,
-                    lambda point:ui.click(screen.pid,point),region,navigation)
+                current,view=expand_to(screen.read,screen.verify,
+                    lambda point:ui.click(screen.pid,point),region,navigation,
+                    allow_truncated_leaf=True)
+                if current['point'][1] != target['point'][1]:
+                    raise ValueError('Selected playlist moved in the sidebar.')
                 screen.verify(footer)
-                menu,menu_view=open_popup(screen,target['point'],view)
+                menu,menu_view=open_popup(screen,current['point'],view)
                 command=ui.exact(menu,'Remove',key=ui.menu_label_key)['point']
                 rename=ui.exact(menu,'Rename',key=ui.menu_label_key)['point']
                 export=ui.exact(menu,'Export',key=ui.menu_label_key)['point']
