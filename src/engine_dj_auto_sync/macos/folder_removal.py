@@ -9,6 +9,7 @@ import sqlite3
 from ..engine_import import batch_lock
 from ..folder_removal import validate_action
 from . import removal as ui
+from .native_input import keypress
 from .vision import capture, expand_to, window
 
 
@@ -64,8 +65,12 @@ def select_all(screen):
         raise ValueError('Engine DJ window changed before selection.')
     subprocess.run(['osascript','-e', '''tell application "System Events" to tell process "Engine DJ"
         if not frontmost then error "Engine DJ lost focus"
-        keystroke "a" using command down
     end tell'''],check=True,capture_output=True,text=True,timeout=8)
+
+    if window()!=screen.bounds:
+        raise ValueError('Engine DJ window changed before selection.')
+
+    keypress(0, command=True)
     time.sleep(.25)
 
 

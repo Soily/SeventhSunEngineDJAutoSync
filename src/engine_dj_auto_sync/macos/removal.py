@@ -170,6 +170,7 @@ def deletion_playlist(batch, row):
 
 def click(pid, point, right=False):
     from .drag import Point
+    from .native_input import private_source, post_event
     api = c.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
     ptr = c.c_void_p
     def function(name, result, *args):
@@ -186,17 +187,15 @@ def click(pid, point, right=False):
                 or get_pid(element, c.byref(owner)) or owner.value != pid):
             raise ValueError('Engine DJ target obscured.')
         create = function('CGEventCreateMouseEvent', ptr, ptr, c.c_int, Point, c.c_int)
-        post = function('CGEventPost', None, c.c_int, ptr)
-        flags = function('CGEventSetFlags', None, ptr, c.c_uint64)
-        # Let Engine DJ update its hover target before the context click.
-        for kind in ((5, 3, 4) if right else (1, 2)):
-            event = create(None, kind, Point(*point), int(right and kind != 5))
-            if not event:
-                raise RuntimeError('Cannot create pointer event.')
-            flags(event, 0)
-            post(0, event)
-            release(event)
-            time.sleep(.045)
+        # Keep synthetic removal input separate from hardware input.
+        with private_source(api) as source:
+            for kind in ((5, 3, 4) if right else (1, 2)):
+                event = create(
+                    source, kind, Point(*point),
+                    int(right and kind != 5)
+                )
+                post_event(api, event)
+                time.sleep(.045)
     finally:
         if element:
             release(element)
