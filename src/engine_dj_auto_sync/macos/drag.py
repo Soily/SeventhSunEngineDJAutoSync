@@ -1,12 +1,16 @@
 """Copy-only Qt file drag driven by macOS pointer events."""
+import argparse
 import ctypes as c
 import os
+from pathlib import Path
 import threading
 import time
 
 from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QApplication, QLabel
+
+from .vision import check_target
 
 
 class Point(c.Structure):
@@ -120,15 +124,22 @@ def drag(folder, pid, point):
         raise RuntimeError('Drag interrupted.')
 
 
-if __name__ == '__main__':
-    import sys
-    from pathlib import Path
-    from .vision import check_target
-
-    pid = int(sys.argv[2])
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='AutoSync drag worker')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('pid', type=int)
+    parser.add_argument('point', type=int, nargs=2)
+    parser.add_argument('region', type=int, nargs=4)
+    parser.add_argument('digest')
+    args = parser.parse_args(argv)
     try:
-        check_target(pid, tuple(map(int, sys.argv[5:9])), sys.argv[9])
+        check_target(args.pid, tuple(args.region), args.digest)
     except ValueError as exc:
         print(exc, flush=True)
-        sys.exit(10)
-    drag(Path(sys.argv[1]), pid, (int(sys.argv[3]), int(sys.argv[4])))
+        return 10
+    drag(args.source, args.pid, tuple(args.point))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -14,6 +14,9 @@ from ..local_preview import local_hierarchy
 from .vision import label_key, target
 
 
+DRAG_WORKER = ('-m', 'engine_dj_auto_sync.macos.drag')
+
+
 @lru_cache(maxsize=1)
 def _desktop():
     api = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
@@ -46,7 +49,7 @@ def desktop_block_reason(idle_seconds):
 def drop(path, pid, point, region, digest, log):
     # A separate process owns the short-lived QApplication on its main thread.
     result = subprocess.run(
-        [sys.executable, '-m', 'engine_dj_auto_sync.macos.drag', path, str(pid),
+        [sys.executable, *DRAG_WORKER, path, str(pid),
          str(point[0]), str(point[1]), *map(str, region), digest], capture_output=True, text=True, timeout=30)
     log.info('Mac drag worker (%s): %s', result.returncode,
              (result.stdout + result.stderr).strip())

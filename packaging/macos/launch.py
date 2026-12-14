@@ -10,6 +10,8 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from engine_dj_auto_sync.__main__ import main
+from engine_dj_auto_sync.macos.backend import DRAG_WORKER
+from engine_dj_auto_sync.macos.drag import main as drag_worker
 from engine_dj_auto_sync.macos.permissions import authorize
 from engine_dj_auto_sync.macos.vision import recognize
 
@@ -33,10 +35,21 @@ def self_test():
         raise RuntimeError("Packaged user guide is missing.")
     with sqlite3.connect(":memory:") as database:
         database.execute("SELECT 1").fetchone()
+    result = subprocess.run(
+        [sys.executable, *DRAG_WORKER, "--help"],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
+    if "usage: AutoSync drag worker" not in result.stdout:
+        raise RuntimeError("The installed application did not start its drag worker.")
     return 0
 
 
 def launch():
+    # In a bundle, sys.executable launches this entry point even with -m.
+    # Dispatch the worker before creating the dashboard QApplication.
+    arguments = sys.argv[1:]
+    if tuple(arguments[:len(DRAG_WORKER)]) == DRAG_WORKER:
+        return drag_worker(arguments[len(DRAG_WORKER):])
     app = QApplication(sys.argv)
     app.setApplicationName("Seventh Sun Engine DJ AutoSync")
     app.setQuitOnLastWindowClosed(False)
