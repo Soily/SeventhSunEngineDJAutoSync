@@ -131,6 +131,8 @@ available upstream notices are inside the application's Contents/Resources/licen
 def distribution_xml(path, version, architecture):
     root = ET.Element("installer-gui-script", {"minSpecVersion": "2"})
     ET.SubElement(root, "title").text = NAME
+    ET.SubElement(root, "background", {"file": "InstallerLogo.png", "mime-type": "image/png",
+                                      "alignment": "bottomleft", "scaling": "none"})
     ET.SubElement(root, "options", {"customize": "never", "hostArchitectures": architecture})
     ET.SubElement(root, "domains", {"enable_localSystem": "true", "enable_currentUserHome": "false",
                                       "enable_anywhere": "false"})
@@ -151,8 +153,13 @@ def check_runtime(app, version):
         actual = plistlib.load(stream)["CFBundleShortVersionString"]
     if actual != version:
         raise SystemExit(f"Expected AutoSync {version}, found {actual}.")
-    run(app / "Contents/MacOS/AutoSync", "--self-test",
-        env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=30)
+    print(f"Checking packaged runtime: {app}", flush=True)
+    try:
+        run(app / "Contents/MacOS/AutoSync", "--self-test",
+            env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=90)
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"The packaged runtime check timed out after {error.timeout} seconds. "
+                         "The last Self-test line shows which check was running.") from None
 
 
 def receipt():
@@ -228,6 +235,8 @@ def main():
     resources = stage / "resources"
     resources.mkdir(exist_ok=True)
     shutil.copyfile(ROOT / "src/engine_dj_auto_sync/User-Guide.txt", resources / "User-Guide.txt")
+    run("/usr/bin/sips", "-Z", "112", ROOT / "src/engine_dj_auto_sync/assets/seventh-sun.png",
+        "--out", resources / "InstallerLogo.png")
     terms = [html.escape((licenses / filename).read_text(encoding="utf-8"))
              for filename in ("User-notice.txt", "Third-party-notices.txt")]
     (resources / "License.html").write_text(

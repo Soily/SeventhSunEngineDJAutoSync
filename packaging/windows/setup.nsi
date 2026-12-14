@@ -22,10 +22,12 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "${PAYLOAD}\AutoSync.ico"
+!define MUI_UNICON "${PAYLOAD}\AutoSync.ico"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open Engine DJ AutoSync"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenApp
-!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\${RUNTIME}\engine_dj_auto_sync\User-Guide.txt"
+!define MUI_FINISHPAGE_SHOWREADME "${RUNTIME}\engine_dj_auto_sync\User-Guide.txt"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Open User Guide"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
@@ -44,11 +46,12 @@ Section "Engine DJ AutoSync (required)"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
     SetOutPath "${PROFILE}"
-    CreateShortCut "$SMPROGRAMS\${MENU}" "${RUNTIME}\pythonw.exe" "-m engine_dj_auto_sync gui"
+    CreateShortCut "$SMPROGRAMS\${MENU}" "${RUNTIME}\pythonw.exe" "-m engine_dj_auto_sync gui" "${RUNTIME}\AutoSync.ico"
     Delete "$SMSTARTUP\${MENU}"
 
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${NAME}"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "${RUNTIME}\AutoSync.ico"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Seventh Sun Studio"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -59,7 +62,7 @@ SectionEnd
 
 Section /o "Start AutoSync at Windows sign-in" Startup
     SetOutPath "${PROFILE}"
-    CreateShortCut "$SMSTARTUP\${MENU}" "${RUNTIME}\pythonw.exe" "-m engine_dj_auto_sync tray"
+    CreateShortCut "$SMSTARTUP\${MENU}" "${RUNTIME}\pythonw.exe" "-m engine_dj_auto_sync tray" "${RUNTIME}\AutoSync.ico"
 SectionEnd
 
 Function .onInit

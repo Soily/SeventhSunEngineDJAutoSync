@@ -44,6 +44,7 @@ def stage_runtime(build, runtime):
     shutil.copytree(ROOT / "src/engine_dj_auto_sync", runtime / "engine_dj_auto_sync",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copyfile(ROOT / "LICENSE", runtime / "AutoSync-license.txt")
+    shutil.copyfile(Path(__file__).with_name("AutoSync.ico"), runtime / "AutoSync.ico")
     shutil.copytree(Path(__file__).with_name("licenses"), runtime / "licenses")
     terms = (ROOT / "packaging/User-notice.txt").read_text(encoding="utf-8")
     third_party = (runtime / "licenses/Third-party-notices.txt").read_text(encoding="utf-8")
@@ -135,6 +136,7 @@ def test_installation(output, version):
         "qt = QApplication([]); assert qt.platformName() == 'windows'; "
         "assert (Path(app.__file__).parent / 'windows' / 'ImportTrack.ps1').is_file(); "
         "assert (Path(app.__file__).parent / 'User-Guide.txt').is_file(); "
+        "from engine_dj_auto_sync.gui import app_icon; assert not app_icon().pixmap(32, 32).isNull(); "
         "assert Image.new('RGB', (1, 1)).size == (1, 1); "
         "assert sqlite3.connect(':memory:').execute('SELECT 1').fetchone() == (1,)"
     )

@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from engine_dj_auto_sync.__main__ import main
+from engine_dj_auto_sync.gui import app_icon
 from engine_dj_auto_sync.macos.backend import DRAG_WORKER
 from engine_dj_auto_sync.macos.drag import main as drag_worker
 from engine_dj_auto_sync.macos.permissions import authorize
@@ -17,6 +18,9 @@ from engine_dj_auto_sync.macos.vision import recognize
 
 
 def self_test():
+    print("Self-test: checking the app icon and Vision helper", flush=True)
+    if app_icon().pixmap(32, 32).isNull():
+        raise RuntimeError("Packaged app icon is missing.")
     with TemporaryDirectory() as directory:
         image = QImage(800, 200, QImage.Format_RGB32)
         image.fill(QColor("white"))
@@ -29,18 +33,21 @@ def self_test():
             raise RuntimeError("Qt could not save the packaged OCR test image.")
         if not any("autosync vision" in row["text"].casefold() for row in recognize(path)):
             raise RuntimeError("Packaged Vision helper could not read the test image.")
+    print("Self-test: checking documentation and SQLite", flush=True)
     if not (Path(sys._MEIPASS) / "licenses/Third-party-notices.txt").is_file():
         raise RuntimeError("Packaged notices are missing.")
     if not (Path(sys._MEIPASS) / "engine_dj_auto_sync/User-Guide.txt").is_file():
         raise RuntimeError("Packaged user guide is missing.")
     with sqlite3.connect(":memory:") as database:
         database.execute("SELECT 1").fetchone()
+    print("Self-test: checking the drag-worker entry point", flush=True)
     result = subprocess.run(
         [sys.executable, *DRAG_WORKER, "--help"],
         check=True, capture_output=True, text=True, timeout=10,
     )
     if "usage: AutoSync drag worker" not in result.stdout:
         raise RuntimeError("The installed application did not start its drag worker.")
+    print("Self-test: passed", flush=True)
     return 0
 
 
@@ -50,10 +57,14 @@ def launch():
     arguments = sys.argv[1:]
     if tuple(arguments[:len(DRAG_WORKER)]) == DRAG_WORKER:
         return drag_worker(arguments[len(DRAG_WORKER):])
+    testing = arguments == ["--self-test"]
+    if testing:
+        print("Self-test: starting Qt", flush=True)
     app = QApplication(sys.argv)
     app.setApplicationName("Seventh Sun Engine DJ AutoSync")
     app.setQuitOnLastWindowClosed(False)
-    if sys.argv[1:] == ["--self-test"]:
+    app.setWindowIcon(app_icon())
+    if testing:
         return self_test()
     try:
         profile = Path.home() / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"

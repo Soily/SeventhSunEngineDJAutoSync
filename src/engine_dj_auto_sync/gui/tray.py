@@ -3,7 +3,7 @@ from pathlib import Path
 from threading import Thread
 
 from PySide6.QtCore import QLockFile, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMainWindow, QMenu, QMessageBox, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..platform_backend import prepare_engine, check_owner
 from ..core.config import AppConfig
+from . import app_icon
 from .settings import Settings, open_user_guide
 from .browser import Browser, Playlists
 from ..sync_service import SyncService
@@ -33,21 +34,6 @@ QPushButton:disabled { color:#8593a6; }
 QMenu::item { padding:7px 20px; }
 QMenu::item:selected { background:#344051; }
 """
-
-
-def icon():
-    pix = QPixmap(96, 96)
-    pix.fill(Qt.transparent)
-    with QPainter(pix) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(QColor('#171e29'))
-        p.setPen(QPen(QColor('#ffc267'), 6))
-        p.drawEllipse(5, 5, 86, 86)
-        for angle in (30, 210):
-            p.drawArc(22, 22, 52, 52, angle * 16, 134 * 16)
-        p.setBrush(QColor('#ffc267'))
-        p.drawEllipse(42, 42, 12, 12)
-    return QIcon(pix)
 
 
 def label(text, style):
@@ -78,7 +64,7 @@ class Dashboard(QMainWindow):
         self.stopping = False
         self.failure = None
         self.setWindowTitle('Seventh Sun Engine DJ AutoSync')
-        self.setWindowIcon(icon())
+        self.setWindowIcon(app_icon())
         self.resize(880, 550)
         body = QWidget()
         self.setCentralWidget(body)
@@ -296,6 +282,7 @@ class Dashboard(QMainWindow):
 
 def run_desktop(config_path, override, logger, background):
     app = QApplication.instance() or QApplication([])
+    app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
     app.setStyle('Fusion')
     app.setStyleSheet(STYLE)

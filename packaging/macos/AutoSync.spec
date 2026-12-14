@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 spec_dir = Path(SPECPATH)
+package_dir = spec_dir.parents[1] / "src/engine_dj_auto_sync"
 stage = Path(os.environ["AUTOSYNC_MAC_STAGE"])
 version = os.environ["AUTOSYNC_MAC_VERSION"]
 identity = os.environ.get("AUTOSYNC_MAC_APP_IDENTITY")
@@ -13,7 +14,8 @@ analysis = Analysis(
     binaries=[(str(stage / "autosync-vision"), ".")],
     datas=[
         (str(stage / "notices"), "licenses"),
-        (str(spec_dir.parents[1] / "src/engine_dj_auto_sync/User-Guide.txt"), "engine_dj_auto_sync"),
+        (str(package_dir / "User-Guide.txt"), "engine_dj_auto_sync"),
+        (str(package_dir / "assets/seventh-sun.png"), "engine_dj_auto_sync/assets"),
     ],
 )
 pyz = PYZ(analysis.pure)
@@ -27,6 +29,7 @@ exe = EXE(
 collection = COLLECT(exe, analysis.binaries, analysis.datas, name=name)
 app = BUNDLE(
     collection, name=name + ".app",
+    icon=str(spec_dir / "AutoSync.icns"),
     bundle_identifier="com.seventhsunstudio.enginedj.autosync.app",
     version=version,
     info_plist={
