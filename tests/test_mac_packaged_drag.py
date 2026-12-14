@@ -29,17 +29,17 @@ def test_packaged_executable_dispatches_drag_without_opening_dashboard(monkeypat
     assert launcher.launch() == 10
 
 
-def test_permission_relaunch_uses_the_installed_bundle(monkeypatch, tmp_path, launcher):
-    bundle = tmp_path / "Seventh Sun Engine DJ AutoSync.app"
-    monkeypatch.setattr(launcher.sys, "executable", str(bundle / "Contents/MacOS/AutoSync"))
-    popen = Mock()
-    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
-    launcher.reopen_app()
-    command = popen.call_args.args[0]
-    assert command[:2] == ["/bin/sh", "-c"]
-    assert command[-2:] == [str(launcher.os.getpid()), str(bundle.resolve())]
-    assert '/usr/bin/open -n "$2"' in command[2]
-    assert popen.call_args.kwargs["start_new_session"]
+def test_packaged_app_opens_gui_without_permission_preflight(monkeypatch, tmp_path, launcher):
+    gui = Mock(return_value=0)
+    monkeypatch.setattr(sys, "argv", ["AutoSync"])
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(launcher, "QApplication", Mock())
+    monkeypatch.setattr(launcher, "app_icon", Mock())
+    monkeypatch.setattr(launcher, "main", gui)
+    monkeypatch.chdir(tmp_path)
+    assert launcher.launch() == 0
+    gui.assert_called_once_with(["gui"])
+    assert Path.cwd() == tmp_path / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"
 
 
 def test_drag_worker_checks_target_before_starting_drag(monkeypatch):

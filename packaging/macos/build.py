@@ -245,7 +245,8 @@ def main():
     )
     (resources / "Conclusion.html").write_text(
         "<html><body><p>Open <b>Seventh Sun Engine DJ AutoSync</b> from Applications. "
-        "AutoSync will guide you through the macOS permissions and music-library setup."
+        "You can set up your library immediately. AutoSync reports any missing permissions "
+        "in the dashboard when you enable Automatic Sync."
         "</p></body></html>", encoding="utf-8",
     )
     distribution = stage / "Distribution.xml"

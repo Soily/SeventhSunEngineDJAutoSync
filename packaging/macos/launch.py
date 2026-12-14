@@ -13,28 +13,7 @@ from engine_dj_auto_sync.__main__ import main
 from engine_dj_auto_sync.gui import app_icon
 from engine_dj_auto_sync.macos.backend import DRAG_WORKER
 from engine_dj_auto_sync.macos.drag import main as drag_worker
-from engine_dj_auto_sync.macos.permissions import authorize
 from engine_dj_auto_sync.macos.vision import recognize
-
-
-def reopen_app():
-    bundle = Path(sys.executable).resolve().parents[2]
-    if bundle.suffix != ".app":
-        raise RuntimeError("The installed AutoSync application bundle could not be found.")
-    # Launch Services should start the new copy after this process has quit.
-    subprocess.Popen(
-        ["/bin/sh", "-c", '''
-attempts=50
-while kill -0 "$1" 2>/dev/null; do
-    [ "$attempts" -gt 0 ] || exit 1
-    attempts=$((attempts - 1))
-    /bin/sleep 0.2
-done
-exec /usr/bin/open -n "$2"
-''', "autosync-relaunch", str(os.getpid()), str(bundle)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
 
 
 def self_test():
@@ -90,9 +69,7 @@ def launch():
         profile = Path.home() / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"
         profile.mkdir(parents=True, exist_ok=True)
         os.chdir(profile)
-        if not authorize(reopen_app):
-            return 0
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    except OSError as error:
         QMessageBox.critical(None, "AutoSync could not start", str(error))
         return 1
     return main(["gui"])

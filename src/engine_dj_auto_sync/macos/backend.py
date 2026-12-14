@@ -107,7 +107,7 @@ class MacHierarchyBatch(HierarchyBatch):
             path = validate_source(item, self.mapper, self.inventory, self.cfg)
             if not self.can_submit():
                 return self.defer('Mode changed or recent input before drag.')
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
             return self.defer(exc)
         self.log.info('Mac target %s at %s', name, point)
         try:

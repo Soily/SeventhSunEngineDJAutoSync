@@ -160,10 +160,10 @@ tell application "System Events" to tell process "Engine DJ"
     return {unix id, position of window 1, size of window 1}
 end tell'''], text=True, timeout=8, capture_output=True)
     if result.returncode:
-        raise RuntimeError(
-            f"Engine DJ window query failed (exit {result.returncode}): "
-            f"{result.stderr.strip() or result.stdout.strip() or 'No diagnostic output'}"
-        )
+        detail = result.stderr.strip() or result.stdout.strip() or 'No diagnostic output'
+        if '(-1743)' in detail:
+            raise RuntimeError(f"Allow AutoSync to control System Events in macOS Automation. {detail}")
+        raise RuntimeError(f"Engine DJ window query failed (exit {result.returncode}): {detail}")
     return tuple(map(int, result.stdout.split(',')))
 
 

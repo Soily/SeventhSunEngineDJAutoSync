@@ -8,17 +8,16 @@ Guide to keep these instructions handy. Open Seventh Sun Engine DJ
 AutoSync from the Start menu.
 
 macOS: Run the package for your Mac (Apple Silicon or Intel), then open
-Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
+Seventh Sun Engine DJ AutoSync from Applications and set up your library.
+If the dashboard reports a missing permission in Automatic Sync mode,
+open System Settings > Privacy & Security:
 
   1. In Accessibility (called Device Control and Data Access on some
      versions), enable the installed AutoSync app. If it is missing, add
-     it from Applications. AutoSync checks this permission while the
-     settings page is open.
+     it from Applications.
   2. In Screen & System Audio Recording, enable the same app. If macOS
-     asks to quit and reopen, choose Quit & Reopen. If the screen prompt
-     remains while the switch is on, choose Quit & Reopen in AutoSync.
-     AutoSync reads screen images locally
-     and does not record audio.
+     asks to quit and reopen, choose Quit & Reopen in the macOS prompt.
+     AutoSync reads screen images locally and does not record audio.
   3. If prompted for Automation, allow AutoSync to control System Events.
 
    If macOS asks for access to a volume containing your selected files,

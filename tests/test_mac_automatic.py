@@ -1,5 +1,10 @@
+import json
 from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
+
+from engine_dj_auto_sync.core.config import AppConfig
 from engine_dj_auto_sync.macos import backend, vision
 
 
@@ -25,6 +30,21 @@ def test_mac_worker_rechecks_sidebar(monkeypatch):
     for pid, digest in [(41, 'new'), (42, 'old')]:
         with pytest.raises(ValueError):
             vision.check_target(pid, region, digest)
+
+
+def test_automation_denial_defers_import_instead_of_stopping_worker(tmp_path, monkeypatch):
+    request = tmp_path / 'request.json'
+    request.write_text(json.dumps({'playlist': 'Test', 'navigation': [{'unique': True}]}),
+                       encoding='utf-8')
+    monkeypatch.setattr(backend, 'target', lambda *_: vision.window())
+    response = SimpleNamespace(returncode=1, stderr='Not authorized to send Apple events. (-1743)', stdout='')
+    monkeypatch.setattr(vision.subprocess, 'run', lambda *args, **kwargs: response)
+    drop = Mock()
+    monkeypatch.setattr(backend, 'drop', drop)
+    batch = backend.MacHierarchyBatch(AppConfig(), tmp_path / 'inventory.db', tmp_path, Mock(), Mock())
+    assert batch.deliver(request) == 10
+    assert 'Allow AutoSync to control System Events' in batch.detail
+    drop.assert_not_called()
 
 
 def test_mac_vision_capture(tmp_path, monkeypatch):
