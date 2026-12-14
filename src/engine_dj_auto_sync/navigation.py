@@ -287,17 +287,23 @@ class Navigator:
         self.stale=set()
         self.resize_unavailable=False
 
-    def _prepare_layout(self, frame):
-        from .sidebar_layout import requested_width
+    def _prepare_layout(self, frame, before_search=False):
+        from .sidebar_layout import preflight_width, requested_width
         resize=getattr(self.adapter,"resize",None)
         if self.resize_unavailable or resize is None or not getattr(self.adapter,"can_resize",True):
             return frame
-        while (wanted := requested_width(self.model,frame)) is not None:
+        initial=preflight_width(self.model,frame) if before_search else None
+        while True:
             visible=self._visible(frame)
             if visible is not None and visible[0]==len(self.model.path)-1:
                 return frame
+            clipped=requested_width(self.model,frame)
+            wanted=max(initial or 0,clipped or 0)
+            if not wanted:
+                return frame
             self.adapter.verify(frame)
-            self.report(f"Sidebar clipping detected; requesting width {wanted} (was {frame.region[2]}).")
+            reason="Sidebar preflight for full target path" if initial is not None else "Sidebar clipping detected"
+            self.report(f"{reason}; requesting width {wanted} (was {frame.region[2]}).")
             resize(frame,wanted)
             fresh=self.adapter.observe()
             if fresh.region[2] <= frame.region[2]+3:
@@ -307,7 +313,13 @@ class Navigator:
             self.report(f"Sidebar widened: {frame.region[2]} -> {fresh.region[2]}.")
             self.notches=1; self.pixels_per_notch=None
             frame=fresh
-        return frame
+            initial=None
+            if fresh.region[2] < wanted-3:
+                # Both native adapters request the final width in one drag,
+                # bounded by the usable window. Do not retry at that limit.
+                self.resize_unavailable=True
+                self.report("Sidebar reached available width; continuing with database navigation.")
+                return fresh
 
     def _visible(self, frame):
         for index in range(len(self.model.path)-1,-1,-1):
@@ -479,7 +491,7 @@ class Navigator:
         while True:
             frame=self.adapter.observe()
             try:
-                return self._locate(self._prepare_layout(frame))
+                return self._locate(self._prepare_layout(frame, before_search=True))
             except StaleFrame as error:
                 if frame.fingerprint in self.stale:
                     raise ValueError(f'Navigation view repeatedly changes before input: {error}') from error

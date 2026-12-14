@@ -337,7 +337,7 @@ def test_sidebar_no_resize_if_target_is_already_localized():
     assert Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()[1].raw==2
 
 
-def test_sidebar_can_widen_during_forward_navigation_without_reversal():
+def test_sidebar_widens_before_forward_navigation_without_reversal():
     catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]+[(80,'An exceptionally long album name',1)]
     desktop=Desktop(catalog,(1,),errors={80:('An except...album name',45)})
     desktop.width=200
@@ -346,7 +346,8 @@ def test_sidebar_can_widen_during_forward_navigation_without_reversal():
         desktop.width=width; desktop.errors.clear()
     desktop.resize=resize
     assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
-    assert desktop.actions[-1][0]=='resize'
+    assert desktop.actions[0][0]=='resize'
+    assert sum(a[0]=='resize' for a in desktop.actions)==1
     assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
 
 
@@ -395,7 +396,8 @@ def test_mac_adapter_updates_region_after_resize(monkeypatch):
     assert frame.region[2]>200 and row.raw["text"]==catalog[1][1]
 
 
-def test_windows_worker_requests_resize_and_reobserves_new_geometry(tmp_path):
+@pytest.mark.parametrize('clipped_visible',[False,True])
+def test_windows_worker_requests_resize_and_reobserves_new_geometry(tmp_path,clipped_visible):
     import base64,json,subprocess,sys
     pytest.importorskip('PIL')
     root=Path(__file__).resolve().parents[1]
@@ -411,8 +413,8 @@ def test_windows_worker_requests_resize_and_reobserves_new_geometry(tmp_path):
             request=json.loads(line); op=request['op']; events.append(op)
             if op=='observe':
                 reply(dict(region=[0,0,width,390],image=str(image),token=str(width),rows=[
-                    dict(text='Root',x=20,y=40,point=[40,40]),
-                    dict(text=path[-1]['name'] if changed else 'An except...album name',x=35,y=70,point=[100 if changed else 80,70])]))
+                    dict(text='Root',x=20,y=40,point=[40,40])] + ([
+                    dict(text=path[-1]['name'] if changed else 'An except...album name',x=35,y=70,point=[100 if changed else 80,70])] if changed or clipped_visible else [])))
             elif op=='verify':
                 assert request['token']==str(width); reply(dict(ok=True))
             elif op=='resize':
@@ -423,3 +425,73 @@ def test_windows_worker_requests_resize_and_reobserves_new_geometry(tmp_path):
             elif op!='log': pytest.fail(str(request))
         assert worker.wait(timeout=5)==0
     assert events.count('resize')==1 and events.count('observe')==2
+
+
+@pytest.mark.parametrize('blank',[False,True])
+def test_sidebar_preflight_uses_offscreen_target_before_any_scroll(blank):
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]+[
+        (80,'A very long album title with no visible abbreviation anywhere',1)]
+    desktop=Desktop(catalog,(1,),blank_pages=(1,) if blank else ())
+    desktop.width=200
+    def resize(frame,width):
+        desktop.verify(frame); desktop.actions.append(('resize',width)); desktop.width=width
+    desktop.resize=resize
+    reports=[]
+    assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop,reports.append).locate()[1].raw==80
+    assert desktop.actions[0][0]=='resize'
+    assert desktop.actions[0][1]>450
+    assert sum(a[0]=='resize' for a in desktop.actions)==1
+    assert reports[0].startswith('Sidebar preflight for full target path')
+
+
+def test_sidebar_preflight_also_improves_short_offscreen_destination():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]
+    desktop=Desktop(catalog,(1,)); desktop.width=150
+    def resize(frame,width):
+        desktop.actions.append(('resize',width)); desktop.width=width
+    desktop.resize=resize
+    assert Navigator(TreeModel(make_path(catalog,[1,79])),desktop).locate()[1].raw==79
+    assert desktop.actions[0][0]=='resize' and desktop.actions[0][1]>=300
+
+
+def test_sidebar_preflight_retains_sufficient_width_without_drag():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]
+    desktop=Desktop(catalog,(1,)); desktop.width=750
+    desktop.resize=lambda *_:pytest.fail('Already sufficiently wide')
+    assert Navigator(TreeModel(make_path(catalog,[1,79])),desktop).locate()[1].raw==79
+
+
+def test_sidebar_preflight_at_native_limit_continues_without_repeated_drags():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]+[
+        (80,'A very long album title with no visible abbreviation anywhere',1)]
+    desktop=Desktop(catalog,(1,)); desktop.width=150
+    def resize(frame,width):
+        desktop.actions.append(('resize',width)); desktop.width=260
+    desktop.resize=resize
+    assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
+    assert desktop.actions[0][0]=='resize'
+    assert sum(a[0]=='resize' for a in desktop.actions)==1
+
+
+def test_sidebar_preflight_no_movement_still_searches():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]
+    desktop=Desktop(catalog,(1,)); desktop.width=150
+    desktop.resize=lambda frame,width:desktop.actions.append(('resize',width))
+    assert Navigator(TreeModel(make_path(catalog,[1,79])),desktop).locate()[1].raw==79
+    assert desktop.actions[0][0]=='resize'
+    assert sum(a[0]=='resize' for a in desktop.actions)==1
+
+
+
+def test_sidebar_can_still_react_to_later_clipped_caption():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]+[
+        (80,'An exceptionally long album name',1)]
+    desktop=Desktop(catalog,(1,),errors={80:('An except...album name',45)})
+    desktop.width=450
+    def resize(frame,width):
+        desktop.verify(frame); desktop.actions.append(('resize',width))
+        desktop.width=width; desktop.errors.clear()
+    desktop.resize=resize
+    assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
+    assert desktop.actions[0][0]=='scroll'
+    assert desktop.actions[-1][0]=='resize'

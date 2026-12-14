@@ -1,6 +1,48 @@
 """Layout policy independent of desktop input. Clipping is evidence, not identity."""
 import re
+import unicodedata
+from math import ceil
 from statistics import median
+
+
+def _text_units(text):
+    # Conservative logical character widths, including CJK and wide glyphs.
+    return sum(0 if unicodedata.combining(ch) else
+               2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1
+               for ch in unicodedata.normalize('NFC', text))
+
+
+def preflight_width(model, frame):
+    """Estimate a useful search viewport from the known *full* target path.
+
+    This is layout preparation, not evidence of playlist identity. It works
+    even when no path row is visible, or OCR cannot read the ellipsis. Use
+    logical row spacing and readable caption spans to adapt to UI scaling.
+    The native adapter bounds the drag to the actual usable window.
+    """
+    gaps = sorted(b.y-a.y for a,b in zip(frame.rows, frame.rows[1:])
+                  if 8 <= b.y-a.y <= 100)
+    # Missing rows yield multiples of the actual pitch. Prefer the smaller
+    # observed gaps, and use a nominal logical pitch for empty viewports.
+    pitch = median(gaps[:max(1, (len(gaps)+1)//2)]) if gaps else 30
+    left, _, width, _ = frame.region
+    samples = [2*(row.point[0]-row.x)/_text_units(row.text)
+               for row in frame.rows if model.ids(row) and _text_units(row.text)>=8
+               and row.point[0]>row.x and row.x>=left]
+    char_width = max(pitch*.28, min(pitch*.55, median(samples))) if samples else pitch*.28
+    # Reserve room for the disclosure control, nesting, text and trailing
+    # controls. A baseline of ten row heights also improves sibling anchors
+    # when the actual destination has a short title but is far offscreen.
+    needed = pitch*10
+    for depth,node in enumerate(model.path):
+        indent = pitch*(1.6+depth*.55)
+        observed = [row.x-left for row in frame.rows if model.ids(row)=={node['id']}]
+        if observed:
+            indent = max(indent, max(observed))
+        needed = max(needed, indent+_text_units(node['name'])*char_width+pitch*1.2)
+    # Round up to leave a little headroom and avoid tiny repeated drags.
+    wanted = ceil(needed/16)*16
+    return wanted if wanted-width>=12 else None
 
 
 def requested_width(model, frame):
