@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from .core.hierarchy import Hierarchy
 from .core.library_store import LibraryStore
+from .core.playlist_names import read_bindings, remember_bindings
 from .engine_import import ImportBatch, atomic_json, batch_lock, select_source, source_candidates
 
 
@@ -74,11 +75,17 @@ class HierarchyBatch(ImportBatch):
 
     def hierarchy(self):
         inv,snaps,_,_=self.snapshot()
-        return Hierarchy(self.cfg,self.mapper,inv,snaps)
+        return Hierarchy(self.cfg,self.mapper,inv,snaps,
+                         read_bindings(self.inventory, snaps[0].uuid, snaps[0].playlist_ids[0]))
+
+    def rename_playlist(self, action):
+        from .playlist_rename import reconcile_rename
+        return reconcile_rename(self, action)
 
     def run(self,limit,retry_unconfirmed=False):
         if not self.cfg.auto_import: return 0
         completed=0
+        attempted_names = set()
         with batch_lock(self.state/'batch.lock'):
             if self.legacy_request.exists():
                 inv,ss,_,_=self.snapshot()
@@ -138,6 +145,16 @@ class HierarchyBatch(ImportBatch):
                     # Never replay the original folder request blindly.
                     retry_unconfirmed = False
                     self.request.unlink()
+                remember_bindings(self.inventory, h)
+                # Name reconciliation is independent of import ownership. A
+                # failed rename is retried in a later cycle, not used to block
+                # unrelated source folders or replay a folder import.
+                rename = next((r for r in h.rename_actions if r['id'] not in attempted_names), None)
+                if rename is not None and self.can_submit():
+                    attempted_names.add(rename['id'])
+                    self.rename_playlist(rename)
+                    # Even an uncertain native result may have changed the DB.
+                    continue
                 if not actions:
                     self.log.info('No actionable hierarchy imports.'); return 0
                 if not self.can_submit(): return 0

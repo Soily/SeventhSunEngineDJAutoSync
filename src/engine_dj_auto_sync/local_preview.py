@@ -18,4 +18,6 @@ def local_hierarchy(cfg, database):
                              cfg.target_playlist_id if i == 0 else -1)
                  for i, path in enumerate(cfg.engine_databases)]
     check_target(cfg, snapshots[0])
-    return Hierarchy(cfg, mapper, read_inventory(database), snapshots)
+    from .core.playlist_names import read_bindings
+    return Hierarchy(cfg, mapper, read_inventory(database), snapshots,
+                     read_bindings(database, snapshots[0].uuid, snapshots[0].playlist_ids[0]))

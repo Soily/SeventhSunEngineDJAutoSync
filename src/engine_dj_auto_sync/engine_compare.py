@@ -51,7 +51,9 @@ def main(argv=None):
         if args.hierarchy or (not args.engine_db and not args.playlist and args.playlist_id is None and cfg.get('music_folders')):
             from .core.config import AppConfig
             from .core.hierarchy import Hierarchy
-            h = Hierarchy(AppConfig(**cfg),mapper,inventory,snapshots)
+            from .core.playlist_names import read_bindings
+            h = Hierarchy(AppConfig(**cfg),mapper,inventory,snapshots,
+                          read_bindings(args.database,snapshots[0].uuid,snapshots[0].playlist_ids[0]))
             hc, actions = h.plan()
             print('========== HIERARCHY (DIRECT MEMBERSHIP) ==========')
             for k,v in hc.items(): print(f'{k.replace("_"," ").capitalize()}: {v}')

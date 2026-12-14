@@ -192,7 +192,7 @@ def validate(batch, plan, *, h=None, scan=False, check_idle=True):
     if plan['remove_playlist'] and any(within(k, key, batch.mapper.paths.sep) for k in h.rows):
         raise ValueError('Active inventory exists in deleted folder.')
     ids = subtree(h, plan['playlist_id'])
-    if [[i, *h.tree[i]] for i in sorted(ids)] != plan['tree']:
+    if ids != {r[0] for r in plan['tree']} or not h.branch_titles_match(plan['tree']):
         raise ValueError('Playlist branch changed.')
     memberships = branch_members(batch, h, ids)
     wanted = {identity(r): r for r in plan['rows']}

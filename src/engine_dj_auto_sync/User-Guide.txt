@@ -98,3 +98,12 @@ Use Performance Mode for a read-only comparison. Use Paused to stop
 automatic activity while you review a pending change. If a folder is
 unavailable, reconnect the drive or share before retrying. Review
 Preview and Live log when an import or removal remains pending.
+
+Playlist name compatibility
+  Engine DJ cannot display playlist titles containing semicolons reliably.
+  AutoSync replaces semicolons with commas in mirror playlist titles only.
+  Source paths are unchanged. Colliding normalized names receive a stable
+  suffix. The configured target and explicit source playlist paths remain
+  user-selected names. The native Rename action is verified by playlist ID
+  and membership; if the editor cannot be verified, AutoSync retries the
+  affected title later without replaying the folder import.
