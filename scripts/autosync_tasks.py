@@ -46,9 +46,10 @@ def windows_control(action):
     return windows_script("VSCode-AutoSync.ps1", "-Action", action)
 
 
-def create_venv():
-    candidates = ([str(VENV_PYTHON)] if VENV_PYTHON.is_file() else
-                  [sys.executable, shutil.which("python3.13"), shutil.which("python3.12"),
+def create_venv(directory=VENV):
+    executable = directory / VENV_PYTHON.relative_to(VENV)
+    candidates = ([str(executable)] if executable.is_file() else
+                  [str(VENV_PYTHON), sys.executable, shutil.which("python3.13"), shutil.which("python3.12"),
                    "/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12",
                    "/usr/local/bin/python3.13", "/usr/local/bin/python3.12"])
     for interpreter in dict.fromkeys(candidates):
@@ -59,8 +60,8 @@ def create_venv():
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         ).returncode == 0
         if compatible:
-            return 0 if VENV_PYTHON.is_file() else run(interpreter, "-m", "venv", str(VENV))
-    raise ValueError("Python 3.12 or newer with venv support is required. Check the existing .venv.")
+            return 0 if executable.is_file() else run(interpreter, "-m", "venv", str(directory))
+    raise ValueError(f"Python 3.12 or newer with venv support is required. Check {directory.name}.")
 
 
 def dependencies():
@@ -168,6 +169,19 @@ def package(test):
     return run(sys.executable, *arguments)
 
 
+def package_macos():
+    if sys.platform != "darwin":
+        raise ValueError("Run Build macOS Installer on the Mac.")
+    environment = PROJECT / ".venv-macos-package"
+    result = create_venv(environment)
+    if result:
+        return result
+    builder = PROJECT / "packaging/macos"
+    executable = str(environment / "bin/python")
+    result = run(executable, "-m", "pip", "install", "-r", str(builder / "requirements.txt"))
+    return result or run(executable, str(builder / "build.py"))
+
+
 def main(argv=None):
     handlers = {
         "setup": setup,
@@ -189,6 +203,7 @@ def main(argv=None):
         "playlists": lambda _: app("engine-inspect", "--list-playlists"),
         "autostart": lambda args: autostart(args.remove),
         "package": lambda args: package(args.test),
+        "package-macos": lambda _: package_macos(),
     }
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)

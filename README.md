@@ -76,8 +76,10 @@ The installed app stores its configuration, inventory, and logs in
 Review the initial library comparison in Performance Mode before enabling
 Automatic Sync.
 
-To build a local test package, run on the target architecture with native
-Python 3.13 and the Xcode command-line tools:
+On the Mac, run the VS Code task **Build macOS Installer** to build a test
+package into `dist/`. The task uses a separate build environment and requires
+native Python 3.12 or newer and the Xcode command-line tools. The equivalent
+commands are:
 
 ```sh
 python3.13 -m venv .venv-macos-package
