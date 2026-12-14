@@ -52,7 +52,7 @@ def authorize(reopen):
 
 def permission_dialog(steps, request_screen, reopen):
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QVBoxLayout
+    from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
     step = 0
     while step < len(steps) and steps[step][0]():
@@ -61,6 +61,8 @@ def permission_dialog(steps, request_screen, reopen):
         return True
 
     dialog = QDialog()
+    dialog.setObjectName("macosPermissionDialog")
+    dialog.setModal(False)
     dialog.setWindowTitle("Seventh Sun Engine DJ AutoSync — macOS permissions")
     layout = QVBoxLayout(dialog)
     description = QLabel()
@@ -73,7 +75,42 @@ def permission_dialog(steps, request_screen, reopen):
     restart = buttons.addButton("Quit && Reopen", QDialogButtonBox.ActionRole)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    dialog.setMinimumWidth(560)
+    dialog.setMinimumWidth(720)
+
+    for button in buttons.buttons():
+        button.setMinimumSize(button.sizeHint())
+
+    def resize_dialog():
+        margins = layout.contentsMargins()
+        horizontal = margins.left() + margins.right()
+
+        minimum_width = max(
+            720,
+            buttons.sizeHint().width() + horizontal + 24,
+        )
+
+        dialog.setMinimumWidth(minimum_width)
+        width = max(minimum_width, dialog.width())
+
+        text_width = width - horizontal
+        description.setMinimumHeight(
+            max(
+                description.sizeHint().height(),
+                description.heightForWidth(text_width),
+            )
+        )
+
+        layout.invalidate()
+        layout.activate()
+
+        dialog.resize(
+            width,
+            max(
+                layout.minimumSize().height(),
+                layout.sizeHint().height(),
+            ),
+        )
+
     settings.setDefault(True)
     shown = None
     startup_error = None
@@ -87,6 +124,7 @@ def permission_dialog(steps, request_screen, reopen):
         description.setText(message)
         request.setVisible(section == "ScreenCapture")
         request.setEnabled(section == "ScreenCapture")
+        resize_dialog()
 
     def advance():
         nonlocal step
@@ -146,10 +184,20 @@ def permission_dialog(steps, request_screen, reopen):
     timer.timeout.connect(poll)
     show_step()
     timer.start(800)
+    app = QApplication.instance()
+
+    def finish(_result):
+        app.exit(0)
+
+    dialog.finished.connect(finish)
+    dialog.show()
+
     try:
-        dialog.exec()
+        app.exec()
     finally:
         timer.stop()
+        dialog.finished.disconnect(finish)
+        dialog.hide()
     if startup_error is not None:
         raise startup_error
-    return step == len(steps)
+    return dialog.result() == QDialog.DialogCode.Accepted and step == len(steps)
