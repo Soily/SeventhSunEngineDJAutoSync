@@ -166,3 +166,27 @@ def test_application_quit_exits_permission_setup(qtbot):
 
     request.assert_not_called()
     reopen.assert_not_called()
+
+
+def test_input_monitoring_permission_requested_only_on_click(qtbot):
+    allowed = False
+    def grant():
+        nonlocal allowed
+        allowed = True
+    request = Mock(side_effect=grant)
+    screen = Mock()
+    reopen = Mock()
+
+    def inspect_dialog():
+        dialog = permission_window()
+        request.assert_not_called()
+        assert button(dialog, "Request Input Monitoring").isVisible()
+        button(dialog, "Request Input Monitoring").click()
+
+    QTimer.singleShot(0, inspect_dialog)
+    assert permissions.permission_dialog(
+        [(lambda: allowed, "ListenEvent", "Input Monitoring help")],
+        screen, reopen, request_input=request)
+    request.assert_called_once_with()
+    screen.assert_not_called()
+    reopen.assert_not_called()

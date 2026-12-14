@@ -33,6 +33,8 @@ def test_session_event_post():
     native_input.post_event(api, 456)
 
     api.CGEventSetFlags.assert_called_once_with(456, 0)
+    api.CGEventSetIntegerValueField.assert_called_once_with(
+        456, native_input.EVENT_SOURCE_USER_DATA, native_input.AUTOSYNC_EVENT_TAG)
     api.CGEventPost.assert_called_once_with(1, 456)
     api.CFRelease.assert_called_once_with(456)
 
@@ -81,3 +83,34 @@ def test_folder_selection_uses_private_keyboard_input(monkeypatch):
     keyboard.assert_called_once_with(0, command=True)
     assert "frontmost" in script.call_args.args[0][-1]
     assert "keystroke" not in script.call_args.args[0][-1]
+
+
+def test_drag_event_keeps_hid_tap_and_modifiers_but_carries_same_tag():
+    api = Mock()
+    native_input.post_event(api, 456, flags=None, tap=0)
+    api.CGEventSetFlags.assert_not_called()
+    api.CGEventSetIntegerValueField.assert_called_once_with(
+        456, native_input.EVENT_SOURCE_USER_DATA, native_input.AUTOSYNC_EVENT_TAG)
+    api.CGEventPost.assert_called_once_with(0, 456)
+    assert api.mock_calls.index(call.CGEventSetIntegerValueField(
+        456, native_input.EVENT_SOURCE_USER_DATA, native_input.AUTOSYNC_EVENT_TAG)) < api.mock_calls.index(call.CGEventPost(0, 456))
+    api.CFRelease.assert_called_once_with(456)
+
+
+def test_menu_dismissal_uses_tagged_escape(monkeypatch):
+    from engine_dj_auto_sync.macos import removal
+    keyboard = Mock()
+    monkeypatch.setattr(native_input, 'keypress', keyboard)
+    monkeypatch.setattr(removal.time, 'sleep', lambda _: None)
+    bounds = (1, 0, 30, 1920, 960)
+    screen = SimpleNamespace(bounds=bounds, menu_active=True, verify=Mock())
+    monkeypatch.setattr(removal, 'window', lambda: bounds)
+    removal.Screen.close_menu(screen, 'menu')
+    keyboard.assert_called_once_with(53)
+    assert screen.menu_active is False
+    screen.verify.assert_called_once_with('menu')
+
+    monkeypatch.setattr(removal, 'window', lambda: (2, *bounds[1:]))
+    with pytest.raises(ValueError, match='window changed'):
+        removal.Screen.close_menu(screen, 'menu')
+    keyboard.assert_called_once_with(53)

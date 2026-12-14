@@ -12,8 +12,9 @@ def test_mac_desktop_checks(monkeypatch):
     for name in ('SSH_CONNECTION', 'SSH_TTY'):
         monkeypatch.delenv(name, raising=False)
     api = SimpleNamespace(AXIsProcessTrusted=lambda: True, CGPreflightScreenCaptureAccess=lambda: True,
-                          CGEventSourceSecondsSinceLastEventType=lambda *_: 2)
+                          CGPreflightListenEventAccess=lambda: True)
     monkeypatch.setattr(backend, '_desktop', lambda: api)
+    monkeypatch.setattr(backend, 'activity_idle_seconds', lambda: 2)
     assert backend.desktop_block_reason(1) is None
     assert 'Recent' in backend.desktop_block_reason(5)
     api.AXIsProcessTrusted = lambda: False

@@ -109,8 +109,9 @@ def test_idle_diagnostic_records_measurement(monkeypatch):
     monkeypatch.delenv('SSH_TTY', raising=False)
     api = SimpleNamespace(AXIsProcessTrusted=lambda: True,
                           CGPreflightScreenCaptureAccess=lambda: True,
-                          CGEventSourceSecondsSinceLastEventType=lambda *_: .125)
+                          CGPreflightListenEventAccess=lambda: True)
     monkeypatch.setattr(backend, '_desktop', lambda: api)
+    monkeypatch.setattr(backend, 'activity_idle_seconds', lambda: .125)
     assert 'Idle 0.125s, required 5s.' in backend.desktop_block_reason(5)
     assert backend.desktop_block_reason(0) is None
 

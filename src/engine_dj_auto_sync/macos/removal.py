@@ -431,12 +431,11 @@ class Screen:
         raise ValueError(f'No stable Engine DJ context menu at {region}. No command selected.')
 
     def close_menu(self, view):
+        from .native_input import keypress
         self.verify(view)
-        subprocess.run(['osascript', '-e', """
-            tell application "System Events" to tell process "Engine DJ"
-                if not frontmost then error "Engine DJ lost focus"
-                key code 53
-            end tell"""], check=True, timeout=5)
+        if window() != self.bounds:
+            raise ValueError('Engine DJ window changed before menu dismissal.')
+        keypress(53)  # Escape; tagged like other AutoSync input.
         time.sleep(.25)
         self.menu_active = False
 

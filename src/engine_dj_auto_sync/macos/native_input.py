@@ -7,6 +7,16 @@ from contextlib import contextmanager
 PRIVATE_STATE = -1
 SESSION_EVENT_TAP = 1
 COMMAND_FLAG = 1 << 20
+# Stable application marker shared with the separately launched drag worker.
+# This is a provenance hint, not an authentication or security token.
+AUTOSYNC_EVENT_TAG = 0x5353534155544F53
+EVENT_SOURCE_USER_DATA = 42
+
+
+def mark_event(api, event):
+    set_field = bind(api, "CGEventSetIntegerValueField", None,
+                     c.c_void_p, c.c_uint32, c.c_int64)
+    set_field(event, EVENT_SOURCE_USER_DATA, AUTOSYNC_EVENT_TAG)
 
 
 def bind(api, name, result, *args):
@@ -32,7 +42,7 @@ def private_source(api):
         release(source)
 
 
-def post_event(api, event, flags=0):
+def post_event(api, event, flags=0, *, tap=SESSION_EVENT_TAP):
     if not event:
         raise RuntimeError("Cannot create synthetic input event.")
 
@@ -42,8 +52,10 @@ def post_event(api, event, flags=0):
     try:
         set_flags = bind(api, "CGEventSetFlags", None, ptr, c.c_uint64)
         post = bind(api, "CGEventPost", None, c.c_uint32, ptr)
-        set_flags(event, flags)
-        post(SESSION_EVENT_TAP, event)
+        if flags is not None:
+            set_flags(event, flags)
+        mark_event(api, event)
+        post(tap, event)
     finally:
         release(event)
 

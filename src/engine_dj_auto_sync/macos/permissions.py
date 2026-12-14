@@ -26,7 +26,8 @@ def authorize(reopen):
     ax = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     for api in (ax.AXIsProcessTrusted, cg.CGPreflightScreenCaptureAccess,
-                cg.CGRequestScreenCaptureAccess):
+                cg.CGRequestScreenCaptureAccess, cg.CGPreflightListenEventAccess,
+                cg.CGRequestListenEventAccess):
         api.argtypes = []
         api.restype = ctypes.c_bool
 
@@ -44,13 +45,20 @@ def authorize(reopen):
             "choose Quit & Reopen."),
         (automation_allowed, "Automation",
             "Allow Seventh Sun Engine DJ AutoSync to control System Events in Automation. "
-            "AutoSync uses it to find the Engine DJ window and send keyboard shortcuts. "
+            "AutoSync uses it to find and verify the Engine DJ window. "
             "Return here and choose Check Again."),
+        (cg.CGPreflightListenEventAccess, "ListenEvent",
+            "Allow AutoSync in Input Monitoring (Privacy & Security). This lets it "
+            "distinguish your keyboard, mouse and scroll activity from its own automation. "
+            "AutoSync only keeps the time of external activity in memory; it does not "
+            "record key contents. If it is missing, choose Request Input Monitoring. "
+            "If the permission does not take effect immediately, choose Quit & Reopen."),
     )
-    return permission_dialog(steps, cg.CGRequestScreenCaptureAccess, reopen)
+    return permission_dialog(steps, cg.CGRequestScreenCaptureAccess, reopen,
+                             request_input=cg.CGRequestListenEventAccess)
 
 
-def permission_dialog(steps, request_screen, reopen):
+def permission_dialog(steps, request_screen, reopen, *, request_input=None):
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
@@ -122,8 +130,11 @@ def permission_dialog(steps, request_screen, reopen):
             return
         shown = section
         description.setText(message)
-        request.setVisible(section == "ScreenCapture")
-        request.setEnabled(section == "ScreenCapture")
+        available = section == "ScreenCapture" or (section == "ListenEvent" and request_input is not None)
+        request.setText("Request Input Monitoring" if section == "ListenEvent" else "Request Screen Access")
+        request.setMinimumSize(request.sizeHint())
+        request.setVisible(available)
+        request.setEnabled(available)
         resize_dialog()
 
     def advance():
@@ -143,10 +154,13 @@ def permission_dialog(steps, request_screen, reopen):
             startup_error = error
             dialog.reject()
 
-    def request_screen_once():
+    def request_once():
         nonlocal startup_error
 
-        if step >= len(steps) or steps[step][1] != "ScreenCapture":
+        if step >= len(steps):
+            return
+        action = {"ScreenCapture": request_screen, "ListenEvent": request_input}.get(steps[step][1])
+        if action is None:
             return
 
         request.setEnabled(False)
@@ -154,7 +168,7 @@ def permission_dialog(steps, request_screen, reopen):
 
         try:
             if not steps[step][0]():
-                request_screen()
+                action()
             if dialog.isVisible():
                 advance()
         except (OSError, RuntimeError) as error:
@@ -177,7 +191,7 @@ def permission_dialog(steps, request_screen, reopen):
             advance()
 
     settings.clicked.connect(open_settings)
-    request.clicked.connect(request_screen_once)
+    request.clicked.connect(request_once)
     retry.clicked.connect(advance)
     restart.clicked.connect(restart_app)
     timer = QTimer(dialog)

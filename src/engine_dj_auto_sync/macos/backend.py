@@ -12,6 +12,7 @@ from ..core.path_mapper import PosixPathMapper
 from ..hierarchy_import import HierarchyBatch, validate_source
 from ..local_preview import local_hierarchy
 from .vision import label_key, target
+from .activity import activity_idle_seconds
 
 
 DRAG_WORKER = ('-m', 'engine_dj_auto_sync.macos.drag')
@@ -22,9 +23,8 @@ def _desktop():
     api = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
     api.AXIsProcessTrusted.restype = ctypes.c_bool
     api.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
-    idle = api.CGEventSourceSecondsSinceLastEventType
-    idle.argtypes = [ctypes.c_int, ctypes.c_uint32]
-    idle.restype = ctypes.c_double
+    api.CGPreflightListenEventAccess.argtypes = []
+    api.CGPreflightListenEventAccess.restype = ctypes.c_bool
     return api
 
 
@@ -37,11 +37,13 @@ def desktop_block_reason(idle_seconds):
             return 'Accessibility permission required for the local AutoSync session.'
         if not api.CGPreflightScreenCaptureAccess():
             return 'Screen Recording permission required for the local AutoSync session.'
-        elapsed = api.CGEventSourceSecondsSinceLastEventType(1, 0xffffffff)
+        if not api.CGPreflightListenEventAccess():
+            return 'Input Monitoring permission required for AutoSync in macOS Privacy & Security. Quit & Reopen after granting it.'
+        elapsed = activity_idle_seconds()
         if elapsed < idle_seconds:
             return (f'Recent keyboard or mouse input; import deferred. '
                     f'Idle {elapsed:.3f}s, required {idle_seconds}s.')
-    except (AttributeError, OSError) as exc:
+    except (AttributeError, OSError, RuntimeError) as exc:
         return f'Cannot check Mac desktop: {exc}'
     return None
 

@@ -22,6 +22,13 @@ Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
      AutoSync reads screen images locally
      and does not record audio.
   3. If prompted for Automation, allow AutoSync to control System Events.
+  4. In Input Monitoring, allow AutoSync to observe keyboard, mouse and
+     scroll activity so it can distinguish user input from its own events.
+     If needed, use Request Input Monitoring in the permission dialog and
+     choose Quit & Reopen after granting access. Only the time of external
+     activity is kept in memory, not key contents. In Dev mode grant access
+     to the terminal or Python process that macOS lists. No native changes
+     are made when the input observer is unavailable.
 
    If macOS asks for access to a volume containing your selected files,
    allow that access for the folders you intend to use.

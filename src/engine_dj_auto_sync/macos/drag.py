@@ -11,6 +11,7 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QApplication, QLabel
 
 from .vision import check_target
+from .native_input import post_event
 
 
 class Point(c.Structure):
@@ -31,7 +32,6 @@ def drive(start, end, pid, started):
     hit = native('AXUIElementCopyElementAtPosition', integer, ptr, c.c_float, c.c_float, c.POINTER(ptr))
     get_pid = native('AXUIElementGetPid', integer, ptr, c.POINTER(integer))
     create = native('CGEventCreateMouseEvent', ptr, ptr, integer, Point, integer)
-    post = native('CGEventPost', None, integer, ptr)
 
     def verify(point, expected):
         element, owner = ptr(), integer()
@@ -45,10 +45,7 @@ def drive(start, end, pid, started):
 
     def send(kind, point):
         event = create(None, kind, Point(*point), 0)
-        if not event:
-            raise RuntimeError('Could not create pointer event.')
-        post(0, event)
-        release(event)
+        post_event(api, event, flags=None, tap=0)
 
     try:
         verify(end, pid)
@@ -151,7 +148,7 @@ def main(argv=None):
     if result == Qt.DropAction.CopyAction:
         return 0
 
-    print('Engine DJ did not accept the copy operation.', flush=True)
+    print('Qt did not confirm the copy operation; verify Engine DJ database.', flush=True)
     return 11
 
 
