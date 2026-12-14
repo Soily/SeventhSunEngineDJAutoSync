@@ -163,3 +163,48 @@ foreach ($width in @(220,680,850)) {
     }
 }
 Write-Host 'PASS: track table coordinates follow resized sidebar.'
+
+# Folder removal uses the same visual popup localization as Rename. A broad
+# OCR pass can miss a label even though a smaller crop and another scale work.
+. "$PSScriptRoot\..\src\engine_dj_auto_sync\windows\FolderMenu.ps1"
+$menu=[Drawing.Rectangle]::new(0,0,800,600)
+$popup=[Drawing.Rectangle]::new(200,100,250,260)
+$from=[pscustomobject]@{Raw='Remove from Playlist'; X=215; Y=220; Point=[Drawing.Point]::new(275,220)}
+$collection=[pscustomobject]@{Raw='Remove from Collection'; X=215; Y=244; Point=[Drawing.Point]::new(285,244)}
+$rename=[pscustomobject]@{Raw='Rename'; X=215; Y=160; Point=[Drawing.Point]::new(235,160)}
+$delete=[pscustomobject]@{Raw='Remove'; X=215; Y=184; Point=[Drawing.Point]::new(235,184)}
+$export=[pscustomobject]@{Raw='Export'; X=215; Y=208; Point=[Drawing.Point]::new(235,208)}
+if (!(Get-FolderMenuPoint @($from,$collection) 'tracks').Equals($collection.Point)) { throw 'Wrong group command.' }
+if (!(Get-FolderMenuPoint @($rename,$delete,$export) 'playlist').Equals($delete.Point)) { throw 'Wrong empty playlist command.' }
+$script:folderReads=@()
+$hit=Find-FolderMenuPoint 'tracks' $menu $popup {
+    param($region,$scale)
+    $script:folderReads += "$($region.Width):$scale"
+    if ($region.Equals($popup) -and $scale -eq 2) { return @($from,$collection) }
+    return @($from)
+}
+if (!$hit.Equals($collection.Point) -or ($script:folderReads -join '|') -ne '250:3|250:2') { throw 'Popup OCR scale recovery failed.' }
+$hit=Find-FolderMenuPoint 'playlist' $menu ([Drawing.Rectangle]::Empty) {
+    param($region,$scale)
+    if ($scale -eq 1) { return @($rename,$delete,$export) }
+    return @($rename,$delete)
+}
+if (!$hit.Equals($delete.Point)) { throw 'Broad-region scale fallback failed.' }
+foreach ($bad in @(@($from),@($collection),@($from,$collection,$collection),@($rename,$delete,$export))) {
+    $rejected=$false
+    try { Get-FolderMenuPoint $bad 'tracks' } catch { $rejected=$true }
+    if (!$rejected) { throw 'Unsafe track command accepted.' }
+}
+$rejected=$false
+try { Get-FolderMenuPoint @($rename,$delete,$export,$collection) 'playlist' } catch { $rejected=$true }
+if (!$rejected) { throw 'Track menu accepted for empty playlist removal.' }
+$rejected=$false
+try {
+    Find-FolderMenuPoint 'tracks' $menu $popup {
+        param($region,$scale)
+        if ($scale -eq 3) { return @($from) }
+        return @($collection)
+    }
+} catch { $rejected=$_.Exception.Message -like '*labels=*' }
+if (!$rejected) { throw 'Incomplete observations combined or diagnostics missing.' }
+Write-Host 'PASS: Folder popup commands, independent OCR scale recovery, and failure diagnostics.'

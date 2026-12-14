@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $submitted=$false
 $opened=$false
+$before=$null
 try {
     Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs=@('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
@@ -21,6 +22,7 @@ try {
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
     $script:NavigationModeFile = $ModeFile
     . (Join-Path $PSScriptRoot 'CollectionSearch.ps1')
+    . (Join-Path $PSScriptRoot 'FolderMenu.ps1')
     $window=[Windows.Automation.AutomationElement]::FromHandle($engine[0].MainWindowHandle)
     $anchor=$window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'FilterBoxButton'))
     if ($anchor.Count -ne 1) { throw 'Library search anchor unavailable.' }
@@ -74,28 +76,42 @@ try {
         Start-Sleep -Milliseconds 300
         Confirm-Footer
     } else { $point=$targetRow.Point }
-    [SssAutoDrop]::LibraryClick($processId,$point,$true)
-    $opened=$true
-    Start-Sleep -Milliseconds 400
-    # Read a bounded region around the click, allowing upward/left opening.
+    # Capture the selected rows before opening the popup; the menu detector
+    # must not mistake the selected-track highlight for a newly painted menu.
     $left=[Math]::Max($bounds.Left,$point.X-10*$height)
     $top=[Math]::Max($bounds.Top,$point.Y-12*$height)
     $right=[Math]::Min($bounds.Right,$point.X+12*$height)
     $bottom=[Math]::Min($bounds.Bottom,$point.Y+12*$height)
     $menu=[Drawing.Rectangle]::FromLTRB($left,$top,$right,$bottom)
+    [SssAutoDrop]::CheckLibrary($processId)
+    $before=[SssAutoDrop]::CaptureRegion($menu)
+    [SssAutoDrop]::LibraryClick($processId,$point,$true)
+    $opened=$true
+    Start-Sleep -Milliseconds 400
     function Get-FolderCommand {
-        $labels=@(Read-RegionLabels $processId $menu)
-        if ($track.kind -eq 'tracks') {
-            $from=@($labels | Where-Object {$_.Raw -ieq 'Remove from Playlist'})
-            $collection=@($labels | Where-Object {$_.Raw -ieq 'Remove from Collection'})
-            if ($from.Count -ne 1 -or $collection.Count -ne 1 -or $collection[0].Y -le $from[0].Y -or [Math]::Abs($collection[0].X-$from[0].X) -gt $collection[0].Y-$from[0].Y) { throw 'Track group menu not verified.' }
-            return $collection[0].Point
-        }
-        $hits=@($labels | Where-Object {$_.Raw -ieq 'Remove'})
-        $rename=@($labels | Where-Object {$_.Raw -ieq 'Rename'})
-        $export=@($labels | Where-Object {$_.Raw -ieq 'Export'})
-        if ($hits.Count -ne 1 -or $rename.Count -ne 1 -or $export.Count -ne 1 -or $rename[0].Y -ge $hits[0].Y -or $export[0].Y -le $hits[0].Y -or @($labels | Where-Object {$_.Raw -ieq 'Remove from Collection' -or $_.Raw -ieq 'Remove from Playlist' -or $_.Raw -ieq 'Remove from Drive'}).Count) { throw 'Empty playlist menu not verified.' }
-        return $hits[0].Point
+        [SssAutoDrop]::CheckLibrary($processId)
+        $after=[SssAutoDrop]::CaptureRegion($menu)
+        try {
+            $popup=[SssAutoDrop]::PlaylistPopupBounds($before,$after,$menu,$point)
+            Find-FolderMenuPoint $track.kind $menu $popup {
+                param($region,$scale)
+                [SssAutoDrop]::CheckLibrary($processId)
+                Read-RegionLabels $processId $region -PreferredScale $scale
+            }
+        } catch {
+            # Reuse the opt-in navigation recorder location for actual menu
+            # images, so a failed popup can be analyzed without another build.
+            if ($env:AUTOSYNC_NAV_TRACE_DIR) {
+                try {
+                    $dir=Join-Path $env:AUTOSYNC_NAV_TRACE_DIR ('folder-menu-'+[guid]::NewGuid().ToString('N'))
+                    [void][IO.Directory]::CreateDirectory($dir)
+                    $before.Save((Join-Path $dir 'before.png'),[Drawing.Imaging.ImageFormat]::Png)
+                    $after.Save((Join-Path $dir 'after.png'),[Drawing.Imaging.ImageFormat]::Png)
+                    Set-Content -LiteralPath (Join-Path $dir 'details.txt') -Value "kind=$($track.kind) click=$point region=$menu popup=$popup error=$($_.Exception.Message)" -Encoding UTF8
+                } catch { Write-Warning "Could not save folder menu diagnostics: $($_.Exception.Message)" }
+            }
+            throw
+        } finally { $after.Dispose() }
     }
     $command=Get-FolderCommand
     Confirm-Footer
@@ -112,6 +128,7 @@ try {
     if ($submitted) { exit 2 }
     exit 10
 } finally {
+    if ($before) { $before.Dispose() }
     if ($opened -and !$submitted) {
         try { [SssAutoDrop]::CheckLibrary($processId); [Windows.Forms.SendKeys]::SendWait('{ESC}') }
         catch { Write-Warning 'Could not verify menu dismissal.' }
