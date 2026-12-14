@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,24 @@ PACKAGE_ID = "com.seventhsunstudio.enginedj.autosync.pkg"
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
+
+
+def app_signing_identity(configured=None):
+    if configured:
+        return configured
+    result = subprocess.run(
+        ["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
+        check=True, capture_output=True, text=True, timeout=15,
+    )
+    identities = dict(re.findall(
+        r'^\s*\d+\)\s+([0-9A-F]{40})\s+"(Developer ID Application: [^"]+)"',
+        result.stdout, re.MULTILINE,
+    ))
+    if len(identities) > 1:
+        choices = ", ".join(f"{name} [{fingerprint}]" for fingerprint, name in identities.items())
+        raise ValueError(f"Multiple Developer ID Application identities: {choices}. "
+                         "Select one with --app-identity or AUTOSYNC_MAC_APP_IDENTITY.")
+    return next(iter(identities), None)
 
 
 def notices(directory):
@@ -131,7 +150,8 @@ def test_installation(output, version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app-identity", help="Developer ID Application signing identity")
+    parser.add_argument("--app-identity",
+                        help="Developer ID Application signing identity (default: detect from Keychain)")
     parser.add_argument("--installer-identity", help="Developer ID Installer signing identity")
     parser.add_argument("--notary-profile", help="Keychain profile for xcrun notarytool")
     parser.add_argument("--build-and-test", action="store_true",
@@ -139,7 +159,11 @@ def main():
     args = parser.parse_args()
     if sys.platform != "darwin" or platform.machine() not in ("arm64", "x86_64"):
         parser.error("Use native Python on an Apple Silicon or Intel Mac.")
-    if args.installer_identity and not args.app_identity:
+    try:
+        identity = app_signing_identity(args.app_identity or os.getenv("AUTOSYNC_MAC_APP_IDENTITY"))
+    except (ValueError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
+    if args.installer_identity and not identity:
         parser.error("Installer signing requires a Developer ID-signed application.")
     if args.notary_profile and not args.installer_identity:
         parser.error("Notarization requires both Developer ID signing identities.")
@@ -154,10 +178,13 @@ def main():
     env = dict(os.environ, AUTOSYNC_MAC_STAGE=str(stage), AUTOSYNC_MAC_VERSION=version,
                AUTOSYNC_MAC_ARCH=arch,
                MACOSX_DEPLOYMENT_TARGET="14.0")
-    if args.app_identity:
-        env["AUTOSYNC_MAC_APP_IDENTITY"] = args.app_identity
+    if identity:
+        env["AUTOSYNC_MAC_APP_IDENTITY"] = identity
+        print(f"Signing AutoSync with Developer ID Application identity: {identity}", flush=True)
     else:
         env.pop("AUTOSYNC_MAC_APP_IDENTITY", None)
+        print("No Developer ID Application identity found. Building an ad-hoc test app. "
+              "macOS may request permissions after reinstalling it.", flush=True)
     run("/usr/bin/xcrun", "swiftc", "-O", "-target", f"{arch}-apple-macosx14.0",
         ROOT / "src/engine_dj_auto_sync/macos/mac_playlist.swift",
         "-o", stage / "autosync-vision", env=env)

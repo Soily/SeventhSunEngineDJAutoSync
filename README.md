@@ -94,10 +94,14 @@ python3.13 -m venv .venv-macos-package
 ./.venv-macos-package/bin/python packaging/macos/build.py
 ```
 
+Both tasks automatically sign the app when the Mac has one distinct
+**Developer ID Application** identity. If it has several, select one with
+`AUTOSYNC_MAC_APP_IDENTITY` or the builder's `--app-identity` option. Use the
+same signing team across upgrades so macOS can recognize the new copy.
 The **macOS Installer** GitHub Actions workflow builds test packages for both
-architectures. For public distribution, run the same builder with
-`--app-identity`, `--installer-identity`, and `--notary-profile` for Developer ID
-signing, notarization, and stapling. Packages are written to `dist/`.
+architectures. For public distribution, use `--installer-identity` and
+`--notary-profile` to sign and notarize the package. Packages are written to
+`dist/`.
 
 #### Automatic Sync on macOS (development build)
 
