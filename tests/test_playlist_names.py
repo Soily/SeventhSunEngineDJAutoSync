@@ -124,19 +124,82 @@ def test_historical_source_retains_alias_after_last_track_removed(mapper,tmp_pat
 
 def test_mac_editor_guards_and_tagged_input():
     from engine_dj_auto_sync.macos.playlist_rename import edit_name
-    with patch('engine_dj_auto_sync.macos.playlist_rename.editor_value',side_effect=['A; B','A, B','A, B']), \
-         patch('engine_dj_auto_sync.macos.playlist_rename.keypress') as keys, \
+    with patch('engine_dj_auto_sync.macos.playlist_rename.keypress') as keys, \
          patch('engine_dj_auto_sync.macos.playlist_rename.type_text') as text:
         calls=[]
-        edit_name(123,'A; B','A, B',lambda:calls.append('checked'))
-        assert len(calls)==2
+        edit_name('A, B',lambda:calls.append('checked'),lambda:True)
+        assert len(calls)==3
         text.assert_called_once_with('A, B')
+        assert keys.call_args_list[0].args==(0,)
         assert keys.call_args_list[-1].args==(36,)
-    with patch('engine_dj_auto_sync.macos.playlist_rename.editor_value',return_value='Other'), \
-         patch('engine_dj_auto_sync.macos.playlist_rename.keypress') as keys:
-        with pytest.raises(ValueError,match='original title'):
-            edit_name(123,'A; B','A, B',lambda:None)
+    with patch('engine_dj_auto_sync.macos.playlist_rename.keypress') as keys, \
+         patch('engine_dj_auto_sync.macos.playlist_rename.type_text') as text:
+        with pytest.raises(ValueError,match='visibly change'):
+            edit_name('A, B',lambda:None,lambda:False)
         keys.assert_not_called()
+        text.assert_not_called()
+
+
+def test_mac_rename_stops_before_return_if_session_changes():
+    from engine_dj_auto_sync.macos.playlist_rename import edit_name
+    from unittest.mock import Mock
+    guard=Mock(side_effect=[None,None,ValueError('session changed')])
+    with patch('engine_dj_auto_sync.macos.playlist_rename.keypress') as keys, \
+         patch('engine_dj_auto_sync.macos.playlist_rename.type_text') as text:
+        with pytest.raises(ValueError,match='session changed'):
+            edit_name('A, B',guard,lambda:True)
+        keys.assert_called_once_with(0,command=True)
+        text.assert_called_once_with('A, B')
+
+
+def test_mac_rename_caption_region_follows_detected_row():
+    from engine_dj_auto_sync.macos.playlist_rename import caption_region
+    region=(100,300,350,500)
+    assert caption_region({'point':(200,475),'height':.03},region)==(100,460,350,30)
+    assert caption_region({'point':(300,305),'height':.03},region)==(100,300,350,20)
+    with pytest.raises(ValueError,match='outside'):
+        caption_region({'point':(500,475),'height':.03},region)
+
+
+@pytest.mark.parametrize('changed',[True,False])
+def test_mac_rename_native_menu_without_accessibility_editor(monkeypatch,changed):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call
+    from engine_dj_auto_sync.macos import playlist_rename as native
+    bounds=(123,0,30,1920,960)
+    row={'text':'Long...title','point':(120,500),'confidence':.95,'height':.025}
+    preview={'text':'Preview','point':(300,250),'confidence':.99}
+    menu=[{'text':name,'point':(190,y),'confidence':1} for name,y in
+          [('Rename',510),('Remove',535),('Export',560)]]
+    screen=SimpleNamespace(bounds=bounds,pid=123,x=0,y=30,width=1920,height=960,
+        read=Mock(side_effect=[([preview],'header'),([row],'selected')]),verify=Mock())
+    action={'source':['A; B'],'old':'A; B','new':'A, B'}
+    batch=Mock()
+    hierarchy=Mock()
+    monkeypatch.setattr(native,'batch_lock',lambda *_:nullcontext())
+    monkeypatch.setattr(native,'validate_rename',Mock(return_value=hierarchy))
+    monkeypatch.setattr(native.ui,'Screen',lambda:screen)
+    monkeypatch.setattr(native.ui,'click',Mock())
+    monkeypatch.setattr(native,'expand_to',Mock(return_value=(row,'target')))
+    monkeypatch.setattr(native,'verify_footer',Mock())
+    monkeypatch.setattr(native,'open_popup',Mock(return_value=(menu,'menu')))
+    monkeypatch.setattr(native,'caption_frame',Mock(side_effect=['before','after' if changed else 'before','before']))
+    monkeypatch.setattr(native,'window',lambda:bounds)
+    monkeypatch.setattr(native.time,'sleep',lambda _:None)
+    monkeypatch.setattr(native,'keypress',Mock())
+    monkeypatch.setattr(native,'type_text',Mock())
+    if changed:
+        native.deliver(batch,action)
+        native.type_text.assert_called_once_with('A, B')
+        assert native.keypress.call_args_list==[call(0,command=True),call(36)]
+    else:
+        with pytest.raises(ValueError,match='visibly change'):
+            native.deliver(batch,action)
+        native.keypress.assert_not_called()
+        native.type_text.assert_not_called()
+    assert native.ui.click.call_args_list==[call(123,row['point']),call(123,(190,510))]
+    native.verify_footer.assert_any_call(screen,'A; B')
 
 
 def test_failed_rename_does_not_block_unrelated_import(tmp_path):
