@@ -82,6 +82,7 @@ def drag(folder, pid, point):
     app = QApplication([])
     started = threading.Event()
     errors = []
+    results = []
 
     class Source(QLabel):
         def mouseMoveEvent(self, event):
@@ -93,6 +94,7 @@ def drag(folder, pid, point):
             transfer.setMimeData(mime)
             started.set()
             result = transfer.exec(Qt.DropAction.CopyAction)
+            results.append(result)
             print('Qt drag result:', result, flush=True)
 
     def worker():
@@ -110,7 +112,14 @@ def drag(folder, pid, point):
     start = widget.geometry().center().toTuple()
     thread = threading.Thread(target=worker)
     timer = QTimer()
-    timer.timeout.connect(lambda: None if thread.is_alive() else app.quit())
+    def finish_when_complete():
+        if thread.is_alive():
+            return
+        if errors or not started.is_set() or results:
+            timer.stop()
+            app.quit()
+
+    timer.timeout.connect(finish_when_complete)
 
     def begin():
         thread.start()
@@ -120,8 +129,9 @@ def drag(folder, pid, point):
     app.exec()
     if errors:
         raise errors[0]
-    if not started.is_set():
-        raise RuntimeError('Drag interrupted.')
+    if not started.is_set() or not results:
+        raise RuntimeError('Drag interrupted before completion.')
+    return results[0]
 
 
 def main(argv=None):
@@ -137,8 +147,12 @@ def main(argv=None):
     except ValueError as exc:
         print(exc, flush=True)
         return 10
-    drag(args.source, args.pid, tuple(args.point))
-    return 0
+    result = drag(args.source, args.pid, tuple(args.point))
+    if result == Qt.DropAction.CopyAction:
+        return 0
+
+    print('Engine DJ did not accept the copy operation.', flush=True)
+    return 11
 
 
 if __name__ == '__main__':

@@ -42,11 +42,15 @@ def test_permission_relaunch_uses_the_installed_bundle(monkeypatch, tmp_path, la
     assert popen.call_args.kwargs["start_new_session"]
 
 
-def test_drag_worker_checks_target_before_starting_drag(monkeypatch):
+@pytest.mark.parametrize("result, expected", [
+    (drag.Qt.DropAction.CopyAction, 0),
+    (drag.Qt.DropAction.IgnoreAction, 11),
+])
+def test_drag_worker_checks_target_before_starting_drag(monkeypatch, result, expected):
     calls = []
     monkeypatch.setattr(drag, "check_target", lambda *args: calls.append(args))
-    monkeypatch.setattr(drag, "drag", lambda *args: calls.append(args))
-    assert drag.main(["/Music/Test album", "123", "120", "435", "0", "300", "265", "660", "digest"]) == 0
+    monkeypatch.setattr(drag, "drag", lambda *args: (calls.append(args), result)[1])
+    assert drag.main(["/Music/Test album", "123", "120", "435", "0", "300", "265", "660", "digest"]) == expected
     assert calls == [(123, (0, 300, 265, 660), "digest"), (Path("/Music/Test album"), 123, (120, 435))]
 
 

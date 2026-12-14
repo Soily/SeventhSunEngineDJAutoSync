@@ -113,15 +113,54 @@ def test_folder_batch_verifies_each_member_and_idempotent(batch_case):
         assert b.run(1)==0 and b.run(10)==0
     assert len(calls)==1 and calls[0]['kind']=='folder' and len(calls[0]['rows'])==2 and not b.request.exists()
 
-def test_uncertain_folder_never_blindly_replayed(batch_case):
+def test_uncertain_folder_automatically_replanned(batch_case):
     b,tree,_,_,calls=batch_case
     b.deliver=lambda p: (calls.append(json.loads(p.read_text())),11)[1]
     with patch('engine_dj_auto_sync.hierarchy_import.validate_source',side_effect=lambda a,*_:a['path']):
-        assert b.run(10)==2 and b.run(10)==2
-        assert len(calls)==1
+        assert b.run(10)==2
+        assert b.run(10)==2
+        assert len(calls)==2
         tree[5]=('New',3)
-        assert b.run(10,retry_unconfirmed=True)==2
-    assert len(calls)==2 and calls[1]['kind']=='file'
+        assert b.run(10)==2
+    assert len(calls)==3
+    assert calls[0]['kind']=='folder'
+    assert calls[1]['kind']=='folder'
+    assert calls[2]['kind']=='file'
+
+
+def test_recovery_preserves_verified_partial_import(batch_case):
+    b,tree,tracks,members,calls=batch_case
+    b.deliver=lambda p: (calls.append(json.loads(p.read_text())),11)[1]
+
+    with patch('engine_dj_auto_sync.hierarchy_import.validate_source',side_effect=lambda a,*_:a['path']):
+        assert b.run(10)==2
+
+        tree[5]=('New',3)
+        imported=track(r'Artist\New\a.mp3')
+        tracks.append(imported)
+        members[5]={imported.identity}
+
+        with patch.object(b, 'remember_verified') as remember:
+            assert b.run(10)==2
+            remember.assert_called_once()
+            assert len(remember.call_args.args[0]['rows'])==1
+
+    assert len(calls)==2
+    assert calls[1]['kind']=='file'
+    assert calls[1]['path'].endswith('b.mp3')
+
+
+def test_recovery_discards_removed_unimported_source(batch_case):
+    b,_,_,_,calls=batch_case
+    b.deliver=lambda p: (calls.append(json.loads(p.read_text())),11)[1]
+
+    with patch('engine_dj_auto_sync.hierarchy_import.validate_source',side_effect=lambda a,*_:a['path']):
+        assert b.run(10)==2
+        b.hierarchy=lambda: scenario([])
+        assert b.run(10)==0
+
+    assert len(calls)==1
+    assert not b.request.exists()
 
 def test_preflight_safe_retry(batch_case):
     b,_,_,_,calls=batch_case; good=b.deliver; b.deliver=lambda _:10

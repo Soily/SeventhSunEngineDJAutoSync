@@ -94,7 +94,8 @@ class HierarchyBatch(ImportBatch):
                     prior = item['binding']
                     old_paths = prior['engine_databases']
                     # Extra read-only libraries may confirm a delivery, never authorize replay.
-                    verified = bool(item['rows']) and all(h.verified(r) for r in item['rows'])
+                    confirmed_rows = [r for r in item['rows'] if h.verified(r)]
+                    verified = bool(item['rows']) and len(confirmed_rows) == len(item['rows'])
                     compatible = (old_paths and self.binding['engine_databases'][:len(old_paths)] == old_paths
                                   and prior == dict(self.binding, engine_databases=old_paths))
                     if (item['database_uuid'] != h.primary.uuid or item['root_id'] != h.root
@@ -103,10 +104,39 @@ class HierarchyBatch(ImportBatch):
                     if verified:
                         self.remember_verified(item, h)
                         self.request.unlink(); completed+=len(item['rows']); self.log.info('SUCCESS: pending hierarchy delivery verified.'); continue
-                    if item['phase']=='submitted' and not retry_unconfirmed:
-                        self.log.warning('Unconfirmed hierarchy delivery retained; no blind replay.'); return 2
-                    # Replan using current database: never repeat a folder now present.
-                    retry_unconfirmed=False
+                    if item['phase'] == 'submitted':
+                        confirmed_keys = {r['key'] for r in confirmed_rows}
+                        new_keys = set(item.get(
+                            'new_keys', [r['key'] for r in item['rows']]
+                        ))
+
+                        unresolved = [
+                            key for key in new_keys
+                            if key not in confirmed_keys and h.index.get(key)
+                        ]
+
+                        if unresolved and not retry_unconfirmed:
+                            self.log.warning(
+                                'Import recovery requires ownership reconciliation: '
+                                '%d newly observed tracks without verified membership.',
+                                len(unresolved)
+                            )
+                            return 2
+
+                        if confirmed_rows:
+                            self.remember_verified(
+                                dict(item, rows=confirmed_rows), h
+                            )
+
+                        self.log.info(
+                            'Recovering unconfirmed hierarchy delivery: '
+                            '%d/%d memberships verified; replanning.',
+                            len(confirmed_rows), len(item['rows'])
+                        )
+
+                    # Replan from the current inventory and Engine database.
+                    # Never replay the original folder request blindly.
+                    retry_unconfirmed = False
                     self.request.unlink()
                 if not actions:
                     self.log.info('No actionable hierarchy imports.'); return 0
