@@ -124,6 +124,68 @@ public static class SssAutoDrop {
             throw new InvalidOperationException("Import target outside usable monitor area.");
         return new Point(target.X < work.Left + work.Width/2 ? work.Right-size.Width : work.Left, work.Top);
     }
+    public static Bitmap CaptureRegion(Rectangle region) {
+        var image = new Bitmap(region.Width, region.Height);
+        try {
+            using (var graphics = Graphics.FromImage(image))
+                graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
+            return image;
+        } catch { image.Dispose(); throw; }
+    }
+
+    // A Qt playlist menu is painted into the Engine DJ surface. Isolate the
+    // newly visible panel before OCR, excluding the underlying playlist text.
+    public static Rectangle PlaylistPopupBounds(Bitmap before, Bitmap after, Rectangle region, Point anchor) {
+        if (before.Size != after.Size || before.Size != region.Size) return Rectangle.Empty;
+        const int step=2, minWidth=54;
+        var groups = new List<List<Rectangle>>();
+        for (int y=0; y<after.Height; y+=step) {
+            int start=-1, last=-1;
+            var runs = new List<Rectangle>();
+            for (int x=0; x<after.Width; x+=step) {
+                Color a=after.GetPixel(x,y), b=before.GetPixel(x,y);
+                int low=Math.Min(a.R,Math.Min(a.G,a.B)), high=Math.Max(a.R,Math.Max(a.G,a.B));
+                int change=Math.Max(Math.Abs(a.R-b.R),Math.Max(Math.Abs(a.G-b.G),Math.Abs(a.B-b.B)));
+                if (low<35 || high>145 || high-low>22 || change<12) continue;
+                if (last<0 || x-last>24) {
+                    if (start>=0 && last-start+step>=minWidth) runs.Add(new Rectangle(start,y,last-start+step,step));
+                    start=x;
+                }
+                last=x;
+            }
+            if (start>=0 && last-start+step>=minWidth) runs.Add(new Rectangle(start,y,last-start+step,step));
+            foreach (var run in runs) {
+                List<Rectangle> match=null;
+                bool ambiguous=false;
+                foreach (var group in groups) {
+                    var prev=group[group.Count-1];
+                    if (y-prev.Y>12 || y<=prev.Y || Math.Abs(run.Left-prev.Left)>24 || Math.Abs(run.Right-prev.Right)>24) continue;
+                    if (match!=null) { ambiguous=true; break; }
+                    match=group;
+                }
+                if (ambiguous) continue;
+                if (match==null) { match=new List<Rectangle>(); groups.Add(match); }
+                match.Add(run);
+            }
+        }
+        var candidates = new List<Rectangle>();
+        foreach (var group in groups) {
+            int top=group[0].Top, bottom=group[group.Count-1].Bottom;
+            if (bottom-top<60 || group.Count*step<(bottom-top)*0.65) continue;
+            var lefts=new List<int>(); var rights=new List<int>();
+            foreach (var row in group) { lefts.Add(row.Left); rights.Add(row.Right); }
+            lefts.Sort(); rights.Sort();
+            int left=lefts[lefts.Count/2], right=rights[rights.Count/2];
+            if (right-left<minWidth) continue;
+            int ax=anchor.X-region.X, ay=anchor.Y-region.Y;
+            if (Math.Min(Math.Abs(ax-left),Math.Abs(ax-right))>24 ||
+                Math.Min(Math.Abs(ay-top),Math.Abs(ay-bottom))>24) continue;
+            // Include the sampled edges but not unrelated text behind the menu.
+            candidates.Add(Rectangle.FromLTRB(region.Left+Math.Max(0,left-2),region.Top+Math.Max(0,top-2),
+                region.Left+Math.Min(region.Width,right+2),region.Top+Math.Min(region.Height,bottom+2)));
+        }
+        return candidates.Count==1 ? candidates[0] : Rectangle.Empty;
+    }
     public static bool OwnsPoint(int pid, Point p) { return Owner(p) == (uint)pid; }
     static AutomationElement Anchor(AutomationElement root, string id) {
         var a = root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.AutomationIdProperty,id));

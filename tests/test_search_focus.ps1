@@ -71,3 +71,37 @@ foreach ($label in @('Techno (11 Tracks)','House (1 Track - 4m5s)','Collection (
 $rejected = $false
 try { Get-MoveRemovalPoint @($playlistCommand,$stems) } catch { $rejected = $true }
 if (!$rejected) { throw 'Playlist-only command accepted for move.' }
+
+# A popup may open inside a widened sidebar or flip near a monitor edge.
+foreach ($scale in @(1,2)) {
+    foreach ($flip in @($false,$true)) {
+        $region=[Drawing.Rectangle]::new(-200,100,620*$scale,420*$scale)
+        $before=[Drawing.Bitmap]::new($region.Width,$region.Height)
+        $after=[Drawing.Bitmap]::new($region.Width,$region.Height)
+        try {
+            $g=[Drawing.Graphics]::FromImage($before)
+            try { $g.Clear([Drawing.Color]::FromArgb(21,21,21)) } finally { $g.Dispose() }
+            $g=[Drawing.Graphics]::FromImage($after)
+            try {
+                $g.DrawImageUnscaled($before,0,0)
+                $g.FillRectangle([Drawing.Brushes]::DarkSlateBlue,0,160*$scale,$region.Width,28*$scale)
+                $panel=[Drawing.Rectangle]::new(280*$scale,170*$scale,98*$scale,130*$scale)
+                $brush=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(68,68,68))
+                try {
+                    $g.FillRectangle($brush,$panel)
+                    $g.FillRectangle($brush,10*$scale,15*$scale,115*$scale,110*$scale)
+                } finally { $brush.Dispose() }
+                foreach ($y in @(182,208,234,260,286)) {
+                    $g.FillRectangle([Drawing.Brushes]::White,290*$scale,$y*$scale,65*$scale,5*$scale)
+                }
+            } finally { $g.Dispose() }
+            if ($flip) { $anchor=[Drawing.Point]::new($region.X+$panel.Right,$region.Y+$panel.Bottom) }
+            else { $anchor=[Drawing.Point]::new($region.X+$panel.Left,$region.Y+$panel.Top) }
+            $hit=[SssAutoDrop]::PlaylistPopupBounds($before,$after,$region,$anchor)
+            $expected=[Drawing.Rectangle]::new($region.X+$panel.X,$region.Y+$panel.Y,$panel.Width,$panel.Height)
+            if (!$hit.Contains($expected) -or $hit.Width -gt $expected.Width+8 -or $hit.Height -gt $expected.Height+8) { throw "Popup not isolated: $hit" }
+            if (!([SssAutoDrop]::PlaylistPopupBounds($after,$after,$region,$anchor)).IsEmpty) { throw 'Unchanged image accepted as popup.' }
+        } finally { $before.Dispose(); $after.Dispose() }
+    }
+}
+Write-Host 'PASS: Isolate playlist popup from widened sidebar at both scales and opening directions.'

@@ -43,19 +43,43 @@ try {
     Confirm-Mode
     [SssAutoDrop]::ActivateEngineWindow($processId)
     $target=Find-HierarchyTarget $processId $script:OcrNavigation $item.limit
-    [SssAutoDrop]::LibraryClick($processId,$target.Point,$true)
-    $opened=$true
-    Start-Sleep -Milliseconds 400
     $bounds=[SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)
     $point=$target.Point
     $menu=[Drawing.Rectangle]::FromLTRB([Math]::Max($bounds.Left,$point.X-360),[Math]::Max($bounds.Top,$point.Y-420),[Math]::Min($bounds.Right,$point.X+420),[Math]::Min($bounds.Bottom,$point.Y+420))
+    Confirm-Mode
+    [SssAutoDrop]::CheckLibrary($processId)
+    $before=[SssAutoDrop]::CaptureRegion($menu)
+    [SssAutoDrop]::LibraryClick($processId,$point,$true)
+    $opened=$true
+    Start-Sleep -Milliseconds 400
     function Find-Rename {
-        $labels=@(Read-RegionLabels $processId $menu)
-        $rename=@($labels | Where-Object {$_.Raw -ieq 'Rename'})
-        $remove=@($labels | Where-Object {$_.Raw -ieq 'Remove'})
-        $export=@($labels | Where-Object {$_.Raw -ieq 'Export'})
-        if ($rename.Count -ne 1 -or $remove.Count -ne 1 -or $export.Count -ne 1 -or $rename[0].Y -ge $remove[0].Y -or $remove[0].Y -ge $export[0].Y) { throw 'Playlist Rename menu not verified.' }
-        return $rename[0].Point
+        [SssAutoDrop]::CheckLibrary($processId)
+        $after=[SssAutoDrop]::CaptureRegion($menu)
+        try { $popup=[SssAutoDrop]::PlaylistPopupBounds($before,$after,$menu,$point) }
+        finally { $after.Dispose() }
+        # Preserve the previous broad OCR fallback for other themes or renderers.
+        $regions=@($menu)
+        if (!$popup.IsEmpty) { $regions=@($popup,$menu) }
+        $details=@()
+        foreach ($region in $regions) {
+            foreach ($scale in @(3,2,1)) {
+                $labels=@(Read-RegionLabels $processId $region -PreferredScale $scale)
+                $rename=@($labels | Where-Object {$_.Raw -ieq 'Rename'})
+                $remove=@($labels | Where-Object {$_.Raw -ieq 'Remove'})
+                $export=@($labels | Where-Object {$_.Raw -ieq 'Export'})
+                if ($rename.Count -eq 1 -and $remove.Count -eq 1 -and $export.Count -eq 1 -and
+                    $rename[0].Y -lt $remove[0].Y -and $remove[0].Y -lt $export[0].Y) {
+                    $dy1=$remove[0].Y-$rename[0].Y; $dy2=$export[0].Y-$remove[0].Y
+                    if ([Math]::Abs($rename[0].X-$remove[0].X) -le $dy1 -and
+                        [Math]::Abs($rename[0].X-$export[0].X) -le $dy2 -and
+                        [Math]::Abs($dy1-$dy2) -le [Math]::Max($dy1,$dy2)/2) {
+                        return $rename[0].Point
+                    }
+                }
+                $details += "region=$region scale=$scale labels=$($labels.Raw -join ' | ')"
+            }
+        }
+        throw "Playlist Rename menu not verified. $($details -join '; ')"
     }
     $command=Find-Rename
     Confirm-Guard 'menu'
@@ -79,6 +103,7 @@ try {
     if ($submitted) { exit 11 }
     exit 10
 } finally {
+    if ($before) { $before.Dispose() }
     if ($editing -and !$submitted) {
         try { $null=Read-Editor $item.new; [Windows.Forms.SendKeys]::SendWait('{ESC}') } catch {}
     }
