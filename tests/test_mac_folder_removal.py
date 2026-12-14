@@ -22,7 +22,8 @@ def test_native_delivery_validates_before_exact_command(monkeypatch,kind,count,c
     monkeypatch.setattr(ui,'batch_lock',lambda _:nullcontext())
     monkeypatch.setattr(ui,'validate_action',validate)
     monkeypatch.setattr(ui.ui,'Screen',lambda:screen)
-    monkeypatch.setattr(ui,'expand_to',lambda *args, **kwargs:(dict(point=(120,435)),'sidebar'))
+    sidebar_rows = iter([(120,435), (121,438)])
+    monkeypatch.setattr(ui,'expand_to',lambda *args, **kwargs:(dict(point=next(sidebar_rows)),'sidebar'))
     monkeypatch.setattr(ui.ui,'click',lambda pid,point,**kw:events.append(point))
     monkeypatch.setattr(ui,'verify_footer',lambda *args:'footer')
     monkeypatch.setattr(ui,'table_rows',lambda *args:((300,250),[(320,280),(320,310)],'table'))
@@ -30,7 +31,12 @@ def test_native_delivery_validates_before_exact_command(monkeypatch,kind,count,c
     monkeypatch.setattr(ui,'verify_selected',lambda *args:events.append('selection'))
     monkeypatch.setattr(ui.time,'sleep',lambda _:None)
     menu=([label('Remove from Playlist',(600,300)),label('Remove from Collection',(600,325))] if kind=='tracks' else [label('Rename',(600,300)),label('Remove',(600,325)),label('Export',(600,350))])
-    monkeypatch.setattr(ui,'open_popup',lambda *args:(menu,'popup'))
+    def open_popup(screen, point, view, *, sidebar=False):
+        assert sidebar == (kind == 'playlist')
+        if sidebar:
+            assert point == (121,438)
+        return menu, 'popup'
+    monkeypatch.setattr(ui,'open_popup',open_popup)
     result=ui.deliver(batch,{},dict(kind=kind,count=count,navigation=[dict(name='Album')]))
     if changed:
         assert result.startswith('deferred') and (600,325) not in events

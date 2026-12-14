@@ -222,7 +222,7 @@ def check_selection(image, height, target_y):
         raise ValueError('Expected only the target row selected. Clear other selections.')
 
 
-def changed_popup_bounds(image, before, region):
+def changed_popup_bounds(image, before, region, *, sidebar_anchor=None):
     """Locate a new neutral popup panel regardless of its opening direction.
 
     Work in logical coordinates, including Retina displays. Join text gaps
@@ -232,6 +232,7 @@ def changed_popup_bounds(image, before, region):
     if (image.width(), image.height()) != (before.width(), before.height()) or not w or not h:
         return region
     step = 3
+    min_width = 80 if sidebar_anchor is not None else 140
     sx, sy = image.width()/w, image.height()/h
     groups = []
     for j in range(0, h, step):
@@ -246,11 +247,11 @@ def changed_popup_bounds(image, before, region):
                      and max(abs(a-z) for a,z in zip((r,g,b),old)) >= 12)
             if panel:
                 if last is None or i-last > 30:
-                    if start is not None and last-start+step >= 140:
+                    if start is not None and last-start+step >= min_width:
                         runs.append((start,last+step))
                     start = i
                 last = i
-        if start is not None and last-start+step >= 140:
+        if start is not None and last-start+step >= min_width:
             runs.append((start,last+step))
         for left,right in runs:
             matches = [group for group in groups if j-group[-1][0] <= 12
@@ -269,8 +270,15 @@ def changed_popup_bounds(image, before, region):
         lefts = sorted(row[1] for row in group)
         rights = sorted(row[2] for row in group)
         left, right = lefts[len(lefts)//2], rights[len(rights)//2]
-        if right-left < 140:
+        if right-left < min_width:
             continue
+        if sidebar_anchor is not None:
+            ax, ay = sidebar_anchor
+            # The sidebar menu opens at the right-click position, possibly
+            # flipped near a screen edge.
+            if (min(abs(ax-x-left), abs(ax-x-right)) > 12
+                    or min(abs(ay-y-top), abs(ay-y-bottom)) > 12):
+                continue
         # Include the menu edges and text that crosses the sampled rectangle.
         left, top = max(0,left-6), max(0,top-6)
         right, bottom = min(w,right+6), min(h,bottom+6)
@@ -390,11 +398,13 @@ class Screen:
             self._last_frame = (view, self.remember_frame(view, raw))
             return self.recognize(raw, region), view
 
-    def read_popup(self, region, previous):
+    def read_popup(self, region, previous, *, sidebar_anchor=None):
         """Wait for a stable panel and OCR that frame, never the underlying table."""
         from PySide6.QtGui import QImage
         frame = getattr(self, '_last_frame', None)
         before = QImage.fromData(frame[1]) if frame and frame[0] == previous else None
+        if sidebar_anchor is not None and (before is None or before.isNull()):
+            raise ValueError('Missing pre-click frame for sidebar context menu.')
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp)/'popup.png'
             crop = Path(tmp)/'panel.png'
@@ -407,7 +417,7 @@ class Screen:
                     last = view
                     continue
                 image = QImage(str(raw))
-                bounds = (changed_popup_bounds(image, before, region)
+                bounds = (changed_popup_bounds(image, before, region, sidebar_anchor=sidebar_anchor)
                           if before is not None and not before.isNull()
                           else popup_bounds(image, region))
                 if bounds == region:

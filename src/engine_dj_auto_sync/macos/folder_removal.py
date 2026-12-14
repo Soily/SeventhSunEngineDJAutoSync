@@ -95,7 +95,7 @@ def verify_selected(screen, header, points):
                 raise ValueError('Select All did not select every visible track row.')
 
 
-def open_popup(screen, point, view):
+def open_popup(screen, point, view, *, sidebar=False):
     x,y,w,h=screen.bounds[1:]
     left,top=max(x,point[0]-360),max(y,point[1]-420)
     right,bottom=min(x+w,point[0]+420),min(y+h-4,point[1]+420)
@@ -107,7 +107,10 @@ def open_popup(screen, point, view):
     screen.menu_active=True
     ui.click(screen.pid,point,right=True)
     time.sleep(.4)
-    menu, view = screen.read_popup(region,previous)
+    if sidebar:
+        menu, view = screen.read_popup(region, previous, sidebar_anchor=point)
+    else:
+        menu, view = screen.read_popup(region, previous)
     screen.menu_view = view
     return menu, view
 
@@ -157,10 +160,11 @@ def deliver(batch, plan, action):
                 current,view=expand_to(screen.read,screen.verify,
                     lambda point:ui.click(screen.pid,point),region,navigation,
                     allow_truncated_leaf=True)
-                if current['point'][1] != target['point'][1]:
+                # Selection can shift the OCR center within the same row.
+                if abs(current['point'][1] - target['point'][1]) > 5:
                     raise ValueError('Selected playlist moved in the sidebar.')
                 screen.verify(footer)
-                menu,menu_view=open_popup(screen,current['point'],view)
+                menu,menu_view=open_popup(screen,current['point'],view,sidebar=True)
                 command=ui.exact(menu,'Remove',key=ui.menu_label_key)['point']
                 rename=ui.exact(menu,'Rename',key=ui.menu_label_key)['point']
                 export=ui.exact(menu,'Export',key=ui.menu_label_key)['point']
