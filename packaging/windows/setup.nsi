@@ -25,6 +25,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open Engine DJ AutoSync"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenApp
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\${RUNTIME}\engine_dj_auto_sync\User-Guide.txt"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Open User Guide"
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${PAYLOAD}\Installer-notice.txt"
 !insertmacro MUI_PAGE_COMPONENTS

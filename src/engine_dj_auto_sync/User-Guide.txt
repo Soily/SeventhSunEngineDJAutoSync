@@ -1,0 +1,90 @@
+SEVENTH SUN ENGINE DJ AUTOSYNC
+User Guide
+
+1. Install and open AutoSync
+
+Windows: Run the Windows x64 setup. On the final page, select Open User
+Guide to keep these instructions handy. Open Seventh Sun Engine DJ
+AutoSync from the Start menu.
+
+macOS: Run the package for your Mac (Apple Silicon or Intel), then open
+Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
+
+  1. In Accessibility (called Device Control and Data Access on some
+     versions), enable the installed AutoSync app. If it is missing, add
+     it from Applications. Return to AutoSync and click Check Again.
+  2. In Screen & System Audio Recording, enable the same app. If macOS
+     asks to quit and reopen, choose Quit & Reopen. If the screen prompt
+     remains while the switch is on, quit AutoSync and open it again
+     yourself from Applications. AutoSync reads screen images locally
+     and does not record audio.
+  3. If prompted for Automation, allow AutoSync to control System Events.
+
+   If macOS asks for access to a volume containing your selected files,
+   allow that access for the folders you intend to use.
+
+2. Set up your first music folder
+
+For a first run, put copies of a few tracks in a test folder and create
+an empty playlist called AutoSync Test in Engine DJ Desktop. Use a
+test folder outside any sources already monitored by another worker.
+Back up your Engine DJ library before enabling Automatic Sync on your
+main music collection.
+
+Music sources
+  Click Browse and select the test folder. Leave Playlist prefix empty.
+  This places its subfolders directly under your target playlist.
+  Use Check folders to confirm AutoSync can read the source.
+
+Engine DJ
+  Click Auto-detect to find the app and the local library database.
+  If the database is missing, use Browse in the database list and select
+  Engine Library/Database2/m.db, usually under your user Music folder.
+  The first database in the list is the primary library. Leave the
+  detected Application path as it is. Click Check and select playlist,
+  choose AutoSync Test, and confirm the selection.
+
+Path mappings
+  Leave this page empty for local folders. It is for Windows library
+  paths that use a different local or network alias for the same files.
+
+Synchronization
+  Turn on Include subfolders and Enable automatic import. Set Initial
+  mode to Performance Mode. Leave the remaining options at their
+  defaults for the first test.
+
+Removal
+  Leave Check for moves and renames enabled. Turn on Remove missing
+  managed tracks only if you want to test removal. The default removal
+  delay is 60 seconds from the first complete scan that finds the path
+  missing. A removal from the Collection can affect other playlists
+  that reference the same track. AutoSync does not delete source audio.
+
+Application
+  Leave Inventory database at data/library.db. This is AutoSync's own
+  database. Use Engine DJ default for Rendering and leave Display
+  resolution blank. Click Save and start.
+
+3. Check your first sync
+
+  1. In the dashboard, open Library and monitoring, then Preview.
+     Use Run cycle now if the inventory has not been scanned yet.
+  2. Confirm the preview lists the expected test tracks and playlist
+     paths. If the tracks are stabilizing, wait for the next scan.
+  3. Open Engine DJ Desktop with the target playlist visible. On macOS,
+     keep Engine DJ in English so AutoSync can recognize its controls.
+  4. In AutoSync, select Automatic Sync. Leave the desktop idle while
+     the import runs. Verify the tracks and playlists in Engine DJ.
+     Use Activity or Live log under Library and monitoring to check
+     what AutoSync verified.
+
+To test removal, use a subfolder containing only the imported test
+tracks. Move that subfolder outside all monitored sources and leave the
+source root available with another music file in it. Wait for the scan
+and removal delay. Check that the missing managed tracks and the empty
+test playlist have been removed from Engine DJ.
+
+Use Performance Mode for a read-only comparison. Use Paused to stop
+automatic activity while you review a pending change. If a folder is
+unavailable, reconnect the drive or share before retrying. Review
+Preview and Live log when an import or removal remains pending.

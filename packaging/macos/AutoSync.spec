@@ -11,7 +11,10 @@ analysis = Analysis(
     [str(spec_dir / "launch.py")],
     pathex=[str(spec_dir.parents[1] / "src")],
     binaries=[(str(stage / "autosync-vision"), ".")],
-    datas=[(str(stage / "notices"), "licenses")],
+    datas=[
+        (str(stage / "notices"), "licenses"),
+        (str(spec_dir.parents[1] / "src/engine_dj_auto_sync/User-Guide.txt"), "engine_dj_auto_sync"),
+    ],
 )
 pyz = PYZ(analysis.pure)
 exe = EXE(

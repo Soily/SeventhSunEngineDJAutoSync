@@ -134,6 +134,7 @@ def test_installation(output, version):
         f"assert app.__version__ == {version!r}; "
         "qt = QApplication([]); assert qt.platformName() == 'windows'; "
         "assert (Path(app.__file__).parent / 'windows' / 'ImportTrack.ps1').is_file(); "
+        "assert (Path(app.__file__).parent / 'User-Guide.txt').is_file(); "
         "assert Image.new('RGB', (1, 1)).size == (1, 1); "
         "assert sqlite3.connect(':memory:').execute('SELECT 1').fetchone() == (1,)"
     )

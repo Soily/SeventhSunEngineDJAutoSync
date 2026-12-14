@@ -183,6 +183,11 @@ def package_macos(test):
     return result or run(executable, *arguments)
 
 
+def show_user_guide():
+    guide = PROJECT / "src/engine_dj_auto_sync/User-Guide.txt"
+    print(guide.read_text(encoding="utf-8"), end="")
+
+
 def main(argv=None):
     handlers = {
         "setup": setup,
@@ -204,6 +209,7 @@ def main(argv=None):
         "playlists": lambda _: app("engine-inspect", "--list-playlists"),
         "autostart": lambda args: autostart(args.remove),
         "package": lambda args: package(args.test),
+        "user-guide": lambda _: show_user_guide(),
     }
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)

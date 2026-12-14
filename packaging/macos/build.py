@@ -92,6 +92,7 @@ def distribution_xml(path, version, architecture):
                                       "enable_anywhere": "false"})
     volume = ET.SubElement(root, "volume-check", {"script": "true"})
     ET.SubElement(ET.SubElement(volume, "allowed-os-versions"), "os-version", {"min": "14.0"})
+    ET.SubElement(root, "readme", {"file": "User-Guide.txt", "mime-type": "text/plain"})
     ET.SubElement(root, "license", {"file": "License.html", "mime-type": "text/html"})
     ET.SubElement(root, "conclusion", {"file": "Conclusion.html", "mime-type": "text/html"})
     ET.SubElement(ET.SubElement(root, "choices-outline"), "line", {"choice": "app"})
@@ -169,6 +170,7 @@ def main():
         "--identifier", PACKAGE_ID, "--version", version, stage / "AutoSync.pkg")
     resources = stage / "resources"
     resources.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "src/engine_dj_auto_sync/User-Guide.txt", resources / "User-Guide.txt")
     terms = [html.escape((licenses / filename).read_text(encoding="utf-8"))
              for filename in ("User-notice.txt", "Third-party-notices.txt")]
     (resources / "License.html").write_text(

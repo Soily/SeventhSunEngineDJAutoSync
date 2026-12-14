@@ -5,7 +5,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QStandardPaths, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
@@ -23,6 +24,12 @@ def action(title, callback):
     button = QPushButton(title)
     button.clicked.connect(callback)
     return button
+
+
+def open_user_guide(parent):
+    guide = Path(__file__).resolve().parents[1] / 'User-Guide.txt'
+    if not guide.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(guide))):
+        QMessageBox.warning(parent, 'User Guide', 'The user guide could not be opened.')
 
 
 class Rows(QWidget):
@@ -177,6 +184,7 @@ class Settings(QDialog):
         foot = QHBoxLayout()
         outer.addLayout(foot)
         foot.addWidget(action('Cancel', self.reject))
+        foot.addWidget(action('User Guide', lambda: open_user_guide(self)))
         foot.addStretch()
         self.back = action('Back', lambda: self.nav.setCurrentRow(self.nav.currentRow()-1))
         self.back.setVisible(wizard)

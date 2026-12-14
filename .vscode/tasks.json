@@ -116,6 +116,32 @@
             "type": "process"
         },
         {
+            "label": "Show User Guide",
+            "type": "process",
+            "command": "python3",
+            "args": [
+                "${workspaceFolder}/scripts/autosync_tasks.py",
+                "user-guide"
+            ],
+            "windows": {
+                "command": "py",
+                "args": [
+                    "-3",
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "user-guide"
+                ]
+            },
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
             "label": "Run Application",
             "args": [
                 "${workspaceFolder}/scripts/autosync_tasks.py",

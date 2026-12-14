@@ -29,6 +29,8 @@ def self_test():
             raise RuntimeError("Packaged Vision helper could not read the test image.")
     if not (Path(sys._MEIPASS) / "licenses/Third-party-notices.txt").is_file():
         raise RuntimeError("Packaged notices are missing.")
+    if not (Path(sys._MEIPASS) / "engine_dj_auto_sync/User-Guide.txt").is_file():
+        raise RuntimeError("Packaged user guide is missing.")
     with sqlite3.connect(":memory:") as database:
         database.execute("SELECT 1").fetchone()
     return 0

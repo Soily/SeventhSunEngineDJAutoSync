@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..platform_backend import prepare_engine, check_owner
 from ..core.config import AppConfig
-from .settings import Settings
+from .settings import Settings, open_user_guide
 from .browser import Browser, Playlists
 from ..sync_service import SyncService
 
@@ -151,6 +151,7 @@ class Dashboard(QMainWindow):
         self.settings.setObjectName('primary')
         self.settings.clicked.connect(self.configure)
         self.settings_action = self.menu.addAction('Settings', self.configure)
+        self.menu.addAction('User Guide', lambda: open_user_guide(self))
         footer.addWidget(self.settings)
         for title, path in [ ('Open log', Path('logs/engine_dj_auto_sync.log'))]:
             button = QPushButton(title)

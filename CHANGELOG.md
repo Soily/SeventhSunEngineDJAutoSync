@@ -6,6 +6,7 @@
 
 - Add a native macOS installer with guided consent in the installed app and a bundled Vision helper.
 - Show English warranty and open-source notices in both installers.
+- Include an English User Guide in both installers, the app, and VS Code.
 - Recognize clipped macOS playlist labels and compact sidebar removal menus.
 
 - Group complete missing mirror playlist branches by verified database IDs, paths and source ownership, independently of track captions. Submit one Collection action per whole branch and remove its verified empty playlist branch separately. Journal both actions and preserve mixed or foreign memberships. On macOS, scope individual deletion to its original playlist rather than requiring globally unique titles. Native desktop validation remains required.

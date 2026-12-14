@@ -4,6 +4,11 @@ A desktop companion with native Windows imports and experimental macOS imports f
 
 [Version 0.6.1 release notes](ReleaseNotes/v0.6.1.md) · Independent software by Seventh Sun Studio.
 
+Read the [User Guide](src/engine_dj_auto_sync/User-Guide.txt) for installation,
+setup and a first sync with a test folder. In VS Code, choose **Tasks: Run Task
+→ Show User Guide**. In the installed app, **User Guide** is available in setup,
+Settings and the tray menu.
+
 **Before enabling Automatic Sync**, back up your Engine DJ library and review
 **Settings → Removal**. AutoSync can by default remove missing tracks it has
 imported from the Collection after a 60-second grace period. This can affect
