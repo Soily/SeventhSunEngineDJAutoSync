@@ -104,7 +104,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(beaker) Test Installer",
-                    "detail": "Build, open the installer and check the installed runtime"
+                    "detail": "Test the existing installer without rebuilding"
                 }
             },
             "problemMatcher": [],

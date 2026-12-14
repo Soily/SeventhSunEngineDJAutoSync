@@ -186,11 +186,36 @@ def main():
                         help="Developer ID Application signing identity (default: detect from Keychain)")
     parser.add_argument("--installer-identity", help="Developer ID Installer signing identity")
     parser.add_argument("--notary-profile", help="Keychain profile for xcrun notarytool")
-    parser.add_argument("--build-and-test", action="store_true",
-                        help="Build, open the installer, and verify the installed app")
+    parser.add_argument("--test", action="store_true",
+                        help="Test an existing installer without rebuilding")
     args = parser.parse_args()
     if sys.platform != "darwin" or platform.machine() not in ("arm64", "x86_64"):
         parser.error("Use native Python on an Apple Silicon or Intel Mac.")
+    with (ROOT / "pyproject.toml").open("rb") as project:
+        version = tomllib.load(project)["project"]["version"]
+
+    arch = platform.machine()
+
+    if args.test:
+        output = ROOT / "dist" / (
+            f"SeventhSunEngineDJAutoSync-{version}-macOS-{arch}-test.pkg"
+        )
+
+        if not output.is_file():
+            output = ROOT / "dist" / (
+                f"SeventhSunEngineDJAutoSync-{version}-macOS-{arch}.pkg"
+            )
+
+        if not output.is_file():
+            raise SystemExit(
+                f"No existing installer for AutoSync {version} ({arch}). "
+                "Run Build Installer first."
+            )
+
+        print(f"Testing existing installer: {output}", flush=True)
+        test_installation(output, version)
+        return
+
     try:
         identity = app_signing_identity(args.app_identity or os.getenv("AUTOSYNC_MAC_APP_IDENTITY"))
     except (ValueError, subprocess.SubprocessError) as error:
@@ -205,9 +230,6 @@ def main():
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             parser.error(str(error))
 
-    with (ROOT / "pyproject.toml").open("rb") as project:
-        version = tomllib.load(project)["project"]["version"]
-    arch = platform.machine()
     stage = ROOT / "build" / "macos-installer" / arch
     stage.mkdir(parents=True, exist_ok=True)
     licenses = stage / "notices"
@@ -229,7 +251,6 @@ def main():
         "--workpath", stage / "work", "--distpath", stage / "app", HERE / "AutoSync.spec", env=env)
     app = stage / "app" / f"{NAME}.app"
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
-    check_runtime(app, version)
     run("/usr/bin/pkgbuild", "--component", app, "--install-location", "/Applications",
         "--identifier", PACKAGE_ID, "--version", version, stage / "AutoSync.pkg")
     resources = stage / "resources"
@@ -268,8 +289,6 @@ def main():
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
     output.with_suffix(".pkg.sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii")
     print(output)
-    if args.build_and_test:
-        test_installation(output, version)
 
 
 if __name__ == "__main__":

@@ -163,7 +163,7 @@ def package(test):
     compiler = PROJECT / "packaging/windows/build.py"
     if test and not WINDOWS:
         raise ValueError("The Windows setup executable must be tested on a Windows desktop.")
-    arguments = [str(compiler), *(("--build-and-test",) if test else ())]
+    arguments = [str(compiler), *(("--test",) if test else ())]
     if VENV_PYTHON.is_file() and not WINDOWS:
         return python(*arguments)
     if sys.version_info < (3, 12):
@@ -173,14 +173,24 @@ def package(test):
 
 def package_macos(test):
     environment = PROJECT / ".venv-macos-package"
+    builder = PROJECT / "packaging/macos"
+    executable = environment / "bin/python"
+
+    if test:
+        if not executable.is_file():
+            executable = VENV_PYTHON
+        if not executable.is_file():
+            executable = Path(sys.executable)
+
+        return run(str(executable), str(builder / "build.py"), "--test")
+
     result = create_venv(environment)
     if result:
         return result
     builder = PROJECT / "packaging/macos"
     executable = str(environment / "bin/python")
     result = run(executable, "-m", "pip", "install", "-r", str(builder / "requirements.txt"))
-    arguments = [str(builder / "build.py"), *(("--build-and-test",) if test else ())]
-    return result or run(executable, *arguments)
+    return result or run(executable, str(builder / "build.py"))
 
 
 def show_user_guide():
