@@ -143,7 +143,7 @@ def deliver(batch, plan, action):
             screen=ui.Screen()
             navigation=action['navigation']
             name=navigation[-1]['name']
-            region=(screen.x,screen.y+270,265,screen.height-380)
+            region=screen.navigation_region() if hasattr(screen, "navigation_region") else (screen.x,screen.y+270,265,screen.height-380)
             def guard():
                 validate_action(batch,plan,action,scan=False)
 

@@ -106,7 +106,7 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         if ($PlaylistMove) {
             $script:OcrNavigation = @($track.navigation)
             $playlistName = $script:OcrNavigation[-1].name
-            $selected = Find-HierarchyTarget $processId $script:OcrNavigation $track.limit
+            $selected = Find-ModelHierarchyTarget $processId $script:OcrNavigation $track.limit
             [SssAutoDrop]::LibraryClick($processId,$selected.Point,$false)
             Start-Sleep -Milliseconds 600
             Assert-PlaylistFooter @(Read-RegionLabels $processId $footer) $playlistName

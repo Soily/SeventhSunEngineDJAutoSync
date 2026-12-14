@@ -26,7 +26,7 @@ try {
     Start-Sleep -Milliseconds 500
     if ($item.navigation) {
         $script:OcrNavigation = $item.navigation
-        $targetRow = Find-HierarchyTarget $engine[0].Id $item.navigation $item.navigation_limit
+        $targetRow = Find-ModelHierarchyTarget $engine[0].Id $item.navigation $item.navigation_limit
         $point = $targetRow.Point
         # Remember adjacent visible rows to detect accidental scrolling or changed branches.
         $context = @(Read-OcrRows $engine[0].Id | Where-Object { [Math]::Abs($_.Y-$targetRow.Y) -le 80 })

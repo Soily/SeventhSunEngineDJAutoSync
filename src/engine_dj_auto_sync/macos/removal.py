@@ -417,6 +417,15 @@ class Screen:
             self._last_frame = (view, self.remember_frame(view, raw))
             return self.recognize(raw, region), view
 
+    def navigation_region(self):
+        header, _ = self.read((self.x,self.y+170,self.width,110))
+        previews = [r for r in header if label_key(r['text']) == 'preview' and r['confidence'] >= .9]
+        width = round(previews[0]['point'][0]-self.x-previews[0]['width']*self.width/2-12) if len(previews) == 1 else 265
+        return (self.x,self.y+270,max(265,min(width,self.width-200)),self.height-380)
+
+    def navigation_image(self, view):
+        return self._frames[view]
+
     def read_popup(self, region, previous, *, sidebar_anchor=None):
         """Wait for a stable panel and OCR that frame, never the underlying table."""
         from PySide6.QtGui import QImage
@@ -620,7 +629,7 @@ def submit_group(batch, group, current, screen, command, view):
 
 def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None, navigation=None, guard=lambda: None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
-    sidebar_region = (x, y+270, 265, h-380)
+    sidebar_region = screen.navigation_region() if navigation and hasattr(screen, "navigation_region") else (x, y+270, 265, h-380)
     command_text = COMMAND
     if navigation:
         if playlist != navigation[-1]['name']:

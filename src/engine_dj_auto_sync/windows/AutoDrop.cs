@@ -124,6 +124,32 @@ public static class SssAutoDrop {
             throw new InvalidOperationException("Import target outside usable monitor area.");
         return new Point(target.X < work.Left + work.Width/2 ? work.Right-size.Width : work.Left, work.Top);
     }
+    public static bool SameNavigationFrame(Bitmap before, Bitmap after) {
+        if (before == null || after == null || before.Size != after.Size) return false;
+        // Sample actual pixels from the complete viewport using locked bitmap
+        // buffers; GetPixel on every coordinate is too slow for long scans.
+        System.Drawing.Imaging.BitmapData a=null,b=null;
+        var rect=new Rectangle(0,0,before.Width,before.Height);
+        try {
+            a=before.LockBits(rect,System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            b=after.LockBits(rect,System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var first=new byte[before.Width*4]; var second=new byte[before.Width*4];
+            int changed=0;
+            for (int y=0;y<before.Height;y+=2) {
+                Marshal.Copy(IntPtr.Add(a.Scan0,y*a.Stride),first,0,first.Length);
+                Marshal.Copy(IntPtr.Add(b.Scan0,y*b.Stride),second,0,second.Length);
+                for (int x=0;x<first.Length;x+=8) {
+                    if (Math.Abs(first[x]-second[x])>8 || Math.Abs(first[x+1]-second[x+1])>8 || Math.Abs(first[x+2]-second[x+2])>8) {
+                        if (++changed>2) return false;
+                    }
+                }
+            }
+            return true;
+        } finally {
+            if (a!=null) before.UnlockBits(a);
+            if (b!=null) after.UnlockBits(b);
+        }
+    }
     public static Bitmap CaptureRegion(Rectangle region) {
         var image = new Bitmap(region.Width, region.Height);
         try {

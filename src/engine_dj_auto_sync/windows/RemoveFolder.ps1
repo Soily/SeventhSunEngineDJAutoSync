@@ -61,7 +61,7 @@ try {
         if ([IO.File]::ReadAllText("$request.reply") -cne 'ok') { throw 'Folder verification cancelled.' }
     }
     Confirm-Source
-    $targetRow=Find-HierarchyTarget $processId $script:OcrNavigation $track.limit
+    $targetRow=Find-ModelHierarchyTarget $processId $script:OcrNavigation $track.limit
     [SssAutoDrop]::LibraryClick($processId,$targetRow.Point,$false)
     Start-Sleep -Milliseconds 600
     Confirm-Footer

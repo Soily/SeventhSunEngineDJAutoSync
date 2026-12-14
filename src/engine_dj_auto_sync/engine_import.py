@@ -191,6 +191,14 @@ class ImportBatch:
             return 0
 
 
+def native_worker_environment():
+    import sys
+    exe = Path(sys.executable)
+    if exe.name.lower() == 'pythonw.exe':
+        exe = exe.with_name('python.exe')
+    return dict(os.environ, AUTOSYNC_NAV_PYTHON=str(exe))
+
+
 def native_delivery(logger):
     def deliver(request):
         script = Path(__file__).parent / 'windows' / 'ImportTrack.ps1'
@@ -204,7 +212,7 @@ def native_delivery(logger):
             with batch_lock(Path(local) / 'SeventhSunStudio' / 'EngineDJAutoSync' / 'native-desktop.lock'):
                 entered = True
                 result = subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(script),'-RequestPath',str(request)],
-                                        capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                        capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), env=native_worker_environment())
         except OSError as error:
             logger.warning('Native worker could not start or desktop is busy: %s', error)
             return 11 if entered else 10

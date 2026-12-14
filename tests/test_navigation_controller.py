@@ -1,0 +1,230 @@
+"""Exercise the shared state machine without Engine DJ, OCR or native input."""
+from collections import Counter
+from pathlib import Path
+import random
+
+import pytest
+from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, displacement, pillow_profile
+
+
+def make_path(catalog, ids, force_scoped=()):
+    tree={i:(name,parent) for i,name,parent in catalog}
+    counts=Counter(name.casefold() for name,_ in tree.values())
+    path=[dict(id=i,name=tree[i][0],unique=counts[tree[i][0].casefold()]==1 and i not in force_scoped) for i in ids]
+    path[-1]['catalog']=catalog
+    return path
+
+
+class Desktop:
+    pitch=30
+    height=600
+    width=450
+
+    def __init__(self,catalog,expanded=(),*,offset=0,hidden=(),errors=None,blank_pages=(),stale=False):
+        self.catalog=catalog
+        self.expanded=set(expanded)
+        self.offset=offset
+        self.hidden=set(hidden)
+        self.errors=errors or {}
+        self.blank_pages=set(blank_pages)
+        self.actions=[]
+        self.capture=0
+        self.stale=stale
+        self.last=None
+        # Independent pixel sensor: unique nonuniform scanlines for each row.
+        self.pixels={i:tuple(bytes(random.Random(i*1000+y).sample(range(256),96)) if 7<=y<=20 else bytes(96) for y in range(self.pitch)) for i,_,_ in catalog}
+        self.pixels[-1]=tuple(bytes(random.Random(800000+y).sample(range(256),96)) for y in range(self.pitch))
+
+    def flatten(self):
+        result=[]
+        def visit(parent,depth):
+            for i,name,p in self.catalog:
+                if p==parent:
+                    result.append((i,name,depth))
+                    if i in self.expanded:
+                        visit(i,depth+1)
+        visit(None,0)
+        return result
+
+    def observe(self):
+        self.capture+=1
+        flat=self.flatten()
+        pixels=[]; rows=[]
+        for index,(i,name,depth) in enumerate(flat):
+            y=index*self.pitch-self.offset+self.pitch//2
+            if 0<=y<self.height and i not in self.hidden and self.capture not in self.blank_pages:
+                text,x=self.errors.get(i,(name,30+depth*15))
+                rows.append(Row(text,x,y,(x+30,y),raw=i))
+            pixels.extend(self.pixels[i])
+        pixels=tuple((pixels+[bytes(96)]*self.height)[self.offset:self.offset+self.height])
+        self.last=Frame(tuple(rows),pixels,(0,0,self.width,self.height),self.capture)
+        return self.last
+
+    def verify(self,frame):
+        if self.stale:
+            self.stale=False
+            raise StaleFrame('simulated hover repaint')
+        if frame.token!=self.last.token:
+            raise StaleFrame('stale observation')
+
+    def scroll(self,frame,direction,notches):
+        self.verify(frame)
+        self.actions.append(('scroll',direction,notches))
+        self.offset=max(0,min(max(0,len(self.flatten())*self.pitch-self.height),self.offset+direction*notches*3*self.pitch))
+
+    def expand(self,frame,row):
+        self.verify(frame)
+        self.actions.append(('expand',row.raw))
+        self.expanded.add(row.raw)
+
+    def confirm(self,frame,row,name):
+        self.verify(frame)
+        self.actions.append(('confirm',row.raw))
+        fresh=self.observe()
+        hit=[r for r in fresh.rows if r.raw==row.raw]
+        expected=dict((i,n) for i,n,_ in self.catalog)[row.raw]
+        return fresh,hit[0] if expected==name and len(hit)==1 else None
+
+
+def large_tree():
+    catalog=[(1,'NAS Music',None),(2,'NAS-Music',1)]
+    catalog += [(i,f'Artist {i:03d}',2) for i in range(3,255)]
+    catalog += [(255,'Various artists',2),(256,'Gladiator; Music From The Motion Picture)',255),
+                (257,'Whitechapel',2),(258,'Other',None),(259,'Various artists',258),
+                (260,'Unrelated album',259)]
+    return catalog,make_path(catalog,[1,2,255,256])
+
+
+def test_256_playlists_no_reversal_despite_ocr_gaps_and_false_outdent():
+    catalog,path=large_tree()
+    desktop=Desktop(catalog,expanded=(1,2,258),hidden=range(5,250,6),
+                    errors={7:('Artist 007',12),33:('Unreadable',9),254:('Artist 254',8)},blank_pages=(4,))
+    frame,row=Navigator(TreeModel(path),desktop).locate()
+    assert row.raw==256
+    assert ('expand',255) in desktop.actions
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+    assert len([a for a in desktop.actions if a[0]=='scroll'])<85
+    assert any(a[2]>1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_target_visible_does_not_restart_search_at_root():
+    catalog,path=large_tree()
+    desktop=Desktop(catalog,expanded=(1,2,255),offset=245*30)
+    assert Navigator(TreeModel(path),desktop).locate()[1].raw==256
+    assert desktop.actions==[]
+
+
+def test_duplicate_child_in_other_branch_is_never_authorized():
+    catalog=[(1,'Root',None),(2,'First',1),(3,'Target',1),(4,'Other',None),(5,'Target',4),(6,'Other child',4)]
+    path=make_path(catalog,[1,3]); desktop=Desktop(catalog,(1,4),hidden=(3,))
+    with pytest.raises(ValueError,match='without localizing'):
+        Navigator(TreeModel(path),desktop).locate()
+    assert not any(a[0]=='expand' and a[1]==5 for a in desktop.actions)
+
+
+def test_duplicate_child_is_found_under_correct_parent():
+    catalog=[(1,'Root',None),(2,'First',1),(3,'Target',1),(4,'Other',None),(5,'Target',4),(6,'Other child',4)]
+    desktop=Desktop(catalog,(1,4))
+    assert Navigator(TreeModel(make_path(catalog,[1,3])),desktop).locate()[1].raw==3
+
+
+def test_clipped_leaf_confirmed_by_independent_selection():
+    catalog=[(1,'Root',None),(2,'An exceptionally long album name',1),(3,'Other',1)]
+    desktop=Desktop(catalog,(1,),errors={2:('An except...album name',45)})
+    assert Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()[1].raw==2
+    assert desktop.actions==[('confirm',2)]
+
+
+def test_ambiguous_clipped_title_is_not_accepted_without_confirmation():
+    catalog=[(1,'Root',None),(2,'An exceptionally long album name',1),(3,'An exceptional other album name',1)]
+    desktop=Desktop(catalog,(1,),hidden=(2,),errors={3:('An except...album name',45)})
+    with pytest.raises(ValueError):
+        Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()
+
+
+def test_stale_frame_reobserved_before_action():
+    catalog=[(1,'Root',None),(2,'Child',1)]
+    desktop=Desktop(catalog,stale=True)
+    assert Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()[1].raw==2
+    assert desktop.actions==[('expand',1)]
+
+
+def test_pause_propagates_without_further_input():
+    catalog,path=large_tree()
+    desktop=Desktop(catalog,(1,2))
+    original=desktop.scroll
+    def scroll(*args):
+        if len(desktop.actions)==2:
+            raise ValueError('Mode changed during navigation.')
+        original(*args)
+    desktop.scroll=scroll
+    with pytest.raises(ValueError,match='Mode changed'):
+        Navigator(TreeModel(path),desktop).locate()
+    assert len(desktop.actions)==2
+
+
+def test_physical_motion_from_real_sidebar_crops():
+    pytest.importorskip('PIL')
+    folder=Path(__file__).parent/'fixtures'/'navigation'
+    a=pillow_profile(folder/'real-sidebar-0.png',390)
+    b=pillow_profile(folder/'real-sidebar-1.png',390)
+    assert displacement(a,b)==-90
+    assert displacement(b,a)==90
+    assert displacement(a,a)==0
+
+
+def test_recorded_controller_session_can_replay_offline(tmp_path):
+    from engine_dj_auto_sync.navigation_trace import RecordingAdapter,replay
+    catalog,path=large_tree()
+    desktop=Desktop(catalog,(1,2),hidden=range(5,250,6))
+    recording=RecordingAdapter(desktop,path,tmp_path)
+    assert Navigator(TreeModel(path),recording).locate()[1].raw==256
+    frame,row=replay(recording.directory,lambda message:None)
+    assert row.text==path[-1]['name']
+
+
+def test_windows_worker_line_protocol_uses_real_common_controller(tmp_path):
+    import base64
+    import json
+    import subprocess
+    import sys
+    pytest.importorskip('PIL')
+    root=Path(__file__).resolve().parents[1]
+    path=make_path([(1,'Root',None),(2,'Album',1)],[1,2])
+    image=Path(__file__).parent/'fixtures'/'navigation'/'real-sidebar-0.png'
+    command=[sys.executable,str(root/'src'/'engine_dj_auto_sync'/'windows_navigation.py')]
+    with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as worker:
+        def reply(data):
+            worker.stdin.write(base64.b64encode(json.dumps(data).encode()).decode()+'\n')
+            worker.stdin.flush()
+        reply({'navigation':path})
+        events=[]
+        for line in worker.stdout:
+            request=json.loads(line); events.append(request['op'])
+            if request['op']=='observe':
+                reply(dict(region=[0,0,188,390],image=str(image),token='frame-1',rows=[dict(text='Root',x=20,y=40,point=[40,40]),dict(text='Album',x=35,y=70,point=[80,70])]))
+            elif request['op']=='verify':
+                assert request['token']=='frame-1'; reply(dict(ok=True))
+            elif request['op']=='result':
+                assert request['point']==[80,70] and request['text']=='Album'
+                break
+            elif request['op']!='log':
+                pytest.fail(str(request))
+        assert worker.wait(timeout=5)==0
+    assert events==['observe','verify','log','result']
+
+
+def test_macos_adapter_uses_common_controller_when_database_model_available(monkeypatch):
+    from engine_dj_auto_sync.macos import vision,navigation_adapter
+    catalog=[(1,'Root',None),(2,'Child',1)]
+    desktop=Desktop(catalog,(1,))
+    frame=desktop.observe()
+    region=frame.region
+    raw=[dict(text=r.text,point=r.point,width=(r.point[0]-r.x)*2/region[2],confidence=1) for r in frame.rows]
+    monkeypatch.setattr(navigation_adapter,'qt_profile',lambda *_:frame.profile)
+    calls=[]
+    row,token=vision.expand_to(lambda _: (raw,'snapshot'),lambda v:calls.append(v),
+                              lambda p:pytest.fail('Already visible; no click needed'),region,
+                              make_path(catalog,[1,2]),scroll=lambda *_:pytest.fail('Already visible; no scroll needed'),
+                              image=lambda _:b'fake capture')
+    assert row['text']=='Child' and token=='snapshot' and calls==['snapshot']

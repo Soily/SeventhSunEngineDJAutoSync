@@ -138,3 +138,17 @@ foreach ($scenario in @('success','wrong-original','wrong-replacement','changed-
     }
     Write-Host "PASS: Native custom rename editor - $scenario"
 }
+
+$before=[Drawing.Bitmap]::new(300,400)
+$after=[Drawing.Bitmap]::new(300,400)
+try {
+    $g=[Drawing.Graphics]::FromImage($before)
+    try { $g.Clear([Drawing.Color]::FromArgb(20,20,20)); $g.FillRectangle([Drawing.Brushes]::White,30,40,120,12) } finally { $g.Dispose() }
+    $g=[Drawing.Graphics]::FromImage($after)
+    try { $g.DrawImageUnscaled($before,0,0) } finally { $g.Dispose() }
+    if (![SssAutoDrop]::SameNavigationFrame($before,$after)) { throw 'Identical viewport rejected.' }
+    $g=[Drawing.Graphics]::FromImage($after)
+    try { $g.Clear([Drawing.Color]::FromArgb(20,20,20)); $g.FillRectangle([Drawing.Brushes]::White,30,70,120,12) } finally { $g.Dispose() }
+    if ([SssAutoDrop]::SameNavigationFrame($before,$after)) { throw 'Moved viewport accepted.' }
+} finally { $before.Dispose(); $after.Dispose() }
+Write-Host 'PASS: Native viewport verification distinguishes physical movement from an unchanged frame.'

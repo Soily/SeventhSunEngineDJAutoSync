@@ -42,7 +42,7 @@ try {
     }
     Confirm-Mode
     [SssAutoDrop]::ActivateEngineWindow($processId)
-    $target=Find-HierarchyTarget $processId $script:OcrNavigation $item.limit
+    $target=Find-ModelHierarchyTarget $processId $script:OcrNavigation $item.limit
     $bounds=[SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)
     $point=$target.Point
     $menu=[Drawing.Rectangle]::FromLTRB([Math]::Max($bounds.Left,$point.X-360),[Math]::Max($bounds.Top,$point.Y-420),[Math]::Min($bounds.Right,$point.X+420),[Math]::Min($bounds.Bottom,$point.Y+420))

@@ -1,4 +1,5 @@
 ﻿# Dot-source from Windows PowerShell 5.1 in the interactive desktop.
+$script:NavigationBridgePath=Join-Path (Split-Path -Parent $PSScriptRoot) 'windows_navigation.py'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
@@ -28,8 +29,9 @@ function Resolve-OcrSpacing($rows, $navigation) {
 }
 
 function Confirm-NavigationMode {
+    $expectedMode=if ($script:NavigationProbe) { 'paused' } else { 'automatic' }
     if ($script:NavigationModeFile -and
-        (Get-Content -LiteralPath $script:NavigationModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') {
+        (Get-Content -LiteralPath $script:NavigationModeFile -Raw | ConvertFrom-Json).mode -ne $expectedMode) {
         throw 'Mode changed during playlist navigation.'
     }
 }
@@ -508,4 +510,107 @@ function Find-HierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
     }
     for ($i=$start+1;$i -lt $nodes.Count;$i++) { $row=Find-DirectChild $enginePid $row $nodes[$i-1] $nodes[$i] $limit }
     return $row
+}
+
+# Production hierarchy requests use the shared database/visual controller.
+# The older pure helpers above remain available for standalone development probes.
+function Send-NavigationReply($process,$value) {
+    $json=ConvertTo-Json -InputObject $value -Depth 30 -Compress
+    $process.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+    $process.StandardInput.Flush()
+}
+function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
+    $nodes=@($navigation)
+    if (!$nodes.Count) { throw "Missing navigation path." }
+    if (!$nodes[-1].catalog) { return Find-HierarchyTarget $enginePid $navigation $limit }
+    $script:PlaylistScale=3
+    $python=$env:AUTOSYNC_NAV_PYTHON
+    if (!$python -or !(Test-Path -LiteralPath $python)) { throw 'Navigation controller interpreter unavailable.' }
+    $bridge=$script:NavigationBridgePath
+    $psi=[Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName=$python
+    $psi.Arguments='"'+$bridge+'"'
+    $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true
+    $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true
+    $process=[Diagnostics.Process]::Start($psi)
+    $snapshot=$null; $snapshotRows=@(); $region=$null; $token=$null
+    $snapshotPath=Join-Path ([IO.Path]::GetTempPath()) ('sss-nav-'+[guid]::NewGuid().ToString()+'.png')
+    function Assert-NavigationFrame($request) {
+        Confirm-NavigationMode
+        [SssAutoDrop]::CheckLibrary($enginePid)
+        if ($request.token -cne $token -or !$region.Equals([SssAutoDrop]::PlaylistRegion($enginePid))) {
+            throw 'Navigation frame or sidebar geometry changed.'
+        }
+        $now=[SssAutoDrop]::CaptureRegion($region)
+        try {
+            # The PNG came from the exact OCR capture, not a second screenshot.
+            # Compare pixels before issuing input; do not rely on stale OCR.
+            if (![SssAutoDrop]::SameNavigationFrame($snapshot,$now)) { throw 'Navigation frame changed before input.' }
+        } finally { $now.Dispose() }
+    }
+    try {
+        Send-NavigationReply $process @{navigation=@($navigation)}
+        while ($true) {
+            $line=$process.StandardOutput.ReadLine()
+            if ($null -eq $line) { throw 'Shared navigation controller exited without a result.' }
+            $request=$line | ConvertFrom-Json
+            if ($request.op -eq 'log') { Write-Host ('Navigation: '+$request.message); continue }
+            if ($request.op -eq 'failed') { throw $request.message }
+            if ($request.op -eq 'result') {
+                Assert-NavigationFrame $request
+                $hits=@($snapshotRows | Where-Object { $_.Name -ceq $request.text -and $_.X -eq $request.x -and $_.Y -eq $request.y })
+                if ($hits.Count -ne 1) { throw 'Controller result no longer identifies one observed row.' }
+                return $hits[0]
+            }
+            try {
+                switch ($request.op) {
+                    'observe' {
+                        Confirm-NavigationMode
+                        [SssAutoDrop]::CheckLibrary($enginePid)
+                        $region=[SssAutoDrop]::PlaylistRegion($enginePid)
+                        $snapshotRows=@(Read-OcrRows $enginePid)
+                        if (!$region.Equals([SssAutoDrop]::PlaylistRegion($enginePid))) { throw 'Sidebar geometry changed during OCR.' }
+                        Copy-Item -LiteralPath (Join-Path $project 'playlist-ocr.png') -Destination $snapshotPath -Force
+                        if ($snapshot) { $snapshot.Dispose() }
+                        $loaded=[Drawing.Bitmap]::new($snapshotPath)
+                        try { $snapshot=[Drawing.Bitmap]::new($loaded) } finally { $loaded.Dispose() }
+                        $token=[guid]::NewGuid().ToString()
+                        $rows=@($snapshotRows | ForEach-Object { @{text=$_.Name; x=$_.X; y=$_.Y; point=@($_.Point.X,$_.Point.Y)} })
+                        Send-NavigationReply $process @{token=$token; image=$snapshotPath; region=@($region.X,$region.Y,$region.Width,$region.Height); rows=$rows}
+                    }
+                    'verify' { Assert-NavigationFrame $request; Send-NavigationReply $process @{ok=$true} }
+                    'scroll' {
+                        Assert-NavigationFrame $request
+                        $p=[Drawing.Point]::new([int]($region.Left+$region.Width/2),[int]($region.Top+$region.Height/2))
+                        [SssAutoDrop]::ScrollTree($enginePid,$p,(-120*[int]$request.direction*[int]$request.notches))
+                        Send-NavigationReply $process @{ok=$true}
+                    }
+                    'expand' {
+                        Assert-NavigationFrame $request
+                        $p=[Drawing.Point]::new([int]$request.point[0],[int]$request.point[1])
+                        [SssAutoDrop]::ExpandTreeRow($enginePid,$p)
+                        Send-NavigationReply $process @{ok=$true}
+                    }
+                    'confirm' {
+                        Assert-NavigationFrame $request
+                        $p=[Drawing.Point]::new([int]$request.point[0],[int]$request.point[1])
+                        [SssAutoDrop]::LibraryClick($enginePid,$p,$false)
+                        Start-Sleep -Milliseconds 400
+                        $bounds=[SssAutoDrop]::ClientArea((Get-Process -Id $enginePid).MainWindowHandle)
+                        $footer=[Drawing.Rectangle]::FromLTRB($bounds.Left,$bounds.Bottom-50,$bounds.Right,$bounds.Bottom)
+                        $pattern='^'+[regex]::Escape([string]$request.name)+'\s*\(\s*[\d,]+\s+Tracks?\b'
+                        $matches=@(Read-RegionLabels $enginePid $footer | Where-Object { $_.Raw -match $pattern })
+                        Send-NavigationReply $process @{matched=($matches.Count -eq 1)}
+                    }
+                    default { throw 'Unknown navigation adapter command.' }
+                }
+            } catch { Send-NavigationReply $process @{error=$_.Exception.Message} }
+        }
+    } finally {
+        if ($snapshot) { $snapshot.Dispose() }
+        $process.StandardInput.Close()
+        if (!$process.WaitForExit(2000)) { $process.Kill(); $process.WaitForExit() }
+        $process.Dispose()
+        Remove-Item -LiteralPath $snapshotPath -Force -ErrorAction SilentlyContinue
+    }
 }

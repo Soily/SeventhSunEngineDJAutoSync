@@ -1,0 +1,470 @@
+"""Shared, closed-loop navigation of Engine DJ's known playlist tree.
+
+OCR is a localization observation, not the scroll sensor or the database.
+Only the platform adapter may issue input. All positions are frame-relative
+observations and must be revalidated by that adapter before use.
+"""
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from hashlib import sha256
+from statistics import median
+import re
+import unicodedata
+
+
+class StaleFrame(ValueError):
+    """The native adapter observed a repaint before input; re-localize."""
+
+
+def label(text):
+    return ' '.join(unicodedata.normalize('NFC', text).strip().casefold().split())
+
+
+def compact(text):
+    return ''.join(label(text).split())
+
+
+@dataclass(frozen=True)
+class Row:
+    text: str
+    x: float  # left edge, not the center of the caption
+    y: float
+    point: tuple
+    confidence: float = 1.0
+    raw: object = None
+
+
+@dataclass(frozen=True)
+class Frame:
+    rows: tuple
+    profile: tuple  # one horizontal grayscale signature per logical pixel row
+    region: tuple
+    token: object = None
+
+    @property
+    def fingerprint(self):
+        return sha256(b''.join(self.profile)).digest()
+
+
+def pillow_profile(path, height):
+    """The Windows adapter already captures a lossless PNG for OCR."""
+    from PIL import Image
+    with Image.open(path) as image:
+        image = image.convert('L').resize((96, height), Image.Resampling.BOX)
+        raw = image.tobytes()
+    return tuple(raw[i:i+96] for i in range(0, len(raw), 96))
+
+
+def qt_profile(data, height):
+    """Retina captures are converted to the same logical pixel coordinates."""
+    from PySide6.QtGui import QImage
+    image = QImage.fromData(data)
+    if image.isNull():
+        raise ValueError('Navigation capture unavailable.')
+    image = image.scaled(96, height).convertToFormat(QImage.Format.Format_Grayscale8)
+    raw = bytes(image.constBits())
+    stride = image.bytesPerLine()
+    return tuple(raw[i*stride:i*stride+96] for i in range(height))
+
+
+def displacement(before, after):
+    """Signed physical image translation, independent of all OCR captions.
+
+    Unique, informative scanlines vote for a translation. Repeated background
+    and fixed headers cannot supply a moving anchor. Unknown is not stationary.
+    """
+    if len(before) != len(after) or not before:
+        return None
+    if before == after:
+        return 0
+    # Ignore uniform backgrounds, separators and repeated patterns.
+    a = Counter(before); b = Counter(after)
+    positions = {line: i for i, line in enumerate(after) if b[line] == 1}
+    votes = Counter(positions[line] - i for i, line in enumerate(before)
+                    if a[line] == 1 and line in positions and max(line)-min(line) >= 18)
+    if not votes:
+        return None
+    moving = [(delta, count) for delta, count in votes.items() if abs(delta) > 2]
+    if moving:
+        moving.sort(key=lambda pair: pair[1], reverse=True)
+        delta, count = moving[0]
+        if count >= 5 and (len(moving) == 1 or count >= 2*moving[1][1]):
+            return delta
+    # Small changes to selection/hover are not a physical scroll.
+    changed = sum(a != b for a, b in zip(before, after))
+    if changed <= max(2, len(before)//100) and votes.get(0, 0) >= 5:
+        return 0
+    return None
+
+
+class TreeModel:
+    def __init__(self, path):
+        self.path = tuple(path)
+        if not self.path or not self.path[-1].get('catalog'):
+            raise ValueError('Missing database playlist model.')
+        self.tree = {i: (name, parent) for i, name, parent in self.path[-1]['catalog']}
+        self.names = defaultdict(set)
+        self.compact_names = defaultdict(set)
+        self.children = defaultdict(set)
+        for i, (name, parent) in self.tree.items():
+            self.names[label(name)].add(i)
+            self.compact_names[compact(name)].add(i)
+            self.children[parent].add(i)
+        for n in self.path:
+            if self.tree.get(n['id'], (None,))[0] != n['name']:
+                raise ValueError('Database navigation path changed.')
+        for a,b in zip(self.path, self.path[1:]):
+            if self.tree[b['id']][1] != a['id']:
+                raise ValueError('Invalid database navigation chain.')
+
+    def ids(self, row):
+        if row.confidence < .9:
+            return set()
+        exact = self.names.get(label(row.text), set())
+        if exact:
+            return exact
+        candidates = self.compact_names.get(compact(row.text), set())
+        return candidates if len(candidates) == 1 else set()
+
+    def descendants(self, parent):
+        seen, todo = set(), [parent]
+        while todo:
+            i = todo.pop()
+            if i in seen:
+                raise ValueError('Cycle in database playlist model.')
+            seen.add(i); todo.extend(self.children[i])
+        return seen
+
+    def unique(self, frame, node):
+        if not node.get('unique'):
+            return None
+        hits = [r for r in frame.rows if self.ids(r) == {node['id']}]
+        if len(hits) > 1:
+            raise ValueError(f'Ambiguous visible playlist: {node["name"]}')
+        return hits[0] if hits else None
+
+    def anchors(self, frame, parent_id, parent_row=None):
+        possible = [(row, next(iter(ids))) for row in frame.rows
+                    if len(ids := self.ids(row)) == 1]
+        counts = Counter(i for _,i in possible)
+        result = [(row,i) for row,i in possible if counts[i] == 1]
+        if parent_row is not None:
+            result = [(r,i) for r,i in result if r != parent_row]
+            result.append((parent_row,parent_id))
+        return sorted(result, key=lambda a:a[0].y)
+
+    def scoped(self, frame, parent, child, parent_row, depth):
+        """Localize a nonunique caption with database ancestry and visual depth.
+
+        Unrecognized/outdented OCR lines do not terminate the search. Only
+        actual DB anchors supply branch membership. For a duplicate caption,
+        demand local scope evidence before authorizing a click.
+        """
+        pid, cid = parent['id'], child['id']
+        inside = self.descendants(pid)
+        anchors = self.anchors(frame,pid,parent_row)
+        direct = [r.x for r,i in anchors if i in self.children[pid]
+                  and (parent_row is None or r.x > parent_row.x+4)]
+        if direct:
+            middle=median(direct)
+            coherent=[x for x in direct if abs(x-middle)<=4]
+            if len(coherent)*2>=len(direct) and (depth is None or abs(middle-depth)<=8):
+                depth=median(coherent)
+        gaps = [b.y-a.y for a,b in zip(frame.rows,frame.rows[1:]) if b.y>a.y]
+        pitch = median(gaps) if gaps else 0
+        hits = []
+        for row in frame.rows:
+            if cid not in self.ids(row):
+                continue
+            if parent_row is not None and row.y <= parent_row.y:
+                continue
+            # A globally unique title is a direct DB identity, not a guessed
+            # row indentation. Still respect an explicitly scoped request.
+            if child.get('unique') and self.ids(row) == {cid}:
+                hits.append(row); continue
+            before = [(r,i) for r,i in anchors if r.y < row.y]
+            after = [(r,i) for r,i in anchors if r.y > row.y]
+            prev = before[-1] if before else None
+            nxt = after[0] if after else None
+            if not ((prev and prev[1] in inside) or (nxt and nxt[1] in inside)):
+                continue
+            # Two anchors inside the same DB subtree bracket the candidate.
+            # At either edge require an immediately adjacent verified row.
+            bracketed = prev and nxt and prev[1] in inside and nxt[1] in inside
+            siblings = self.children[pid] | {pid}
+            adjacent = pitch and prev and prev[1] in siblings and row.y-prev[0].y <= pitch*1.45
+            if not (bracketed or adjacent):
+                continue
+            if depth is None:
+                if parent_row is None or not pitch or row.y-parent_row.y > pitch*1.45 or row.x <= parent_row.x+4:
+                    continue
+            elif abs(row.x-depth)>5:
+                continue
+            # A possible competing database identity at this same parent is
+            # not a legitimate target (the planner normally rejects it too).
+            if self.ids(row) & self.children[pid] != {cid}:
+                continue
+            hits.append(row)
+        if len(hits)>1:
+            raise ValueError(f'Ambiguous visible child: {child["name"]}')
+        return (hits[0] if hits else None),depth
+
+    def abbreviated(self, frame, node):
+        """Only a unique catalog match is a candidate; require independent selection proof."""
+        if not node.get('unique'):
+            return None
+        hits=[]
+        for row in frame.rows:
+            if compact(row.text)==compact(node['name']) and self.compact_names[compact(row.text)]=={node['id']}:
+                hits.append(row); continue
+            parts=re.split(r'…|\.{3,}',compact(row.text))
+            if len(parts)!=2 or not all(parts):
+                continue
+            prefix,suffix=parts
+            possible={i for i,(name,_) in self.tree.items()
+                      if compact(name).startswith(prefix) and compact(name).endswith(suffix)}
+            if possible=={node['id']}:
+                hits.append(row)
+        return hits[0] if len(hits)==1 else None
+
+
+class Navigator:
+    """One state machine, one native adapter per OS.
+
+    adapter.observe() -> Frame; adapter.scroll(frame, direction, notches);
+    adapter.expand(frame,row); adapter.verify(frame). Optional confirm() for
+    a clipped leaf. No timer-based restarts and no OCR-based end-of-branch.
+    """
+    def __init__(self, model, adapter, report=lambda message: None):
+        self.model, self.adapter, self.report = model, adapter, report
+        self.notches=1
+        self.probed=set()
+        self.coverage_uncertain=False
+        self.stale=set()
+
+    def _visible(self, frame):
+        for index in range(len(self.model.path)-1,-1,-1):
+            row=self.model.unique(frame,self.model.path[index])
+            if row is not None:
+                return index,row
+        return None
+
+    def _try_clipped_leaf(self,frame,parent_row=None):
+        leaf=self.model.path[-1]
+        confirm=getattr(self.adapter,'confirm',None)
+        if confirm is None or not leaf.get('unique'):
+            return frame,None
+        candidate=self.model.abbreviated(frame,leaf)
+        if candidate is None and parent_row is not None:
+            # For a badly read clipped name, rank non-destructive selection
+            # candidates only in the proven branch. The footer, never the
+            # similarity score, is what can authorize a leaf result.
+            parent=self.model.path[-2]
+            anchors=self.model.anchors(frame,parent['id'],parent_row)
+            inside=self.model.descendants(parent['id'])
+            stop=next((r.y for r,i in anchors if r.y>parent_row.y and i not in inside),float('inf'))
+            candidates=[r for r in frame.rows if parent_row.y<r.y<stop and r.x>parent_row.x+4
+                        and not self.model.ids(r)]
+            ranked=[(SequenceMatcher(None,compact(r.text),compact(leaf['name'])).ratio(),r) for r in candidates]
+            ranked.sort(key=lambda item:item[0],reverse=True)
+            if ranked and ranked[0][0]>=.5:
+                candidate=ranked[0][1]
+        if candidate is None:
+            return frame,None
+        key=(frame.fingerprint,candidate.text,candidate.y)
+        if key in self.probed:
+            return frame,None
+        self.probed.add(key)
+        fresh,hit=confirm(frame,candidate,leaf['name'])
+        return fresh,hit
+
+    def _step(self, frame, direction, single=False):
+        used=1 if single else self.notches
+        try:
+            self.adapter.verify(frame)
+            self.adapter.scroll(frame,direction,used)
+        except StaleFrame:
+            self.report('Reobserve changed frame before scrolling; direction unchanged.')
+            return self.adapter.observe(),False
+        new=self.adapter.observe()
+        if frame.region!=new.region:
+            raise StaleFrame('Playlist viewport resized during navigation.')
+        shift=displacement(frame.profile,new.profile)
+        if shift==0:
+            # The first capture can be a stale paint. Reobserve, then send one
+            # physical step. Only a second stationary view establishes an end.
+            new=self.adapter.observe()
+            shift=displacement(frame.profile,new.profile)
+            if shift==0:
+                try:
+                    self.adapter.verify(new)
+                    self.adapter.scroll(new,direction,1)
+                except StaleFrame:
+                    return self.adapter.observe(),False
+                new=self.adapter.observe(); shift=displacement(frame.profile,new.profile)
+                if shift==0:
+                    new=self.adapter.observe(); shift=displacement(frame.profile,new.profile)
+                used=1
+        if frame.region!=new.region:
+            raise StaleFrame('Playlist viewport resized during navigation.')
+        if shift==0:
+            self.notches=1
+            self.report('Physical scroll endpoint confirmed.')
+            return new,True
+        # Unknown displacement is not an endpoint or a reason to reverse.
+        # Learn speed only from measured movement in the intended direction.
+        self.notches=1
+        if shift is not None and shift*direction<0:
+            height=frame.region[3]
+            # Ramp only from measured displacement to preserve overlap and
+            # avoid a large jump after a short partial wheel movement.
+            self.notches=max(1,min(used*2,int(height*.5*used/abs(shift))))
+        elif used>1:
+            self.coverage_uncertain=True
+        self.report(f'Scroll direction={direction:+d}, steps={used}, pixels={shift}, next={self.notches}.')
+        return new,False
+
+    def _pages(self,frame,direction,single=False):
+        self.notches=1
+        seen={frame.fingerprint}
+        while True:
+            frame,ended=self._step(frame,direction,single)
+            # Check even a repeated/last view before deciding there is no progress.
+            yield frame
+            if ended:
+                return
+            if frame.fingerprint in seen:
+                self.report('Repeated physical viewport; search made no further progress.')
+                return
+            seen.add(frame.fingerprint)
+
+    def _finish(self,frame,row):
+        self.adapter.verify(frame)
+        self.report(f'Localized database playlist ID {self.model.path[-1]["id"]}.')
+        return frame,row
+
+    def _parent_row(self,frame,parent,previous_frame=None,previous_row=None):
+        row=self.model.unique(frame,parent)
+        if row is not None or previous_row is None or previous_frame is None:
+            return row
+        shift=displacement(previous_frame.profile,frame.profile)
+        y=previous_row.y+(shift if shift is not None else 0)
+        matches=[r for r in frame.rows if parent['id'] in self.model.ids(r)
+                 and abs(r.y-y)<=4 and abs(r.x-previous_row.x)<=5]
+        # The previous verified parent may remain on screen after expansion.
+        # For a duplicate name never reacquire it from an unknown scroll jump.
+        return matches[0] if len(matches)==1 and shift is not None else None
+
+    def _collection(self,frame):
+        rows=[r for r in frame.rows if re.fullmatch(r'(?:v )?collection(?:\s*\+)?',label(r.text)) and r.confidence>=.9]
+        if len(rows)==1:
+            return rows[0]
+        return None
+
+    def locate(self):
+        # A repaint is not a permanent failure. Restart localization from the
+        # current viewport, not from the top of the tree or a new NAS scan.
+        while True:
+            frame=self.adapter.observe()
+            try:
+                return self._locate(frame)
+            except StaleFrame as error:
+                if frame.fingerprint in self.stale:
+                    raise ValueError(f'Navigation view repeatedly changes before input: {error}') from error
+                self.stale.add(frame.fingerprint)
+                self.report('Re-localizing current viewport after repaint.')
+
+    def _locate(self,frame):
+        path=self.model.path
+        found=self._visible(frame)
+        if found is None:
+            frame,hit=self._try_clipped_leaf(frame)
+            if hit is not None:
+                return self._finish(frame,hit)
+        if found is None:
+            # Seek an existing path anchor, not every ancestor separately.
+            # Collection itself may be collapsed; expand it with Right once.
+            collection=self._collection(frame)
+            if collection is not None and not any(self.model.ids(r) for r in frame.rows):
+                self.adapter.verify(frame); self.adapter.expand(frame,collection)
+                frame=self.adapter.observe(); found=self._visible(frame)
+        if found is None:
+            expanded_collection=False
+            for direction in (-1,1):
+                self.report('Seek database path anchor '+('up' if direction<0 else 'down')+'.')
+                for frame in self._pages(frame,direction):
+                    found=self._visible(frame)
+                    if found is not None:
+                        break
+                    frame,hit=self._try_clipped_leaf(frame)
+                    if hit is not None:
+                        return self._finish(frame,hit)
+                    collection=self._collection(frame)
+                    if collection is not None and not expanded_collection and not any(self.model.ids(r) for r in frame.rows):
+                        self.adapter.verify(frame); self.adapter.expand(frame,collection)
+                        frame=self.adapter.observe(); found=self._visible(frame)
+                        expanded_collection=True
+                        if found is not None:
+                            break
+                if found is not None:
+                    break
+        if found is None:
+            raise ValueError('No database path anchor localized in the visible playlist tree.')
+        index,row=found
+        while index<len(path)-1:
+            parent,child=path[index:index+2]
+            self.report(f'Seek child {child["name"]!r} of database playlist ID {parent["id"]}.')
+            hit,depth=self.model.scoped(frame,parent,child,row,None)
+            deepest=self._visible(frame)
+            if deepest is not None and deepest[0]>index:
+                index,row=deepest; continue
+            if hit is None and index==len(path)-2:
+                previous=frame
+                frame,hit=self._try_clipped_leaf(frame,row)
+                if hit is not None:
+                    return self._finish(frame,hit)
+                if frame.token != previous.token:
+                    row=self._parent_row(frame,parent,previous,row)
+            if hit is None and row is not None:
+                # Right-arrow is idempotent expansion (not a disclosure toggle).
+                # Do not expand an already observed subtree merely because the
+                # particular child is not visible yet.
+                anchors=self.model.anchors(frame,parent['id'],row)
+                inside=self.model.descendants(parent['id'])-{parent['id']}
+                if not any(i in inside and r.y>row.y for r,i in anchors):
+                    self.adapter.verify(frame)
+                    self.adapter.expand(frame,row)
+                    previous,previous_row=frame,row
+                    frame=self.adapter.observe()
+                    row=self._parent_row(frame,parent,previous,previous_row)
+                    hit,depth=self.model.scoped(frame,parent,child,row,depth)
+            if hit is not None:
+                index+=1; row=hit; continue
+            self.coverage_uncertain=False
+            # A full forward pass is not interrupted by an unknown OCR row.
+            # Only if physical coverage was uncertain after a larger wheel
+            # step, make one single-step pass back from the actual endpoint.
+            directions=[(1,False)]
+            while directions:
+                direction,single=directions.pop(0)
+                for frame in self._pages(frame,direction,single):
+                    deepest=self._visible(frame)
+                    if deepest is not None and deepest[0]>index:
+                        index,row=deepest; hit=row; break
+                    parent_row=self.model.unique(frame,parent)
+                    hit,depth=self.model.scoped(frame,parent,child,parent_row,depth)
+                    if hit is not None:
+                        index+=1; row=hit; break
+                    if index==len(path)-2:
+                        frame,clipped=self._try_clipped_leaf(frame,parent_row)
+                        if clipped is not None:
+                            return self._finish(frame,clipped)
+                if hit is not None:
+                    break
+                if self.coverage_uncertain and not single:
+                    self.report('Coverage uncertain after measured pages; one single-step return pass from endpoint.')
+                    directions.append((-1,True))
+            if hit is None:
+                raise ValueError(f'Physical scroll pass completed without localizing {child["name"]!r}.')
+        return self._finish(frame,row)

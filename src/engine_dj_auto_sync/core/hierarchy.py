@@ -271,6 +271,11 @@ class Hierarchy:
                                              if self.title_counts[self.tree[i][0].casefold()]==1]})
             pid=parent
         result = list(reversed(chain))
+        if result:
+            # Immutable database observations shared by both native navigators.
+            if not hasattr(self, "navigation_catalog"):
+                self.navigation_catalog = [[i, name, parent] for i,(name,parent) in sorted(self.tree.items())]
+            result[-1]["catalog"] = self.navigation_catalog
         self.navigation_cache[key] = result
         return result
 

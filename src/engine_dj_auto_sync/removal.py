@@ -12,7 +12,7 @@ import time
 
 from .core.config import source_databases
 from .core.engine_library import EngineLibraryReader
-from .engine_import import batch_lock
+from .engine_import import batch_lock, native_worker_environment
 from .core.hierarchy import within
 from .core.path_mapper import PosixPathMapper
 
@@ -263,7 +263,7 @@ def guarded_cleanup(command, batch, row, flags, *, group_validator=None, timeout
         command = command + ['-Guard', directory]
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr, \
                 subprocess.Popen(command, stdout=stdout, stderr=stderr,
-                                 creationflags=flags) as process:
+                                 creationflags=flags, env=native_worker_environment()) as process:
             # Folder/playlist navigation may need to traverse a large tree.
             # Its own finite search and stage-specific guards still apply.
             deadline = None if timeout is None else time.monotonic() + timeout
