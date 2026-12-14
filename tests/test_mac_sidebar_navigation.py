@@ -7,8 +7,8 @@ REGION = (0, 300, 265, 580)
 
 
 def row(name, left, y, width=80, **kwargs):
-    return dict(text=name, point=(left + width / 2, y), width=width / REGION[2],
-                confidence=1, **kwargs)
+    return dict(dict(text=name, point=(left + width / 2, y), width=width / REGION[2],
+                     confidence=1), **kwargs)
 
 
 def node(name, children=(), unique=True):
@@ -48,26 +48,69 @@ CLIPPED = row('Bibi & Tin...II Verhext', 89, 458, 144)
 ALBUM_NAV = [node('Mirror', ('House', 'Techno', ALBUM)), node(ALBUM)]
 
 
-@pytest.mark.parametrize('caption', ['Bibi & Tin...II Verhext', 'Bibi & Tin…ll Verhext'])
+@pytest.mark.parametrize('caption', ['Bibi & Tin...II Verhext', 'Bibi & Tin…ll Verhext',
+                                     'Bibi & Tln... Verhext', 'Bibi & Tin Voll Verhex'])
 def test_clipped_leaf_in_verified_branch(monkeypatch, caption):
-    clipped = dict(CLIPPED, text=caption)
+    clipped = dict(CLIPPED, text=caption, confidence=.7)
     frames = [[COLLECTION, STEMS, ROOT, HOUSE, TECHNO, clipped]]
-    assert run(monkeypatch, frames, ALBUM_NAV, allow_truncated_leaf=True) == ((clipped, 1), [])
+    assert run(monkeypatch, frames*2, ALBUM_NAV, confirm_selection=lambda: True) == ((clipped, 2), [clipped['point']])
     with pytest.raises(ValueError, match='already open'):
         run(monkeypatch, frames, ALBUM_NAV)
 
 
-@pytest.mark.parametrize('extra,nav,message', [
-    ([row('Other branch', 80, 445), CLIPPED], ALBUM_NAV, 'already open'),
-    ([CLIPPED, dict(CLIPPED, point=(161, 485))], ALBUM_NAV, 'Ambiguous clipped'),
-    ([dict(CLIPPED, confidence=.89)], ALBUM_NAV, 'Ambiguous clipped'),
-    ([CLIPPED], [node('Mirror', ('House', ALBUM, 'Bibi & Tina II - Voll Verhext')), node(ALBUM)],
-     'Ambiguous clipped'),
-])
-def test_clipped_leaf_must_be_unambiguous_and_in_branch(monkeypatch, extra, nav, message):
-    with pytest.raises(ValueError, match=message):
-        run(monkeypatch, [[COLLECTION, STEMS, ROOT, HOUSE, TECHNO, *extra]], nav,
-            allow_truncated_leaf=True)
+@pytest.mark.parametrize('caption', ['Gladiator,...n Picture)', 'Gladiator, ... n Picture)',
+                                     'Gladiator;…n Plcture)', 'Gladiator n Picture)'])
+def test_normalized_long_title_with_arbitrary_ocr(monkeypatch, caption):
+    name = 'Gladiator, Music From The Motion Picture)'
+    nav = [node('Mirror', ('House', 'Techno', name)), node(name)]
+    clipped = row(caption, 89, 458, 144, confidence=.6)
+    frame = [COLLECTION, STEMS, ROOT, HOUSE, TECHNO, clipped]
+    result, calls = run(monkeypatch, [frame, frame], nav, confirm_selection=lambda: True)
+    assert result == (clipped, 2) and calls == [clipped['point']]
+
+
+def test_similar_siblings_require_independent_confirmation(monkeypatch):
+    first = row('Bibi & Tin…ll Verhext', 89, 458, 144)
+    second = dict(first, point=(161, 485))
+    nav = [node('Mirror', (ALBUM, 'Bibi & Tina II - Voll Verhext')), node(ALBUM)]
+    frame = [COLLECTION, STEMS, ROOT, first, second]
+    answers = iter([False, True])
+    result, calls = run(monkeypatch, [frame]*3, nav, confirm_selection=lambda: next(answers))
+    assert result == (second, 3) and calls == [first['point'], second['point']]
+
+
+def test_wrong_branch_never_probed(monkeypatch):
+    frame = [COLLECTION, STEMS, ROOT, HOUSE, TECHNO, row('Other branch', 80, 445), CLIPPED]
+    confirmations = []
+    with pytest.raises(ValueError, match='Cannot confirm active playlist'):
+        run(monkeypatch, [frame]*3, ALBUM_NAV,
+            confirm_selection=lambda: confirmations.append(True) and False)
+    assert len(confirmations) == 2
+
+
+def test_low_confidence_exact_candidate_uses_active_title(monkeypatch):
+    candidate = dict(TECHNO, confidence=.4)
+    frame = [COLLECTION, STEMS, ROOT, HOUSE, candidate]
+    assert run(monkeypatch, [frame]*2, NAV, confirm_selection=lambda: True) == ((candidate, 2), [candidate['point']])
+
+
+def test_navigation_recaptures_changed_frame(monkeypatch):
+    seen = []
+    def verify(view):
+        seen.append(view)
+        if view == 1:
+            raise vision.SidebarFrameChanged('repaint')
+    frame = [COLLECTION, STEMS, ROOT, HOUSE, TECHNO]
+    assert run(monkeypatch, [frame, frame], verify=verify) == ((TECHNO, 2), [])
+    assert seen == [1, 2]
+
+
+def test_navigation_guard_stops_before_probe(monkeypatch):
+    def guard():
+        raise ValueError('external input')
+    frame = [COLLECTION, STEMS, ROOT, HOUSE, TECHNO, CLIPPED]
+    with pytest.raises(ValueError, match='external input'):
+        run(monkeypatch, [frame], ALBUM_NAV, confirm_selection=lambda: True, guard=guard)
 
 
 def test_multiple_levels_and_collection_collapsed(monkeypatch):

@@ -15,7 +15,7 @@ from ..core.config import source_databases
 from ..engine_import import batch_lock
 from ..core.nas_scanner import MusicScanner
 from ..removal import absent, unreferenced, check_source, move_plan, search_target, validate_cleanup, validate_direct_move, replacement_intact
-from .vision import activate_engine, capture, expand_to, label_key, recognize, window
+from .vision import SidebarFrameChanged, activate_engine, capture, expand_to, label_key, recognize, window
 
 COMMAND = 'Remove from Collection'
 PLAYLIST_COMMAND = 'Remove from Playlist'
@@ -465,7 +465,7 @@ class Screen:
                     except Exception as exc:
                         # Diagnostics must not change the original rejection.
                         detail = f'pixel diagnostic unavailable ({type(exc).__name__})'
-                raise ValueError(f'Engine DJ view changed: capture checksum mismatch; '
+                raise SidebarFrameChanged(f'Engine DJ view changed: capture checksum mismatch; '
                                  f'region={region}; {detail}.')
 
 

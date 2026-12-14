@@ -1,11 +1,16 @@
 """Vision recognition of a visible, unique Engine DJ playlist."""
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
+from difflib import SequenceMatcher
+
+
+class SidebarFrameChanged(ValueError):
+    """The same window rendered a different frame before a navigation click."""
 
 
 def label_key(text):
@@ -33,22 +38,64 @@ def sidebar_key(text):
     return 'collection' if value == 'v collection' else value
 
 
-def truncated_playlist_matches(caption, names):
-    parts = re.split(r'\.{3}|…', sidebar_key(caption))
-    if len(parts) != 2 or not all(part.strip() for part in parts):
-        return []
-    # Vision can read the two lowercase Ls in a clipped caption as capital Is.
-    prefix, suffix = (part.replace('i', 'l') for part in parts)
-    matches = []
-    for name in names:
-        key = sidebar_key(name).replace('i', 'l')
-        if len(key) > len(prefix) + len(suffix) and key.startswith(prefix) and key.endswith(suffix):
-            matches.append(name)
-    return matches
+def compact_caption(text):
+    """OCR may omit spaces next to punctuation and the truncation marker."""
+    return ''.join(unicodedata.normalize('NFC', sidebar_key(text)).split())
 
 
-def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=False):
-    """Reveal a verified, unique destination without selecting a track.
+def probe_playlist_rows(read, verify, click, region, rows, view, candidates, name, confirm, guard):
+    """Select visible candidates without changing the library; confirm the full
+    selected title independently. Never reuse coordinates after a UI change.
+    """
+    attempted = []
+    # The initial visible rows bound the search. No repeated blind clicks.
+    budget = len(candidates(rows))
+    for _ in range(budget):
+        available = [r for r in candidates(rows)
+                     if not any(abs(r['point'][1] - y) <= 5 for y in attempted)]
+        if not available:
+            break
+        def rank(row):
+            # Similarity only orders non-destructive probes, never authorizes
+            # an operation. Unrecognized or low-confidence text can still work.
+            return SequenceMatcher(None, compact_caption(row['text']), compact_caption(name)).ratio()
+        row = max(available, key=rank)
+        point = row['point']
+        guard()
+        verify(view)
+        click(point)
+        attempted.append(point[1])
+        time.sleep(.25)
+        guard()
+        confirmed = confirm()
+        rows, view = read(region)
+        if confirmed:
+            # A selected row can change color and OCR geometry. Reacquire its
+            # current position rather than using the previous frame checksum.
+            current = [r for r in candidates(rows) if abs(r['point'][1] - point[1]) <= 5]
+            if len(current) != 1:
+                raise ValueError(f'Confirmed playlist {name!r} moved during selection.')
+            guard()
+            verify(view)
+            return current[0], view
+    return None
+
+
+def expand_to(read, verify, click, region, navigation, *, confirm_selection=None, guard=lambda: None):
+    # A hover/selection repaint is not a permanent navigation failure. Start
+    # recognition again, never click using coordinates from a rejected frame.
+    for attempt in range(3):
+        try:
+            return _expand_to(read, verify, click, region, navigation,
+                              confirm_selection=confirm_selection, guard=guard)
+        except SidebarFrameChanged:
+            if attempt == 2:
+                raise
+            guard()
+
+
+def _expand_to(read, verify, click, region, navigation, *, confirm_selection, guard):
+    """Reveal a verified, unique destination; optionally probe playlist rows.
 
     Use fresh OCR coordinates for each disclosure click. Only known ancestors
     may be expanded; never repeatedly toggle an unverified or open branch.
@@ -69,6 +116,8 @@ def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=F
             return None
         hits = [r for r in rows if sidebar_key(r['text']) == sidebar_key(node['name'])]
         if len(hits) > 1 or (hits and hits[0]['confidence'] < .9):
+            if node is leaf and confirm_selection is not None:
+                return None
             raise ValueError(f'Ambiguous visible playlist: {node["name"]}')
         return hits[0] if hits else None
 
@@ -77,12 +126,12 @@ def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=F
             raise ValueError('Missing playlist disclosure geometry.')
         return row['point'][0] - row['width'] * region[2] / 2
 
-    def branch_rows(parent):
+    def branch_rows(parent, frame):
         edge = left(parent)
-        below = sorted((r for r in rows if r['point'][1] > parent['point'][1]),
+        below = sorted((r for r in frame if r['point'][1] > parent['point'][1]),
                        key=lambda r: r['point'][1])
         for row in below:
-            if 'width' not in row:
+            if not 0 < row.get('width', 0) <= 1:
                 continue
             if left(row) <= edge + 4:
                 break
@@ -96,26 +145,31 @@ def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=F
         if target is not None:
             if target['point'][1] <= collection['point'][1]:
                 raise ValueError('Destination not visible under Collection.')
+            guard()
             verify(view)
             return target, view
-        # Folder removal verifies the full name and track count after selecting
-        # this candidate. Require a visible real parent with known DB children.
-        if allow_truncated_leaf and len(navigation) > 1:
-            parent_node = navigation[-2]
+        # A clipped or misread caption is not a missing playlist. The parent
+        # and database children establish the search scope. For native edits
+        # use the independently verified active playlist rather than requiring
+        # perfect OCR on the abbreviated sidebar text.
+        if confirm_selection is not None:
+            parent_node = chain[-2]
             parent = find(parent_node)
-            if parent is not None and parent['point'][1] > collection['point'][1]:
-                candidates = []
-                for row in branch_rows(parent):
-                    matches = truncated_playlist_matches(row['text'], parent_node.get('children', []))
-                    if leaf['name'] in matches:
-                        if matches != [leaf['name']] or row['confidence'] < .9:
-                            raise ValueError(f'Ambiguous clipped playlist: {leaf["name"]}')
-                        candidates.append(row)
-                if len(candidates) > 1:
-                    raise ValueError(f'Ambiguous clipped playlist: {leaf["name"]}')
-                if candidates:
-                    verify(view)
-                    return candidates[0], view
+            if parent is not None and parent['point'][1] >= collection['point'][1]:
+                def visible_children(frame):
+                    parents = [r for r in frame if sidebar_key(r['text']) == sidebar_key(parent_node['name'])
+                               and r['confidence'] >= .9]
+                    if len(parents) != 1:
+                        raise ValueError('Playlist parent changed during selection.')
+                    return [r for r in branch_rows(parents[0], frame)
+                            if sidebar_key(r['text']) not in ('collection', 'stems', 'engine library')]
+                if visible_children(rows):
+                    selected = probe_playlist_rows(read, verify, click, region, rows, view,
+                                                   visible_children, leaf['name'], confirm_selection, guard)
+                    if selected is not None:
+                        return selected
+                    raise ValueError(f'Cannot confirm active playlist {leaf["name"]!r} in visible branch; '
+                                     f'captions: {[r["text"] for r in visible_children(rows)]}')
         # Start at the deepest visible globally unique ancestor. A unique
         # destination can be verified without guessing among identical names.
         for i in range(len(chain)-2, -1, -1):
@@ -131,7 +185,7 @@ def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=F
         # collapse it just because the desired child is outside the viewport.
         children = {sidebar_key(name) for name in node.get('children', [])}
         edge = left(parent)
-        for r in branch_rows(parent):
+        for r in branch_rows(parent, rows):
             if sidebar_key(r['text']) in children:
                 raise ValueError(f'Playlist branch {node["name"]} already open; destination not visible.')
         # Vision may include the triangle in its bounding box. Otherwise the
@@ -142,6 +196,7 @@ def expand_to(read, verify, click, region, navigation, *, allow_truncated_leaf=F
         x,y,w,h = region
         if not (x <= point[0] < x+w and y <= point[1] < y+h):
             raise ValueError('Disclosure outside Engine DJ sidebar.')
+        guard()
         verify(view)
         click(point)
         expanded.add(i)

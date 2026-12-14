@@ -17,13 +17,18 @@ def footer_region(screen):
     return (screen.x + screen.width//2-300, screen.y+screen.height-48, 600, 48)
 
 
-def verify_footer(screen, name, count):
+class ActivePlaylistMismatch(ValueError):
+    """The active full playlist title or count does not match the candidate."""
+
+
+def verify_footer(screen, name, count=None):
     rows, view = screen.read(footer_region(screen))
     pattern = re.compile(re.escape(name) + r'\s*\(\s*([\d,]+)\s+Tracks?\b', re.I)
     hits = [(r, pattern.match(r['text'].strip())) for r in rows]
     hits = [(r,m) for r,m in hits if m]
-    if len(hits) != 1 or hits[0][0]['confidence'] < .9 or int(hits[0][1][1].replace(',','')) != count:
-        raise ValueError(f'Playlist {name!r}: expected {count} tracks in active view; footer: {[r["text"] for r in rows]}')
+    if len(hits) != 1 or hits[0][0]['confidence'] < .9 or (count is not None and int(hits[0][1][1].replace(',','')) != count):
+        expected = f'{count} tracks' if count is not None else 'the full title'
+        raise ActivePlaylistMismatch(f'Playlist {name!r}: expected {expected} in active view; footer: {[r["text"] for r in rows]}')
     screen.verify(view)
     return view
 
@@ -139,9 +144,21 @@ def deliver(batch, plan, action):
             navigation=action['navigation']
             name=navigation[-1]['name']
             region=(screen.x,screen.y+270,265,screen.height-380)
+            def guard():
+                validate_action(batch,plan,action,scan=False)
+
+            def confirm_selection():
+                # The full title and expected count, not the sidebar OCR,
+                # identify the selected playlist. Failed probes never delete.
+                try:
+                    verify_footer(screen,name,action['count'])
+                except ActivePlaylistMismatch:
+                    return False
+                return True
+
             target,view=expand_to(screen.read,screen.verify,
                                   lambda point:ui.click(screen.pid,point),region,navigation,
-                                  allow_truncated_leaf=True)
+                                  confirm_selection=confirm_selection, guard=guard)
             screen.verify(view)
             ui.click(screen.pid,target['point'])
             time.sleep(.5)
@@ -164,7 +181,7 @@ def deliver(batch, plan, action):
                 # from Drive or Remove from Collection.
                 current,view=expand_to(screen.read,screen.verify,
                     lambda point:ui.click(screen.pid,point),region,navigation,
-                    allow_truncated_leaf=True)
+                    confirm_selection=confirm_selection, guard=guard)
                 # Selection can shift the OCR center within the same row.
                 if abs(current['point'][1] - target['point'][1]) > 5:
                     raise ValueError('Selected playlist moved in the sidebar.')

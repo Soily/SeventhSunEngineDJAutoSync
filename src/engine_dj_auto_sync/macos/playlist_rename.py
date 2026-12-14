@@ -6,7 +6,7 @@ import time
 from ..engine_import import batch_lock
 from ..playlist_rename import validate_rename
 from . import removal as ui
-from .folder_removal import open_popup
+from .folder_removal import ActivePlaylistMismatch, open_popup, verify_footer
 from .native_input import keypress, type_text
 from .vision import expand_to, window
 
@@ -52,9 +52,21 @@ def deliver(batch, action):
         preview = [r for r in header if r['text'].strip().casefold() == 'preview' and r['confidence'] >= .9]
         width = preview[0]['point'][0]-screen.x if len(preview) == 1 else 265
         region = (screen.x,screen.y+270,max(265,min(width,screen.width-200)),screen.height-380)
+        def guard():
+            validate_rename(batch,action)
+
+        def confirm_selection():
+            # Invalid names can show zero tracks until renamed. Confirm the
+            # full title here, then verify the exact editable value before typing.
+            try:
+                verify_footer(screen,action['old'])
+            except ActivePlaylistMismatch:
+                return False
+            return True
+
         target,view = expand_to(screen.read,screen.verify,
                                 lambda p:ui.click(screen.pid,p),region,h.navigation(action['source']),
-                                allow_truncated_leaf=True)
+                                confirm_selection=confirm_selection, guard=guard)
         screen.verify(view)
         try:
             menu,view = open_popup(screen,target['point'],view,sidebar=True)
