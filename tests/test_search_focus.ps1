@@ -208,3 +208,30 @@ try {
 } catch { $rejected=$_.Exception.Message -like '*labels=*' }
 if (!$rejected) { throw 'Incomplete observations combined or diagnostics missing.' }
 Write-Host 'PASS: Folder popup commands, independent OCR scale recovery, and failure diagnostics.'
+
+# The actual narrow and wide Engine DJ dividers remain recognizable even when
+# a custom Qt cursor does not have the Windows IDC_SIZEWE handle.
+foreach ($name in @('divider-windows-narrow.png','divider-windows-wide.png')) {
+    $bitmap=[Drawing.Bitmap]::new((Join-Path $PSScriptRoot "fixtures\navigation\$name"))
+    try {
+        $columns=@([SssAutoDrop]::SidebarDividerColumns($bitmap,25))
+        if ($columns.Count -lt 1 -or $columns[0] -ne 24) { throw "Actual splitter not localized at measured inside edge: $name / $columns" }
+    } finally { $bitmap.Dispose() }
+}
+$bitmap=[Drawing.Bitmap]::new(19,200)
+try {
+    $g=[Drawing.Graphics]::FromImage($bitmap)
+    try { $g.Clear([Drawing.Color]::FromArgb(20,20,20)) } finally { $g.Dispose() }
+    if (@([SssAutoDrop]::SidebarDividerColumns($bitmap,9)).Count -ne 0) { throw 'Flat pane accepted as visual divider.' }
+    $g=[Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $brush=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(12,12,12))
+        try { $g.FillRectangle($brush,6,0,1,200); $g.FillRectangle($brush,11,0,1,200) } finally { $brush.Dispose() }
+    } finally { $g.Dispose() }
+    if (@([SssAutoDrop]::SidebarDividerColumns($bitmap,9)).Count -ne 0) { throw 'Ambiguous visual divider accepted.' }
+} finally { $bitmap.Dispose() }
+$before=[Drawing.Rectangle]::new(-1150,400,220,590)
+if (![SssAutoDrop]::SidebarWidthIncreased($before,[Drawing.Rectangle]::new(-1150,400,244,590))) { throw 'Measured probe growth not accepted.' }
+if ([SssAutoDrop]::SidebarWidthIncreased($before,$before)) { throw 'Unchanged splitter accepted.' }
+if ([SssAutoDrop]::SidebarWidthIncreased($before,[Drawing.Rectangle]::new(-1174,400,244,590))) { throw 'Shift of whole left pane accepted as splitter growth.' }
+Write-Host 'PASS: Actual visual divider at one-pixel inside edge, ambiguous dividers rejected, real width growth required.'

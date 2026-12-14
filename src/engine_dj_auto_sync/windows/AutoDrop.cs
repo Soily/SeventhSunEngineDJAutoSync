@@ -375,51 +375,143 @@ public static class SssAutoDrop {
         var horizontal = LoadCursor(IntPtr.Zero, new IntPtr(32644)); // IDC_SIZEWE
         return horizontal != IntPtr.Zero && GetCursorInfo(ref info) && info.cursor == horizontal;
     }
-    public static bool WidenPlaylistRegion(int pid, Rectangle region, int requestedWidth) {
-        CheckLibrary(pid);
-        var hwnd = System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle;
-        var client = ClientArea(hwnd);
-        // Leave the track table usable, even on smaller displays.
-        int target = Math.Min(region.Left + requestedWidth,
-            Math.Min(client.Left + client.Width*3/5, client.Right-400));
-        if (target-region.Right < 12) return false;
+    static int Luminance(Color color) {
+        return (77*color.R + 150*color.G + 29*color.B)/256;
+    }
+    // The FilterBox right edge is the layout anchor. A persistent narrow seam
+    // confirms the splitter even when Qt or Remote Desktop uses a custom cursor.
+    // Return only pixels of a single seam close to the anchor, not table borders.
+    public static int[] SidebarDividerColumns(Bitmap strip, int expected) {
+        var hits = new List<int>();
+        if (strip == null || strip.Height < 20) return hits.ToArray();
+        int step = Math.Max(1,strip.Height/160);
+        for (int x=Math.Max(3,expected-4); x<=Math.Min(strip.Width-4,expected+4); ++x) {
+            int dark=0, count=0;
+            for (int y=0;y<strip.Height;y+=step) {
+                int flank=Math.Min(Luminance(strip.GetPixel(x-3,y)),Luminance(strip.GetPixel(x+3,y)));
+                if (flank-Luminance(strip.GetPixel(x,y))>=3) ++dark;
+                ++count;
+            }
+            if (dark*100>=count*72) hits.Add(x);
+        }
+        if (hits.Count==0 || hits[hits.Count-1]-hits[0]>4) return new int[0];
+        for (int i=1;i<hits.Count;++i) if (hits[i]-hits[i-1]>1) return new int[0];
+        // Prefer the inside edge of the anchored separator; it is typically
+        // the one-pixel hit area of Qt's splitter handle.
+        hits.Sort(delegate(int a,int b) {
+            return Math.Abs(a-(expected-1)).CompareTo(Math.Abs(b-(expected-1)));
+        });
+        return hits.ToArray();
+    }
+    public static bool SidebarWidthIncreased(Rectangle before, Rectangle after) {
+        return before.Left==after.Left && after.Width>before.Width+3;
+    }
+    static Rectangle DragSidebar(int pid, IntPtr hwnd, Rectangle region, Point start, int delta) {
+        var finish=new Point(start.X+delta,start.Y);
+        var client=ClientArea(hwnd);
+        if (!client.Contains(start) || !client.Contains(finish) || !OwnsPoint(pid,start) || !OwnsPoint(pid,finish))
+            throw new InvalidOperationException("Sidebar splitter is not on the unobscured Engine DJ desktop.");
         if (!region.Equals(PlaylistRegion(pid)))
             throw new InvalidOperationException("Sidebar geometry changed before resize.");
-        // Use the live FilterBox boundary as an anchor, but do not press the
-        // mouse unless Engine DJ itself advertises horizontal resizing.
-        int[] offsets = {0,1,-1,2,-2,3,-3,4,-4,6,-6,8,-8,12,-12};
-        var start = Point.Empty;
-        bool found = false;
-        foreach (int y in new int[]{region.Top+12, region.Top+region.Height/2}) {
-            foreach (int dx in offsets) {
-                var p = new Point(region.Right+dx,y);
-                if (!client.Contains(p) || !OwnsPoint(pid,p)) continue;
-                CheckNavigationPoint(pid,p); Thread.Sleep(45); CheckLibrary(pid);
-                if (Cursor.Position == p && HorizontalResizeCursor()) {
-                    start=p; found=true; break;
-                }
-            }
-            if (found) break;
-        }
-        if (!found) return false;
-        if (!region.Equals(PlaylistRegion(pid)) || Cursor.Position != start || !HorizontalResizeCursor())
-            throw new InvalidOperationException("Sidebar geometry changed before resize.");
         CheckLibrary(pid);
-        var finish = new Point(target+start.X-region.Right,start.Y);
-        if (!client.Contains(finish) || !OwnsPoint(pid,finish)) return false;
+        CheckNavigationPoint(pid,start); Thread.Sleep(60); CheckLibrary(pid);
+        if (Cursor.Position!=start || GetForegroundWindow()!=hwnd || !OwnsPoint(pid,start))
+            throw new InvalidOperationException("Sidebar splitter moved or user input detected.");
         Mouse(2);
         try {
+            Thread.Sleep(60);
             var previous=start;
             for (int step=1;step<=8;++step) {
                 if (GetForegroundWindow()!=hwnd || Cursor.Position!=previous || Control.ModifierKeys!=Keys.None)
                     throw new InvalidOperationException("Engine DJ lost focus or user input detected during sidebar resize.");
-                var next=new Point(start.X+(finish.X-start.X)*step/8,start.Y);
+                var next=new Point(start.X+delta*step/8,start.Y);
                 if (!SetCursorPos(next.X,next.Y)) throw new InvalidOperationException("Sidebar resize pointer failed.");
                 previous=next; Thread.Sleep(25);
             }
         } finally { Mouse(4); }
         Thread.Sleep(300); CheckLibrary(pid);
-        return PlaylistRegion(pid).Width > region.Width+3;
+        return PlaylistRegion(pid);
+    }
+    public static string LastSidebarResizeDiagnostic { get; private set; }
+    public static bool WidenPlaylistRegion(int pid, Rectangle region, int requestedWidth) {
+        LastSidebarResizeDiagnostic="not attempted";
+        CheckLibrary(pid);
+        var hwnd=System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle;
+        var client=ClientArea(hwnd);
+        // Leave the track table usable, even on smaller displays.
+        int target=Math.Min(region.Left+requestedWidth,
+            Math.Min(client.Left+client.Width*3/5,client.Right-400));
+        if (target-region.Right<12) {
+            LastSidebarResizeDiagnostic="available width limit";
+            return false;
+        }
+        if (!region.Equals(PlaylistRegion(pid)))
+            throw new InvalidOperationException("Sidebar geometry changed before resize.");
+        // Keep the OS cursor as a useful fast positive signal, never as the
+        // sole authority: Qt can paint an equivalent cursor with another ID.
+        int[] offsets={0,1,-1,2,-2,3,-3,4,-4,6,-6,8,-8,12,-12};
+        foreach (int y in new int[]{region.Top+region.Height/2,region.Top+12}) {
+            foreach (int dx in offsets) {
+                var point=new Point(region.Right+dx,y);
+                if (!client.Contains(point) || !OwnsPoint(pid,point)) continue;
+                CheckNavigationPoint(pid,point); Thread.Sleep(45); CheckLibrary(pid);
+                if (Cursor.Position==point && HorizontalResizeCursor()) {
+                    var after=DragSidebar(pid,hwnd,region,point,target-region.Right);
+                    if (SidebarWidthIncreased(region,after)) {
+                        LastSidebarResizeDiagnostic=String.Format("native cursor; width {0} -> {1}",region.Width,after.Width);
+                        return true;
+                    }
+                    if (!region.Equals(after)) {
+                        LastSidebarResizeDiagnostic="layout changed without verified widening";
+                        return false;
+                    }
+                    break;
+                }
+            }
+        }
+        // No standard resize cursor. Confirm the anchored separator visually
+        // and make a short horizontal probe at that exact seam. Never drag a
+        // random playlist row or infer success from the injected mouse motion.
+        var strip=Rectangle.FromLTRB(region.Right-9,region.Top+12,region.Right+10,region.Bottom-12);
+        if (!client.Contains(strip) || strip.Height<20) {
+            LastSidebarResizeDiagnostic="splitter strip outside usable client";
+            return false;
+        }
+        int[] columns;
+        using (var image=CaptureRegion(strip)) columns=SidebarDividerColumns(image,region.Right-strip.Left);
+        if (columns.Length==0) {
+            LastSidebarResizeDiagnostic="standard cursor unavailable; no unique visual divider";
+            return false;
+        }
+        var start=Point.Empty;
+        int probe=Math.Min(24,target-region.Right);
+        var widened=region;
+        foreach (int column in columns) {
+            // Every retry must still be a pixel of the same visible separator.
+            // A failed probe can change the UI; do not use stale geometry.
+            int[] current;
+            using (var image=CaptureRegion(strip)) current=SidebarDividerColumns(image,region.Right-strip.Left);
+            if (Array.IndexOf(current,column)<0) continue;
+            start=new Point(strip.Left+column,region.Top+region.Height/2);
+            widened=DragSidebar(pid,hwnd,region,start,probe);
+            if (SidebarWidthIncreased(region,widened)) break;
+            if (!region.Equals(widened)) break;
+        }
+        if (!SidebarWidthIncreased(region,widened)) {
+            LastSidebarResizeDiagnostic=String.Format("visual splitter at X={0}; probe {1}px, width {2} -> {3}",start.X,probe,region.Width,widened.Width);
+            return false;
+        }
+        // The probe established a movable splitter. Re-anchor to the new
+        // measured boundary, not the previously requested mouse position.
+        int remaining=target-widened.Right;
+        if (remaining>=12) {
+            var movedStart=new Point(widened.Right+start.X-region.Right,widened.Top+widened.Height/2);
+            var final=DragSidebar(pid,hwnd,widened,movedStart,remaining);
+            LastSidebarResizeDiagnostic=String.Format("visual splitter at X={0}; verified probe {1} -> {2}; final width {3}",start.X,region.Width,widened.Width,final.Width);
+            return SidebarWidthIncreased(region,final);
+        }
+        LastSidebarResizeDiagnostic=String.Format("visual splitter at X={0}; verified probe {1} -> {2}",start.X,region.Width,widened.Width);
+        return true;
     }
     public static void ScrollTree(int pid, Point p, int delta) {
         CheckNavigationPoint(pid,p);

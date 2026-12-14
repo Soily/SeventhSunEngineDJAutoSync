@@ -588,6 +588,7 @@ function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
                     'resize' {
                         Assert-NavigationFrame $request
                         $changed=[SssAutoDrop]::WidenPlaylistRegion($enginePid,$region,[int]$request.width)
+                        Write-Host ('Navigation: Sidebar resize: '+[SssAutoDrop]::LastSidebarResizeDiagnostic)
                         Send-NavigationReply $process @{changed=$changed}
                     }
                     'expand' {
