@@ -26,7 +26,6 @@ try {
     if ($anchor.Count -ne 1) { throw 'Library search anchor unavailable.' }
     $height=[int]$anchor[0].Current.BoundingRectangle.Height
     $bounds=[SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)
-    $sidebar=[SssAutoDrop]::PlaylistRegion($processId)
     $footer=[Drawing.Rectangle]::new([int]($bounds.Left+$bounds.Width/4),[int]($bounds.Bottom-2*$height),[int]($bounds.Width/2),2*$height)
     function Confirm-Footer {
         [SssAutoDrop]::CheckLibrary($processId)
@@ -67,7 +66,8 @@ try {
     Confirm-Footer
     if ($track.kind -eq 'tracks') {
         # Same verified first-row geometry used by CollectionSearch.ps1.
-        $point=[Drawing.Point]::new([int]($sidebar.Right+($bounds.Right-$sidebar.Right)/4),[int]($sidebar.Top+$height/2))
+        $sidebar=[SssAutoDrop]::PlaylistRegion($processId)
+        $point=[SssAutoDrop]::FirstTrackPoint($bounds,$sidebar,$height)
         [SssAutoDrop]::LibraryClick($processId,$point,$false)
         [SssAutoDrop]::CheckLibrary($processId)
         [Windows.Forms.SendKeys]::SendWait('^a')

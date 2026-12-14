@@ -66,6 +66,13 @@ class RecordingAdapter:
     def scroll(self,frame,direction,notches):
         return self._call('scroll',dict(direction=direction,notches=notches),lambda:self.adapter.scroll(frame,direction,notches))
 
+    @property
+    def can_resize(self):
+        return callable(getattr(self.adapter,"resize",None)) and getattr(self.adapter,"can_resize",True)
+
+    def resize(self,frame,width):
+        return self._call("resize",dict(width=width),lambda:self.adapter.resize(frame,width))
+
     def expand(self,frame,row):
         return self._call('expand',row_data(row),lambda:self.adapter.expand(frame,row))
 
@@ -88,7 +95,9 @@ def record_if_requested(adapter, path, report):
 
 class ReplayAdapter:
     def __init__(self, directory):
-        self.events=iter(json.loads(line) for line in (Path(directory)/'events.jsonl').read_text(encoding='utf-8').splitlines())
+        events=[json.loads(line) for line in (Path(directory)/'events.jsonl').read_text(encoding='utf-8').splitlines()]
+        self.can_resize=any(event["op"]=="resize" for event in events)
+        self.events=iter(events)
 
     def next(self,op,request):
         event=next(self.events,None)
@@ -103,6 +112,7 @@ class ReplayAdapter:
     def observe(self): return restore_frame(self.next('observe',{}))
     def verify(self,frame): self.next('verify',{})
     def scroll(self,frame,direction,notches): self.next('scroll',dict(direction=direction,notches=notches))
+    def resize(self,frame,width): self.next("resize",dict(width=width))
     def expand(self,frame,row): self.next('expand',row_data(row))
     def confirm(self,frame,row,name):
         data=self.next('confirm',dict(row=row_data(row),name=name))

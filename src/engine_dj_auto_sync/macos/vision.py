@@ -213,12 +213,15 @@ def _scroll_child(read, verify, click, scroll, region, rows, view, parent, child
         last_y = scoped[-1][1]['point'][1]
 
 
-def expand_to(read, verify, click, region, navigation, *, confirm_selection=None, guard=lambda: None, scroll=None, image=None):
+def expand_to(read, verify, click, region, navigation, *, confirm_selection=None, guard=lambda: None, scroll=None, image=None, resize=None):
+    owner=getattr(read, "__self__", None)
     if image is None:
-        image = getattr(getattr(read, '__self__', None), 'navigation_image', None)
+        image = getattr(owner, "navigation_image", None)
+    if resize is None:
+        resize=getattr(owner,"resize_navigation",None)
     if navigation and navigation[-1].get('catalog') and image is not None and scroll is not None:
         from .navigation_adapter import navigate
-        return navigate(read,verify,click,scroll,region,navigation,guard,image,confirm_selection)
+        return navigate(read,verify,click,scroll,region,navigation,guard,image,confirm_selection,resize)
     # A hover/selection repaint is not a permanent navigation failure. Start
     # recognition again, never click using coordinates from a rejected frame.
     for attempt in range(3):
@@ -435,21 +438,20 @@ def target(title, navigation=None, *, guard=lambda: None):
                            check=True, timeout=10, stdout=subprocess.DEVNULL)
             rows = recognize(scaled)
             for row in rows:
-                row['point'] = (round(x + row['x']*region[2]), round(region[1] + row['y']*region[3]))
+                row['point'] = (round(region[0] + row['x']*region[2]), round(region[1] + row['y']*region[3]))
             return rows, (region, digest)
     if navigation:
-        # Measure the actual sidebar width from the header where available.
-        header, _ = read((x,y+170,width,110))
-        previews = [r for r in header if label_key(r['text']) == 'preview' and r['confidence'] >= .9]
-        if len(previews) == 1:
-            sidebar_width = round(previews[0]['point'][0]-x-previews[0]['width']*width/2-12)
-            region = (x,y+270,max(265,min(sidebar_width,width-200)),height-380)
-        # Import and removal use the same guarded navigation.
+        from .sidebar import measure, widen
+        bounds=(pid,x,y,width,height)
+        region=measure(bounds,read)[0]
         from .removal import click, scroll_sidebar
-        row, (_, digest) = expand_to(read, lambda v: check_target(pid, *v),
+        verify=lambda v: check_target(pid,*v)
+        def resize(frame,wanted,guard):
+            return widen(bounds,read,frame,wanted,guard,verify)
+        row, (region,digest) = expand_to(read, verify,
                                      lambda point: click(pid, point), region, navigation,
                                      scroll=lambda point,steps: scroll_sidebar(pid,point,steps), guard=guard,
-                                     image=frames.__getitem__)
+                                     image=frames.__getitem__,resize=resize)
         point = row['point']
     else:
         rows, (_, digest) = read(region)

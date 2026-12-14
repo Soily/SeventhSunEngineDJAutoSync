@@ -285,6 +285,29 @@ class Navigator:
         self.probed=set()
         self.coverage_uncertain=False
         self.stale=set()
+        self.resize_unavailable=False
+
+    def _prepare_layout(self, frame):
+        from .sidebar_layout import requested_width
+        resize=getattr(self.adapter,"resize",None)
+        if self.resize_unavailable or resize is None or not getattr(self.adapter,"can_resize",True):
+            return frame
+        while (wanted := requested_width(self.model,frame)) is not None:
+            visible=self._visible(frame)
+            if visible is not None and visible[0]==len(self.model.path)-1:
+                return frame
+            self.adapter.verify(frame)
+            self.report(f"Sidebar clipping detected; requesting width {wanted} (was {frame.region[2]}).")
+            resize(frame,wanted)
+            fresh=self.adapter.observe()
+            if fresh.region[2] <= frame.region[2]+3:
+                self.resize_unavailable=True
+                self.report("Sidebar width unchanged; continuing with database navigation.")
+                return fresh
+            self.report(f"Sidebar widened: {frame.region[2]} -> {fresh.region[2]}.")
+            self.notches=1; self.pixels_per_notch=None
+            frame=fresh
+        return frame
 
     def _visible(self, frame):
         for index in range(len(self.model.path)-1,-1,-1):
@@ -408,6 +431,10 @@ class Navigator:
         repeated=set()
         while True:
             frame,ended=self._step(frame,direction,single,target)
+            old_region=frame.region
+            frame=self._prepare_layout(frame)
+            if frame.region != old_region:
+                seen.clear(); repeated.clear()
             # Check even a repeated/last view before deciding there is no progress.
             yield frame
             if ended:
@@ -452,7 +479,7 @@ class Navigator:
         while True:
             frame=self.adapter.observe()
             try:
-                return self._locate(frame)
+                return self._locate(self._prepare_layout(frame))
             except StaleFrame as error:
                 if frame.fingerprint in self.stale:
                     raise ValueError(f'Navigation view repeatedly changes before input: {error}') from error
@@ -472,7 +499,7 @@ class Navigator:
             collection=self._collection(frame)
             if collection is not None and not any(self.model.ids(r) for r in frame.rows):
                 self.adapter.verify(frame); self.adapter.expand(frame,collection)
-                frame=self.adapter.observe(); found=self._visible(frame)
+                frame=self._prepare_layout(self.adapter.observe()); found=self._visible(frame)
         if found is None:
             expanded_collection=False
             hint=self._hint(frame)
@@ -489,7 +516,7 @@ class Navigator:
                     collection=self._collection(frame)
                     if collection is not None and not expanded_collection and not any(self.model.ids(r) for r in frame.rows):
                         self.adapter.verify(frame); self.adapter.expand(frame,collection)
-                        frame=self.adapter.observe(); found=self._visible(frame)
+                        frame=self._prepare_layout(self.adapter.observe()); found=self._visible(frame)
                         expanded_collection=True
                         if found is not None:
                             break

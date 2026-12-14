@@ -35,10 +35,12 @@ def verify_footer(screen, name, count=None):
 
 def table_rows(screen):
     x,y,w,h = screen.bounds[1:]
-    region = (x+265,y+220,min(680,w-265),h-278)
+    sidebar=getattr(screen,"_sidebar_region",(x,y+270,265,h-380))
+    left=sidebar[0]+sidebar[2]; remaining=x+w-left
+    region = (left,y+220,min(680,remaining),h-278)
     rows, view = screen.read(region)
     if not any(r['text'].strip().casefold()=='artist' for r in rows):
-        region = (x+265,y+220,w-265,h-278)
+        region = (left,y+220,remaining,h-278)
         rows,view = screen.read(region)
     title,artist = ui.exact(rows,'Title'),ui.exact(rows,'Artist')
     left,top = title['point']; right,second = artist['point']
@@ -160,6 +162,7 @@ def deliver(batch, plan, action):
                                   lambda point:ui.click(screen.pid,point),region,navigation,
                                   confirm_selection=confirm_selection, guard=guard,
                                   scroll=lambda point,steps: ui.scroll_sidebar(screen.pid,point,steps))
+            region=getattr(screen,"_sidebar_region",region)
             screen.verify(view)
             ui.click(screen.pid,target['point'])
             time.sleep(.5)

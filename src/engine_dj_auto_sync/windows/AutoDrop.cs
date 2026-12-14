@@ -359,6 +359,68 @@ public static class SssAutoDrop {
         return point;
     }
 
+    public static Point FirstTrackPoint(Rectangle client, Rectangle sidebar, int rowHeight) {
+        var point = new Point(sidebar.Right + (client.Right-sidebar.Right)/4,
+            sidebar.Top+rowHeight/2);
+        if (!client.Contains(sidebar) || !client.Contains(point) || point.X <= sidebar.Right || rowHeight<=0)
+            throw new InvalidOperationException("Track table geometry unavailable.");
+        return point;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CursorInfo { public int size, flags; public IntPtr cursor; public Point position; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+    static bool HorizontalResizeCursor() {
+        var info = new CursorInfo(); info.size = Marshal.SizeOf(typeof(CursorInfo));
+        var horizontal = LoadCursor(IntPtr.Zero, new IntPtr(32644)); // IDC_SIZEWE
+        return horizontal != IntPtr.Zero && GetCursorInfo(ref info) && info.cursor == horizontal;
+    }
+    public static bool WidenPlaylistRegion(int pid, Rectangle region, int requestedWidth) {
+        CheckLibrary(pid);
+        var hwnd = System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle;
+        var client = ClientArea(hwnd);
+        // Leave the track table usable, even on smaller displays.
+        int target = Math.Min(region.Left + requestedWidth,
+            Math.Min(client.Left + client.Width*3/5, client.Right-400));
+        if (target-region.Right < 12) return false;
+        if (!region.Equals(PlaylistRegion(pid)))
+            throw new InvalidOperationException("Sidebar geometry changed before resize.");
+        // Use the live FilterBox boundary as an anchor, but do not press the
+        // mouse unless Engine DJ itself advertises horizontal resizing.
+        int[] offsets = {0,1,-1,2,-2,3,-3,4,-4,6,-6,8,-8,12,-12};
+        var start = Point.Empty;
+        bool found = false;
+        foreach (int y in new int[]{region.Top+12, region.Top+region.Height/2}) {
+            foreach (int dx in offsets) {
+                var p = new Point(region.Right+dx,y);
+                if (!client.Contains(p) || !OwnsPoint(pid,p)) continue;
+                CheckNavigationPoint(pid,p); Thread.Sleep(45); CheckLibrary(pid);
+                if (Cursor.Position == p && HorizontalResizeCursor()) {
+                    start=p; found=true; break;
+                }
+            }
+            if (found) break;
+        }
+        if (!found) return false;
+        if (!region.Equals(PlaylistRegion(pid)) || Cursor.Position != start || !HorizontalResizeCursor())
+            throw new InvalidOperationException("Sidebar geometry changed before resize.");
+        CheckLibrary(pid);
+        var finish = new Point(target+start.X-region.Right,start.Y);
+        if (!client.Contains(finish) || !OwnsPoint(pid,finish)) return false;
+        Mouse(2);
+        try {
+            var previous=start;
+            for (int step=1;step<=8;++step) {
+                if (GetForegroundWindow()!=hwnd || Cursor.Position!=previous || Control.ModifierKeys!=Keys.None)
+                    throw new InvalidOperationException("Engine DJ lost focus or user input detected during sidebar resize.");
+                var next=new Point(start.X+(finish.X-start.X)*step/8,start.Y);
+                if (!SetCursorPos(next.X,next.Y)) throw new InvalidOperationException("Sidebar resize pointer failed.");
+                previous=next; Thread.Sleep(25);
+            }
+        } finally { Mouse(4); }
+        Thread.Sleep(300); CheckLibrary(pid);
+        return PlaylistRegion(pid).Width > region.Width+3;
+    }
     public static void ScrollTree(int pid, Point p, int delta) {
         CheckNavigationPoint(pid,p);
         mouse_event(0x800,0,0,unchecked((uint)delta),UIntPtr.Zero);

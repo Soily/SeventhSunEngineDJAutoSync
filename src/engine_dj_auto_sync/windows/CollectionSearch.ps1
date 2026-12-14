@@ -90,14 +90,8 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         throw 'Keep the Engine DJ client area visible on one monitor.'
     }
     $height = [int]$box.Height
-    $rowPoint = [Drawing.Point]::new(
-        [int]($sidebar.Right + ($bounds.Right-$sidebar.Right)/4),
-        [int]($sidebar.Top + $height/2))
     $footer = [Drawing.Rectangle]::new([int]($bounds.Left+$bounds.Width/4),
         [int]($bounds.Bottom-2*$height),[int]($bounds.Width/2),2*$height)
-    $menu = [Drawing.Rectangle]::new($rowPoint.X,$rowPoint.Y,
-        [int][Math]::Min(10*$height,$bounds.Right-$rowPoint.X),
-        [int][Math]::Min(8*$height,$bounds.Bottom-$rowPoint.Y))
     $opened = $false
     $typed = $false
     $clicked = $false
@@ -113,6 +107,12 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         } else {
             Open-CollectionView $processId $sidebar $footer $height
         }
+        # Navigation may have widened the sidebar; use the live geometry.
+        $sidebar=[SssAutoDrop]::PlaylistRegion($processId)
+        $rowPoint=[SssAutoDrop]::FirstTrackPoint($bounds,$sidebar,$height)
+        $menu = [Drawing.Rectangle]::new($rowPoint.X,$rowPoint.Y,
+            [int][Math]::Min(10*$height,$bounds.Right-$rowPoint.X),
+            [int][Math]::Min(8*$height,$bounds.Bottom-$rowPoint.Y))
         [void][SssAutoDrop]::FocusLibrarySearch($processId)
         Start-Sleep -Milliseconds 200
         [SssAutoDrop]::CheckLibrary($processId)

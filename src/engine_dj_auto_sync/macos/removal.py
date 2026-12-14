@@ -224,6 +224,47 @@ def _pointer_input(pid, point, right=False, steps=0):
         release(system)
 
 
+def drag_sidebar(pid, start, end, *, guard=lambda:None):
+    """Tagged Quartz drag, restricted to an already verified divider."""
+    from .drag import Point
+    from .native_input import private_source, post_event, bind
+    api=c.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+    ptr=c.c_void_p
+    release=bind(api,'CFRelease',None,ptr)
+    system=bind(api,'AXUIElementCreateSystemWide',ptr)()
+    hit=bind(api,'AXUIElementCopyElementAtPosition',c.c_int,ptr,c.c_float,c.c_float,c.POINTER(ptr))
+    get_pid=bind(api,'AXUIElementGetPid',c.c_int,ptr,c.POINTER(c.c_int))
+    try:
+        for point in (start,end):
+            element,owner=ptr(),c.c_int()
+            try:
+                if hit(system,*point,c.byref(element)) or not element or get_pid(element,c.byref(owner)) or owner.value!=pid:
+                    raise ValueError('Engine DJ sidebar divider obscured.')
+            finally:
+                if element: release(element)
+        create=bind(api,'CGEventCreateMouseEvent',ptr,ptr,c.c_int,Point,c.c_int)
+        buttons=bind(api,'CGEventSourceButtonState',c.c_bool,c.c_int32,c.c_uint32)
+        if buttons(1,0) or buttons(1,1):
+            raise ValueError('User mouse input detected before sidebar resize.')
+        with private_source(api) as source:
+            def send(kind,point):
+                post_event(api,create(source,kind,Point(*point),0))
+            send(5,start); time.sleep(.06)
+            guard()
+            if window()[0]!=pid or buttons(1,0) or buttons(1,1):
+                raise ValueError('Engine DJ lost focus or user input detected before sidebar resize.')
+            position=start
+            send(1,start)
+            try:
+                for step in range(1,9):
+                    position=(round(start[0]+(end[0]-start[0])*step/8),start[1])
+                    send(6,position); time.sleep(.025)
+            finally:
+                send(2,position)
+    finally:
+        release(system)
+
+
 def check_selection(image, height, target_y):
     """Check the visible blue selection band in the left margin of Title."""
     scale = image.height()/height
@@ -418,10 +459,14 @@ class Screen:
             return self.recognize(raw, region), view
 
     def navigation_region(self):
-        header, _ = self.read((self.x,self.y+170,self.width,110))
-        previews = [r for r in header if label_key(r['text']) == 'preview' and r['confidence'] >= .9]
-        width = round(previews[0]['point'][0]-self.x-previews[0]['width']*self.width/2-12) if len(previews) == 1 else 265
-        return (self.x,self.y+270,max(265,min(width,self.width-200)),self.height-380)
+        from .sidebar import measure
+        self._sidebar_region=measure(self.bounds,self.read)[0]
+        return self._sidebar_region
+
+    def resize_navigation(self,frame,width,guard):
+        from .sidebar import widen
+        self._sidebar_region=widen(self.bounds,self.read,frame,width,guard,self.verify)
+        return self._sidebar_region
 
     def navigation_image(self, view):
         return self._frames[view]
@@ -629,7 +674,7 @@ def submit_group(batch, group, current, screen, command, view):
 
 def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, live=False, direct=False, scope=None, navigation=None, guard=lambda: None):
     x, y, w, h = screen.x, screen.y, screen.width, screen.height
-    sidebar_region = screen.navigation_region() if navigation and hasattr(screen, "navigation_region") else (x, y+270, 265, h-380)
+    sidebar_region = screen.navigation_region() if hasattr(screen, "navigation_region") else (x, y+270, 265, h-380)
     command_text = COMMAND
     if navigation:
         if playlist != navigation[-1]['name']:
@@ -658,7 +703,10 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
         if len(hits) != 1 or hits[0]['confidence'] < .9:
             raise ValueError('Cannot verify active view in Engine DJ footer.')
     # Restrict text matches to the Title column. Abbreviations require DB scope.
-    region = (x+265, y+220, min(680,w-265), h-278)
+    sidebar_region=getattr(screen,"_sidebar_region",sidebar_region)
+    table_left=sidebar_region[0]+sidebar_region[2]
+    remaining=x+w-table_left
+    region = (table_left, y+220, min(680,remaining), h-278)
     def positions(rows):
         header = exact(rows, 'Title')
         artist = exact(rows, 'Artist')
@@ -685,7 +733,7 @@ def open_menu(screen, title, probe=False, *, playlist=None, cleanup_count=0, liv
 
     rows, view = screen.read(region)
     if w-265 > region[2] and not any(r['text'].strip().casefold() == 'artist' for r in rows):
-        region = (x+265, y+220, w-265, h-278)
+        region = (table_left, y+220, remaining, h-278)
         rows, view = screen.read(region)
     points = positions(rows)
     screen.verify(view)

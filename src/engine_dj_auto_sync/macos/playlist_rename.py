@@ -49,12 +49,7 @@ def deliver(batch, action):
     with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
         h = validate_rename(batch, action)
         screen = ui.Screen()
-        # Locate the track table's first named column to accommodate a resized
-        # sidebar rather than assuming a fixed width for a long playlist name.
-        header, _ = screen.read((screen.x,screen.y+170,screen.width,110))
-        preview = [r for r in header if r['text'].strip().casefold() == 'preview' and r['confidence'] >= .9]
-        width = preview[0]['point'][0]-screen.x if len(preview) == 1 else 265
-        region = (screen.x,screen.y+270,max(265,min(width,screen.width-200)),screen.height-380)
+        region=screen.navigation_region()
         def guard():
             validate_rename(batch,action)
 
@@ -71,6 +66,7 @@ def deliver(batch, action):
                                 lambda p:ui.click(screen.pid,p),region,h.navigation(action['source']),
                                 confirm_selection=confirm_selection, guard=guard,
                                   scroll=lambda point,steps: ui.scroll_sidebar(screen.pid,point,steps))
+        region=getattr(screen,"_sidebar_region",region)
         # expand_to may return an exact caption without selecting it. Always
         # confirm the actual selection before invoking the Rename menu.
         guard()

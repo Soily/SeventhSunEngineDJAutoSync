@@ -173,7 +173,8 @@ def test_mac_rename_native_menu_without_accessibility_editor(monkeypatch,changed
     menu=[{'text':name,'point':(190,y),'confidence':1} for name,y in
           [('Rename',510),('Remove',535),('Export',560)]]
     screen=SimpleNamespace(bounds=bounds,pid=123,x=0,y=30,width=1920,height=960,
-        read=Mock(side_effect=[([preview],'header'),([row],'selected')]),verify=Mock())
+        read=Mock(return_value=([row],'selected')),verify=Mock(),
+        navigation_region=Mock(return_value=(0,300,300,580)))
     action={'source':['A; B'],'old':'A; B','new':'A, B'}
     batch=Mock()
     hierarchy=Mock()

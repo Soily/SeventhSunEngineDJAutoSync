@@ -301,3 +301,125 @@ def test_descending_order_supplies_correct_initial_direction():
     desktop=Desktop(catalog,(1,),offset=40*30)
     assert Navigator(TreeModel(make_path(catalog,[1,8])),desktop).locate()[1].raw==8
     assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_sidebar_widens_before_using_clipped_title_and_replays(tmp_path):
+    from engine_dj_auto_sync.navigation_trace import RecordingAdapter,replay
+    catalog=[(1,'Root',None),(2,'An exceptionally long album name',1),(3,'Other',1)]
+    path=make_path(catalog,[1,2])
+    desktop=Desktop(catalog,(1,),errors={2:('An except...album name',45)})
+    desktop.width=200
+    def resize(frame,width):
+        desktop.verify(frame)
+        desktop.actions.append(('resize',width))
+        desktop.width=width
+        desktop.errors.clear()
+    desktop.resize=resize
+    recording=RecordingAdapter(desktop,path,tmp_path)
+    frame,row=Navigator(TreeModel(path),recording).locate()
+    assert row.raw==2 and frame.region[2]>200
+    assert len(desktop.actions)==1 and desktop.actions[0][0]=='resize'
+    assert replay(recording.directory,lambda _:None)[1].text==catalog[1][1]
+
+
+def test_sidebar_limit_falls_back_to_existing_confirmation():
+    catalog=[(1,'Root',None),(2,'An exceptionally long album name',1)]
+    desktop=Desktop(catalog,(1,),errors={2:('An except...album name',45)})
+    desktop.resize=lambda frame,width:desktop.actions.append(('resize',width))
+    assert Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()[1].raw==2
+    assert [a[0] for a in desktop.actions]==['resize','confirm']
+
+
+def test_sidebar_no_resize_if_target_is_already_localized():
+    catalog=[(1,'Root',None),(2,'Target',1),(3,'Long playlist for other tracks',1)]
+    desktop=Desktop(catalog,(1,),errors={3:('Long play...tracks',45)})
+    desktop.resize=lambda *_:pytest.fail('Unnecessary resize')
+    assert Navigator(TreeModel(make_path(catalog,[1,2])),desktop).locate()[1].raw==2
+
+
+def test_sidebar_can_widen_during_forward_navigation_without_reversal():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]+[(80,'An exceptionally long album name',1)]
+    desktop=Desktop(catalog,(1,),errors={80:('An except...album name',45)})
+    desktop.width=200
+    def resize(frame,width):
+        desktop.verify(frame); desktop.actions.append(('resize',width))
+        desktop.width=width; desktop.errors.clear()
+    desktop.resize=resize
+    assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
+    assert desktop.actions[-1][0]=='resize'
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+@pytest.mark.parametrize('name',['mac','windows-narrow','windows-wide'])
+def test_sidebar_divider_from_actual_engine_dj_screenshot(name):
+    from engine_dj_auto_sync.sidebar_layout import divider_column
+    Image=pytest.importorskip('PIL.Image')
+    fixture=Path(__file__).parent/'fixtures'/'navigation'/f'divider-{name}.png'
+    with Image.open(fixture) as image:
+        raw=image.tobytes(); w,h=image.size
+        rows=[raw[y*w:(y+1)*w] for y in range(h)]
+    assert abs(divider_column(rows,8,w-8)-24)<=2
+
+
+def test_sidebar_refuses_multiple_plausible_dividers():
+    from engine_dj_auto_sync.sidebar_layout import divider_column
+    row=bytearray([20]*60); row[20]=row[40]=10
+    assert divider_column([bytes(row)]*100,10,50) is None
+    assert divider_column([bytes([20]*60)]*100,10,50) is None
+
+
+def test_sidebar_literal_ellipsis_and_unmatched_ocr_not_layout_evidence():
+    from engine_dj_auto_sync.sidebar_layout import requested_width
+    catalog=[(1,'Root',None),(2,'Not visible',1),(3,'Literal ... dots',1), (4,'Other',1)]
+    desktop=Desktop(catalog,(1,),hidden=(2,),errors={4:('Unknow...text',40)})
+    assert requested_width(TreeModel(make_path(catalog,[1,2])),desktop.observe()) is None
+
+
+def test_mac_adapter_updates_region_after_resize(monkeypatch):
+    from engine_dj_auto_sync.macos import navigation_adapter
+    catalog=[(1,'Root',None),(2,'An exceptionally long album name',1)]
+    desktop=Desktop(catalog,(1,),errors={2:('An except...album name',45)})
+    desktop.width=200
+    def read(region):
+        assert region[2]==desktop.width
+        frame=desktop.observe()
+        rows=[dict(text=r.text,point=r.point,width=2*(r.point[0]-r.x)/region[2],confidence=1) for r in frame.rows]
+        return rows,frame.token
+    def resize(frame,width,guard):
+        guard(); desktop.width=width; desktop.errors.clear()
+        return (0,0,width,desktop.height)
+    monkeypatch.setattr(navigation_adapter,'qt_profile',lambda *_:desktop.last.profile)
+    adapter=navigation_adapter.MacAdapter(read,lambda t:None,lambda _:pytest.fail('Unexpected click'),
+        lambda *_:pytest.fail('Unexpected scroll'),(0,0,200,600),lambda:None,lambda _:b'capture',resize=resize)
+    frame,row=Navigator(TreeModel(make_path(catalog,[1,2])),adapter).locate()
+    assert frame.region[2]>200 and row.raw["text"]==catalog[1][1]
+
+
+def test_windows_worker_requests_resize_and_reobserves_new_geometry(tmp_path):
+    import base64,json,subprocess,sys
+    pytest.importorskip('PIL')
+    root=Path(__file__).resolve().parents[1]
+    path=make_path([(1,'Root',None),(2,'An exceptionally long album name',1)],[1,2])
+    image=Path(__file__).parent/'fixtures'/'navigation'/'real-sidebar-0.png'
+    command=[sys.executable,str(root/'src'/'engine_dj_auto_sync'/'windows_navigation.py')]
+    width=188; changed=False; events=[]
+    with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as worker:
+        def reply(data):
+            worker.stdin.write(base64.b64encode(json.dumps(data).encode()).decode()+'\n'); worker.stdin.flush()
+        reply({'navigation':path})
+        for line in worker.stdout:
+            request=json.loads(line); op=request['op']; events.append(op)
+            if op=='observe':
+                reply(dict(region=[0,0,width,390],image=str(image),token=str(width),rows=[
+                    dict(text='Root',x=20,y=40,point=[40,40]),
+                    dict(text=path[-1]['name'] if changed else 'An except...album name',x=35,y=70,point=[100 if changed else 80,70])]))
+            elif op=='verify':
+                assert request['token']==str(width); reply(dict(ok=True))
+            elif op=='resize':
+                assert not changed and request['token']==str(width) and request['width']>width
+                width=request['width']; changed=True; reply(dict(changed=True))
+            elif op=='result':
+                assert changed and request['token']==str(width) and request['point']==[100,70]; break
+            elif op!='log': pytest.fail(str(request))
+        assert worker.wait(timeout=5)==0
+    assert events.count('resize')==1 and events.count('observe')==2

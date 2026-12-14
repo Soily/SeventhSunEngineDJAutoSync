@@ -79,10 +79,7 @@ def probe(args):
         logging.basicConfig(level=logging.INFO,format='%(message)s')
         with batch_lock(Path.home()/'Library'/'Caches'/'SeventhSunAutoSync-desktop.lock'):
             screen=ui.Screen()
-            header,_=screen.read((screen.x,screen.y+170,screen.width,110))
-            previews=[r for r in header if r['text'].strip().casefold()=='preview' and r['confidence']>=.9]
-            width=round(previews[0]['point'][0]-screen.x-previews[0]['width']*screen.width/2-12) if len(previews)==1 else 265
-            region=(screen.x,screen.y+270,max(265,min(width,screen.width-200)),screen.height-380)
+            region=screen.navigation_region()
             name=navigation[-1]['name']
             def confirm():
                 try: verify_footer(screen,name)

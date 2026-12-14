@@ -585,6 +585,11 @@ function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
                         [SssAutoDrop]::ScrollTree($enginePid,$p,(-120*[int]$request.direction*[int]$request.notches))
                         Send-NavigationReply $process @{ok=$true}
                     }
+                    'resize' {
+                        Assert-NavigationFrame $request
+                        $changed=[SssAutoDrop]::WidenPlaylistRegion($enginePid,$region,[int]$request.width)
+                        Send-NavigationReply $process @{changed=$changed}
+                    }
                     'expand' {
                         Assert-NavigationFrame $request
                         $p=[Drawing.Point]::new([int]$request.point[0],[int]$request.point[1])

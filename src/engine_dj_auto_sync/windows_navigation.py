@@ -54,6 +54,9 @@ class WindowsAdapter:
     def scroll(self,frame,direction,notches):
         exchange('scroll',token=frame.token,region=frame.region,direction=direction,notches=notches)
 
+    def resize(self,frame,width):
+        exchange('resize',token=frame.token,region=frame.region,width=width)
+
     def expand(self,frame,row):
         exchange('expand',token=frame.token,region=frame.region,point=row.point)
 

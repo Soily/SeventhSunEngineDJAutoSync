@@ -152,3 +152,14 @@ try {
     if ([SssAutoDrop]::SameNavigationFrame($before,$after)) { throw 'Moved viewport accepted.' }
 } finally { $before.Dispose(); $after.Dispose() }
 Write-Host 'PASS: Native viewport verification distinguishes physical movement from an unchanged frame.'
+
+# An adaptive layout change must move the first track click into the new table.
+$client=[Drawing.Rectangle]::new(-1200,0,1600,1160)
+foreach ($width in @(220,680,850)) {
+    $sidebar=[Drawing.Rectangle]::new(-1150,400,$width,580)
+    $point=[SssAutoDrop]::FirstTrackPoint($client,$sidebar,34)
+    if ($point.X -le $sidebar.Right -or !$client.Contains($point) -or $point.Y -ne 417) {
+        throw 'Track row point not recalculated after sidebar resize.'
+    }
+}
+Write-Host 'PASS: track table coordinates follow resized sidebar.'

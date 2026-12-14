@@ -8,10 +8,12 @@ from ..navigation_trace import record_if_requested
 
 class MacAdapter:
     def __init__(self, read, verify, click, scroll, region, guard, image,
-                 confirm_selection=None):
+                 confirm_selection=None, resize=None):
         self.read,self.check,self.click,self.wheel=read,verify,click,scroll
         self.region,self.guard,self.image=region,guard,image
         self.confirm_selection=confirm_selection
+        self.resize_layout=resize
+        self.can_resize=resize is not None
     def image_bytes(self,frame):
         return self.image(frame.token)
 
@@ -43,6 +45,9 @@ class MacAdapter:
         self.wheel((x+w//2,y+h//2),-direction*notches)
         time.sleep(.28)
 
+    def resize(self,frame,width):
+        self.region=self.resize_layout(frame,width,self.guard)
+
     def expand(self,frame,row):
         from .native_input import keypress
         self.guard()
@@ -67,8 +72,8 @@ class MacAdapter:
         return fresh,hits[0] if matched and len(hits)==1 else None
 
 
-def navigate(read,verify,click,scroll,region,navigation,guard,image,confirm_selection=None):
-    adapter=MacAdapter(read,verify,click,scroll,region,guard,image,confirm_selection)
+def navigate(read,verify,click,scroll,region,navigation,guard,image,confirm_selection=None,resize=None):
+    adapter=MacAdapter(read,verify,click,scroll,region,guard,image,confirm_selection,resize)
     log=logging.getLogger(__name__)
     report=lambda message:log.info('Navigation: %s',message)
     adapter=record_if_requested(adapter,navigation,report)
