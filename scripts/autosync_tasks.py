@@ -278,6 +278,9 @@ def package(test):
         return python(*arguments)
     if sys.version_info < (3, 12):
         raise ValueError("Installer builds require Python 3.12 or newer. Run Install All first.")
+    if test and WINDOWS and windows_session() == 0:
+        return windows_script("Test-Installer.ps1", "-Interpreter", sys.executable,
+                              "-Builder", str(compiler))
     return run(sys.executable, *arguments)
 
 

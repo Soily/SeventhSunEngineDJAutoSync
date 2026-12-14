@@ -296,3 +296,36 @@ def test_mac_expanded_playlist(runner):
                         title_counts={'autosync test': 1, '• autosync test': 1})
     with pytest.raises(ValueError, match='not unique'):
         select(h, Path('Trance'))
+
+
+@pytest.mark.parametrize("session", [0, 1])
+def test_windows_installer_test_uses_interactive_desktop(runner, monkeypatch, session):
+    monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setattr(runner.sys, "platform", "win32")
+    monkeypatch.setattr(runner, "windows_session", lambda: session)
+    delegate = Mock(return_value=7)
+    launch = Mock(return_value=8)
+    monkeypatch.setattr(runner, "windows_script", delegate)
+    monkeypatch.setattr(runner, "run", launch)
+    builder = str(runner.PROJECT / "packaging/windows/build.py")
+    if session == 0:
+        assert runner.package(True) == 7
+        delegate.assert_called_once_with("Test-Installer.ps1", "-Interpreter", runner.sys.executable,
+                                         "-Builder", builder)
+        launch.assert_not_called()
+    else:
+        assert runner.package(True) == 8
+        launch.assert_called_once_with(runner.sys.executable, builder, "--test")
+        delegate.assert_not_called()
+
+
+def test_windows_installer_build_stays_in_current_session(runner, monkeypatch):
+    monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setattr(runner.sys, "platform", "win32")
+    session = Mock(side_effect=AssertionError("Build must not need a desktop"))
+    monkeypatch.setattr(runner, "windows_session", session)
+    launch = Mock(return_value=0)
+    monkeypatch.setattr(runner, "run", launch)
+    assert runner.package(False) == 0
+    launch.assert_called_once_with(runner.sys.executable, str(runner.PROJECT / "packaging/windows/build.py"))
+    session.assert_not_called()
