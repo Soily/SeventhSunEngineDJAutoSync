@@ -25,12 +25,12 @@ The profile stays available for reinstalling or for manual backup.
 ### Build the installer
 
 Open the Git checkout in VS Code on Windows and use Python 3.12 or newer.
-Run **Build Windows Installer** from **Tasks: Run Task** to create the setup
+Run **Build Installer** from **Tasks: Run Task** to create the setup
 executable in `dist/`. The task uses an installed NSIS compiler if available.
 Otherwise it downloads and verifies portable NSIS in `build/windows-installer/`
 on the first build and reuses it on subsequent builds.
 
-Run **Test Windows Installer** on the local Windows desktop. It builds from
+Run **Test Installer** on the local Windows desktop. It builds from
 the current checkout, opens the setup wizard and checks that the installed
 version can start Qt and load the bundled runtime. To validate Engine DJ
 integration, open the installed version, select a disposable music folder and
@@ -76,10 +76,12 @@ The installed app stores its configuration, inventory, and logs in
 Review the initial library comparison in Performance Mode before enabling
 Automatic Sync.
 
-On the Mac, run the VS Code task **Build macOS Installer** to build a test
+On the Mac, run the same VS Code task **Build Installer** to build a test
 package into `dist/`. The task uses a separate build environment and requires
-native Python 3.12 or newer and the Xcode command-line tools. The equivalent
-commands are:
+native Python 3.12 or newer and the Xcode command-line tools. **Test Installer**
+builds the package, opens macOS Installer, and checks the installed version and
+runtime when you close Installer. To test permissions, open the installed app
+from Applications. The equivalent build commands are:
 
 ```sh
 python3.13 -m venv .venv-macos-package

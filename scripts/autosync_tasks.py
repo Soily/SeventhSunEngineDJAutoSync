@@ -158,6 +158,8 @@ def set_mode(mode):
 
 
 def package(test):
+    if sys.platform == "darwin":
+        return package_macos(test)
     compiler = PROJECT / "packaging/windows/build.py"
     if test and not WINDOWS:
         raise ValueError("The Windows setup executable must be tested on a Windows desktop.")
@@ -169,9 +171,7 @@ def package(test):
     return run(sys.executable, *arguments)
 
 
-def package_macos():
-    if sys.platform != "darwin":
-        raise ValueError("Run Build macOS Installer on the Mac.")
+def package_macos(test):
     environment = PROJECT / ".venv-macos-package"
     result = create_venv(environment)
     if result:
@@ -179,7 +179,8 @@ def package_macos():
     builder = PROJECT / "packaging/macos"
     executable = str(environment / "bin/python")
     result = run(executable, "-m", "pip", "install", "-r", str(builder / "requirements.txt"))
-    return result or run(executable, str(builder / "build.py"))
+    arguments = [str(builder / "build.py"), *(("--build-and-test",) if test else ())]
+    return result or run(executable, *arguments)
 
 
 def main(argv=None):
@@ -203,7 +204,6 @@ def main(argv=None):
         "playlists": lambda _: app("engine-inspect", "--list-playlists"),
         "autostart": lambda args: autostart(args.remove),
         "package": lambda args: package(args.test),
-        "package-macos": lambda _: package_macos(),
     }
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)

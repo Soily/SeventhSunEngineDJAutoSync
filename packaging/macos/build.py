@@ -6,6 +6,7 @@ from importlib.metadata import distribution
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -100,11 +101,40 @@ def distribution_xml(path, version, architecture):
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
 
 
+def check_runtime(app, version):
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        actual = plistlib.load(stream)["CFBundleShortVersionString"]
+    if actual != version:
+        raise SystemExit(f"Expected AutoSync {version}, found {actual}.")
+    run(app / "Contents/MacOS/AutoSync", "--self-test",
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=30)
+
+
+def receipt():
+    result = subprocess.run(["/usr/sbin/pkgutil", "--pkg-info-plist", PACKAGE_ID],
+                            capture_output=True)
+    return plistlib.loads(result.stdout) if result.returncode == 0 else {}
+
+
+def test_installation(output, version):
+    previous = receipt().get("install-time")
+    print(f"Opening {output.name}. Complete Setup and close Installer to verify the app.",
+          flush=True)
+    run("/usr/bin/open", "-W", "-n", "-a", "Installer", output)
+    installed = receipt()
+    if installed.get("pkg-version") != version or installed.get("install-time") in (None, previous):
+        raise SystemExit("No new installation of the expected package was recorded.")
+    check_runtime(Path("/Applications") / f"{NAME}.app", version)
+    print(f"Installed AutoSync {version} passed the Qt, Vision, and SQLite checks.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-identity", help="Developer ID Application signing identity")
     parser.add_argument("--installer-identity", help="Developer ID Installer signing identity")
     parser.add_argument("--notary-profile", help="Keychain profile for xcrun notarytool")
+    parser.add_argument("--build-and-test", action="store_true",
+                        help="Build, open the installer, and verify the installed app")
     args = parser.parse_args()
     if sys.platform != "darwin" or platform.machine() not in ("arm64", "x86_64"):
         parser.error("Use native Python on an Apple Silicon or Intel Mac.")
@@ -134,8 +164,7 @@ def main():
         "--workpath", stage / "work", "--distpath", stage / "app", HERE / "AutoSync.spec", env=env)
     app = stage / "app" / f"{NAME}.app"
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
-    run(app / "Contents/MacOS/AutoSync", "--self-test",
-        env=dict(env, QT_QPA_PLATFORM="offscreen"), timeout=30)
+    check_runtime(app, version)
     run("/usr/bin/pkgbuild", "--component", app, "--install-location", "/Applications",
         "--identifier", PACKAGE_ID, "--version", version, stage / "AutoSync.pkg")
     resources = stage / "resources"
@@ -170,6 +199,8 @@ def main():
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
     output.with_suffix(".pkg.sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii")
     print(output)
+    if args.build_and_test:
+        test_installation(output, version)
 
 
 if __name__ == "__main__":

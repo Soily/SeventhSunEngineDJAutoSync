@@ -52,7 +52,7 @@
             "type": "process"
         },
         {
-            "label": "Build Windows Installer",
+            "label": "Build Installer",
             "args": [
                 "${workspaceFolder}/scripts/autosync_tasks.py",
                 "package"
@@ -71,7 +71,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(package) Build Installer",
-                    "detail": "Build the Windows x64 setup from this checkout"
+                    "detail": "Build the installer for the current operating system"
                 }
             },
             "problemMatcher": [],
@@ -83,7 +83,7 @@
             "type": "process"
         },
         {
-            "label": "Test Windows Installer",
+            "label": "Test Installer",
             "args": [
                 "${workspaceFolder}/scripts/autosync_tasks.py",
                 "package",
@@ -112,27 +112,6 @@
                 "reveal": "always",
                 "panel": "dedicated",
                 "clear": true
-            },
-            "type": "process"
-        },
-        {
-            "label": "Build macOS Installer",
-            "command": "python3",
-            "args": [
-                "${workspaceFolder}/scripts/autosync_tasks.py",
-                "package-macos"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "problemMatcher": [],
-            "presentation": {
-                "reveal": "always",
-                "panel": "dedicated",
-                "clear": true
-            },
-            "runOptions": {
-                "instanceLimit": 1
             },
             "type": "process"
         },
