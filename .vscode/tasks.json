@@ -15,7 +15,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "dashboard"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Install All",
@@ -37,7 +49,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(package) Install All",
-                    "detail": "Set up the development environment and Windows AutoSync startup task where available"
+                    "detail": "Set up development dependencies and Windows startup where applicable"
                 }
             },
             "problemMatcher": [],
@@ -152,7 +164,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(play) Run",
-                    "detail": "Start Windows AutoSync or monitor the configured folders on macOS"
+                    "detail": "Start AutoSync in the interactive desktop session"
                 }
             },
             "problemMatcher": [],
@@ -165,7 +177,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "start"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Show AutoSync Status",
@@ -178,7 +202,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(pulse) Status",
-                    "detail": "Show AutoSync mode and inventory status"
+                    "detail": "Show runtime status (selected macOS environment; last recorded snapshot)"
                 }
             },
             "problemMatcher": [],
@@ -191,7 +215,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "status"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Watch AutoSync Log",
@@ -204,7 +240,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(eye) Log",
-                    "detail": "Follow AutoSync log; Ctrl+C closes viewer only"
+                    "detail": "Follow runtime log (selected macOS environment); Ctrl+C closes viewer only"
                 }
             },
             "problemMatcher": [],
@@ -214,13 +250,23 @@
                 "clear": false
             },
             "runOptions": {
-                "instanceLimit": 1
+                "instanceLimit": 1,
+                "reevaluateOnRerun": true
             },
             "command": "${workspaceFolder}/.venv/bin/python",
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "log"
+                ]
+            }
         },
         {
             "label": "Capture Remote Desktop Screenshot",
@@ -233,7 +279,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(device-camera) Screen",
-                    "detail": "Capture interactive Windows desktop"
+                    "detail": "Capture desktop on Windows or macOS"
                 }
             },
             "problemMatcher": [],
@@ -276,7 +322,20 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "mode",
+                    "automatic"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "AutoSync Performance Mode",
@@ -303,7 +362,20 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "mode",
+                    "performance"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "AutoSync Pause",
@@ -330,7 +402,20 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "mode",
+                    "paused"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Inspect Engine DJ Database",
@@ -356,7 +441,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "inspect"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Inspect Engine DJ Target Playlist",
@@ -382,7 +479,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "target-playlist"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Compare Music Libraries",
@@ -395,7 +504,7 @@
                 "statusbar": {
                     "hide": false,
                     "label": "$(diff) Compare",
-                    "detail": "Compare configured inventory and Engine DJ (read only)"
+                    "detail": "Compare configured inventory and Engine DJ hierarchy (read only on macOS)"
                 }
             },
             "problemMatcher": [],
@@ -408,7 +517,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "compare"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Run All Tests",
@@ -599,7 +720,19 @@
             "windows": {
                 "command": "${workspaceFolder}/.venv/Scripts/python.exe"
             },
-            "type": "process"
+            "type": "process",
+            "osx": {
+                "command": "python3",
+                "args": [
+                    "${workspaceFolder}/scripts/autosync_tasks.py",
+                    "--environment",
+                    "${config:autosync.runtimeEnvironment}",
+                    "playlists"
+                ]
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            }
         },
         {
             "label": "Install AutoSync Autostart",

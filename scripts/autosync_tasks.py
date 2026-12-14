@@ -4,6 +4,7 @@ from collections import deque
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 import time
@@ -16,7 +17,6 @@ PROJECT = SCRIPTS.parent
 VENV = PROJECT / ".venv"
 WINDOWS = sys.platform == "win32"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if WINDOWS else "bin/python")
-LOG = PROJECT / "logs/engine_dj_auto_sync.log"
 
 
 def run(*arguments):
@@ -31,6 +31,59 @@ def python(*arguments):
 
 def app(*arguments):
     return python("-m", "engine_dj_auto_sync", *arguments)
+
+
+def mac_profile():
+    return Path.home() / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"
+
+
+def runtime_profile(environment):
+    return mac_profile() if sys.platform == "darwin" and environment == "production" else PROJECT
+
+
+def runtime_app(environment, *arguments):
+    profile = runtime_profile(environment)
+    if profile == PROJECT:
+        return app(*arguments)
+    if not (profile / "config.json").is_file():
+        raise ValueError(f"Installed AutoSync is not configured: {profile}")
+    if not VENV_PYTHON.is_file():
+        raise ValueError("Run Install All to create the project environment.")
+    return subprocess.call([str(VENV_PYTHON), "-m", "engine_dj_auto_sync", *arguments], cwd=profile)
+
+
+def open_macos_app(*, reveal=False):
+    bundle = Path("/Applications/Seventh Sun Engine DJ AutoSync.app")
+    if not bundle.is_dir():
+        raise ValueError(f"Install AutoSync first: {bundle}")
+    # The existing dashboard request protocol also works over SSH.
+    if reveal:
+        import json
+        profile = mac_profile()
+        config = profile / "config.json"
+        if config.is_file():
+            value = json.loads(config.read_text(encoding="utf-8-sig"))
+            database = (profile / value.get("inventory_database", "data/library.db")).resolve()
+            state = database.parent / (database.name + ".import")
+            if state.is_dir():
+                (state / "show-dashboard").touch()
+    return run("/usr/bin/open", str(bundle))
+
+
+def open_macos_development():
+    if not VENV_PYTHON.is_file():
+        raise ValueError("Run Install All to create the project environment.")
+    # Terminal starts the development GUI in the local desktop, not the SSH session.
+    directory = PROJECT / "data"
+    directory.mkdir(exist_ok=True)
+    launcher = directory / "open-development.command"
+    launcher.write_text(
+        "#!/bin/sh\ncd " + shlex.quote(str(PROJECT)) + " || exit 1\n"
+        + "exec " + shlex.quote(str(VENV_PYTHON)) + " -m engine_dj_auto_sync gui\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o700)
+    return run("/usr/bin/open", "-a", "Terminal", str(launcher))
 
 
 def windows_script(script, *arguments):
@@ -75,7 +128,9 @@ def setup(args):
     return result if result or args.venv_only else dependencies()
 
 
-def dashboard():
+def dashboard(environment):
+    if sys.platform == "darwin":
+        return open_macos_app(reveal=True) if environment == "production" else open_macos_development()
     if WINDOWS:
         import ctypes
         session = ctypes.c_uint()
@@ -95,18 +150,21 @@ def tests():
     return windows_control("Tests") if WINDOWS else python("-m", "pytest", "-q")
 
 
-def log():
-    return windows_control("Log") if WINDOWS else follow_log()
+def log(environment):
+    return windows_control("Log") if WINDOWS else follow_log(
+        runtime_profile(environment) / "logs/engine_dj_auto_sync.log")
 
 
-def follow_log():
-    print("Following {}. Ctrl+C stops the viewer.".format(LOG), flush=True)
+def follow_log(path):
+    print("Following {}. Ctrl+C stops the viewer.".format(path), flush=True)
+    if not path.is_file():
+        print("Waiting for the log file to be created.", flush=True)
     identity = None
     position = 0
     initial = True
     while True:
         try:
-            with LOG.open("rb") as stream:
+            with path.open("rb") as stream:
                 info = os.fstat(stream.fileno())
                 file_id = (info.st_dev, info.st_ino)
                 if file_id != identity or info.st_size < position:
@@ -137,24 +195,26 @@ def autostart(remove):
     return 0
 
 
-def start():
+def start(environment):
+    if sys.platform == "darwin":
+        return open_macos_app() if environment == "production" else open_macos_development()
     return windows_control("Start") if WINDOWS else app("watch")
 
 
-def status():
-    return windows_control("Status") if WINDOWS else app("sync-status")
+def status(environment):
+    return windows_control("Status") if WINDOWS else runtime_app(environment, "sync-status")
 
 
-def compare():
+def compare(environment):
     if sys.platform == "darwin":
-        return python(str(Path(task_platform.__file__)), "compare", str(PROJECT))
+        return python(str(Path(task_platform.__file__)), "compare", str(runtime_profile(environment)))
     return app("engine-compare")
 
 
-def set_mode(mode):
-    if mode == "automatic" and not WINDOWS:
+def set_mode(environment, mode):
+    if mode == "automatic" and not WINDOWS and sys.platform != "darwin":
         print("Monitoring continues. Native Engine DJ synchronization is not available on this platform.", flush=True)
-    return app("sync-mode", mode)
+    return runtime_app(environment, "sync-mode", mode)
 
 
 def package(test):
@@ -201,27 +261,29 @@ def show_user_guide():
 def main(argv=None):
     handlers = {
         "setup": setup,
-        "dashboard": lambda _: dashboard(),
-        "start": lambda _: start(),
-        "status": lambda _: status(),
-        "log": lambda _: log(),
+        "dashboard": lambda args: dashboard(args.environment),
+        "start": lambda args: start(args.environment),
+        "status": lambda args: status(args.environment),
+        "log": lambda args: log(args.environment),
         "screen": lambda _: capture_screen(),
-        "mode": lambda args: set_mode(args.mode),
-        "inspect": lambda _: app("engine-inspect"),
-        "target-playlist": lambda _: app("engine-inspect", "--target-playlist"),
-        "compare": lambda _: compare(),
+        "mode": lambda args: set_mode(args.environment, args.mode),
+        "inspect": lambda args: runtime_app(args.environment, "engine-inspect"),
+        "target-playlist": lambda args: runtime_app(args.environment, "engine-inspect", "--target-playlist"),
+        "compare": lambda args: compare(args.environment),
         "tests": lambda _: tests(),
         "git-status": lambda _: run("git", "status", "--short", "--branch"),
         "dependencies": lambda _: dependencies(),
         "syntax": lambda _: python("-m", "compileall", "-q", "src", "tests"),
         "version": lambda _: app("--version"),
         "init-config": lambda args: app("init-config", "--folder", args.folder),
-        "playlists": lambda _: app("engine-inspect", "--list-playlists"),
+        "playlists": lambda args: runtime_app(args.environment, "engine-inspect", "--list-playlists"),
         "autostart": lambda args: autostart(args.remove),
         "package": lambda args: package(args.test),
         "user-guide": lambda _: show_user_guide(),
     }
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--environment", choices=("dev", "production"), default="production",
+                        help="macOS runtime profile; independent of build and test tasks")
     commands = parser.add_subparsers(dest="action", required=True)
     for name in handlers:
         commands.add_parser(name)
@@ -233,6 +295,10 @@ def main(argv=None):
     commands.choices["package"].add_argument("--test", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if sys.platform == "darwin" and args.action in {
+            "dashboard", "start", "status", "log", "mode", "inspect", "target-playlist", "playlists", "compare"
+        }:
+            print(f"AutoSync environment: {args.environment} | {runtime_profile(args.environment)}", flush=True)
         return handlers[args.action](args) or 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print("AutoSync: {}".format(error), file=sys.stderr)
