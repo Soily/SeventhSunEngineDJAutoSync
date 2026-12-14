@@ -12,11 +12,12 @@ Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
 
   1. In Accessibility (called Device Control and Data Access on some
      versions), enable the installed AutoSync app. If it is missing, add
-     it from Applications. Return to AutoSync and click Check Again.
+     it from Applications. AutoSync checks this permission while the
+     settings page is open.
   2. In Screen & System Audio Recording, enable the same app. If macOS
      asks to quit and reopen, choose Quit & Reopen. If the screen prompt
-     remains while the switch is on, quit AutoSync and open it again
-     yourself from Applications. AutoSync reads screen images locally
+     remains while the switch is on, choose Quit & Reopen in AutoSync.
+     AutoSync reads screen images locally
      and does not record audio.
   3. If prompted for Automation, allow AutoSync to control System Events.
 

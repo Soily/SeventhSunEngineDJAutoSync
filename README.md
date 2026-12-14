@@ -70,8 +70,9 @@ available to exit safely. Running the Windows installer requires Windows.
 On macOS 14 or newer, install the package for your Mac and open **Seventh Sun
 Engine DJ AutoSync** from **Applications**. The first launch guides you through
 Accessibility, Screen Recording, and System Events consent, then opens the
-library setup. If macOS asks you to quit and reopen after granting Screen
-Recording, reopen the installed app from Applications. The package includes
+library setup. AutoSync checks for new Accessibility and Screen Recording
+grants while the dialog is open. If a grant requires a restart, choose
+**Quit & Reopen**. The package includes
 Python, Qt, and the compiled Vision helper. The installer displays the user
 notice and open-source information. The installed license texts are in
 `Contents/Resources/licenses` inside the app bundle.

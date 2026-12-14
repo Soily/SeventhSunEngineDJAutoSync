@@ -1,5 +1,7 @@
 """One Qt event loop and one continuous worker per inventory."""
+import os
 from pathlib import Path
+import sys
 from threading import Thread
 
 from PySide6.QtCore import QLockFile, Qt, QTimer, QUrl, Signal
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..platform_backend import prepare_engine, check_owner
 from ..core.config import AppConfig
+from ..core.setup import discover_executable
 from . import app_icon
 from .settings import Settings, open_user_guide
 from .browser import Browser, Playlists
@@ -296,6 +299,9 @@ def run_desktop(config_path, override, logger, background):
                     config.inventory_database = str(override)
                 if not config_path.exists():
                     config.target_playlist = ''
+                    if sys.platform == 'darwin' and getattr(sys, 'frozen', False):
+                        config.engine_executable = discover_executable(os.environ)
+                        prepare_engine(config, logger)
                 wizard = Settings(config, config_path, wizard=True)
                 if not wizard.exec():
                     return 0

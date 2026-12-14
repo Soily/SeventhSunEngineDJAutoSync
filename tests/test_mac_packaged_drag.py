@@ -1,15 +1,23 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
+from unittest.mock import Mock
+
+import pytest
 
 from engine_dj_auto_sync.macos import backend, drag
 
 
-def test_packaged_executable_dispatches_drag_without_opening_dashboard(monkeypatch):
+@pytest.fixture
+def launcher():
     source = Path(__file__).resolve().parents[1] / "packaging/macos/launch.py"
     spec = spec_from_file_location("mac_installer_launcher", source)
     launcher = module_from_spec(spec)
     spec.loader.exec_module(launcher)
+    return launcher
+
+
+def test_packaged_executable_dispatches_drag_without_opening_dashboard(monkeypatch, launcher):
     args = ["/Music/Test album", "123", "120", "435", "0", "300", "265", "660", "digest"]
     monkeypatch.setattr(sys, "argv", ["AutoSync", *backend.DRAG_WORKER, *args])
     monkeypatch.setattr(launcher, "drag_worker", lambda argv: 10 if argv == args else 1)
@@ -19,6 +27,19 @@ def test_packaged_executable_dispatches_drag_without_opening_dashboard(monkeypat
 
     monkeypatch.setattr(launcher, "QApplication", unexpected_dashboard)
     assert launcher.launch() == 10
+
+
+def test_permission_relaunch_uses_the_installed_bundle(monkeypatch, tmp_path, launcher):
+    bundle = tmp_path / "Seventh Sun Engine DJ AutoSync.app"
+    monkeypatch.setattr(launcher.sys, "executable", str(bundle / "Contents/MacOS/AutoSync"))
+    popen = Mock()
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    launcher.reopen_app()
+    command = popen.call_args.args[0]
+    assert command[:2] == ["/bin/sh", "-c"]
+    assert command[-2:] == [str(launcher.os.getpid()), str(bundle.resolve())]
+    assert '/usr/bin/open -n "$2"' in command[2]
+    assert popen.call_args.kwargs["start_new_session"]
 
 
 def test_drag_worker_checks_target_before_starting_drag(monkeypatch):

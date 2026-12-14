@@ -52,3 +52,23 @@ def test_mac_startup_failure_does_not_stop_monitoring(tmp_path, monkeypatch):
     log = Mock()
     startup.prepare_engine(AppConfig(engine_executable=str(app)), log)
     log.warning.assert_called_once_with('Optional Engine DJ startup failed: %s', 'Cannot open application')
+
+
+def test_installed_mac_starts_detected_engine_before_first_setup(tmp_path, monkeypatch, qtbot):
+    from engine_dj_auto_sync.gui import tray
+
+    calls = []
+    monkeypatch.setattr(tray.sys, 'platform', 'darwin')
+    monkeypatch.setattr(tray.sys, 'frozen', True, raising=False)
+    engine = '/Applications/Engine DJ.app'
+    monkeypatch.setattr(tray, 'discover_executable', lambda _: engine)
+    monkeypatch.setattr(tray, 'prepare_engine', lambda config, _: calls.append(config.engine_executable))
+
+    def wizard(config, path, *, wizard):
+        assert wizard and config.engine_executable == engine
+        calls.append('setup')
+        return Mock(exec=Mock(return_value=0))
+
+    monkeypatch.setattr(tray, 'Settings', wizard)
+    assert tray.run_desktop(tmp_path / 'config.json', None, Mock(), False) == 0
+    assert calls == [engine, 'setup']
