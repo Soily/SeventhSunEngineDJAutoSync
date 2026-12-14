@@ -5,7 +5,7 @@ $path = Join-Path (Split-Path $PSScriptRoot -Parent) 'src\engine_dj_auto_sync\wi
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names = @('Confirm-NavigationMode','Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild','Get-BranchAnchors')
+$names = @('Confirm-NavigationMode','Find-ChildInView','Find-DirectChild','Find-HierarchyTarget','Resolve-OcrSpacing','Same-TreeRow','Same-TreeView','Find-ScrollOverlap','Get-PageNotches','Get-PageOverlap','Scroll-TreePage','Find-UniqueTreeRow','Find-ExpandedChild','Get-BranchAnchors','Find-BranchScrollOverlap','Get-BranchPageStart')
 foreach ($fn in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)) {
     if ($fn.Name -in $names) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -282,4 +282,71 @@ function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
 }
 $hit=Find-ExpandedChild 1 $parent $parentNode $child 600
 Assert-True ($hit.Name -ceq 'Artist 250' -and $script:wheelCalls -lt 40) 'Search long branch across recurring missing OCR rows'
+# One exact unique sibling is enough to identify a real scroll translation.
+$parentNode=[pscustomobject]@{children=@('Alpha','Bravo','Target','Zulu');unique_children=@('Alpha','Bravo','Zulu')}
+$before=@((New-Row 'Alpha' 60 120),(New-Row 'Bravo' 60 140),(New-Row 'Unrelated OCR' 60 160))
+$after=@((New-Row 'Bravo' 61 100),(New-Row 'Changed OCR' 60 120),(New-Row 'Target' 60 140))
+$overlap=Get-PageOverlap $before $after -120 @{ParentNode=$parentNode;DepthX=60}
+Assert-True ($overlap.Last.Name -ceq 'Bravo' -and $overlap.Delta -eq 40) 'A unique database sibling restores overlap despite other changed OCR captions'
+$after=@((New-Row 'Alpha' 60 80),(New-Row 'Bravo' 60 120))
+Assert-True ($null -eq (Find-BranchScrollOverlap $before $after $parentNode 60)) 'Reject contradictory movement of unique siblings'
+$after=@((New-Row 'Bravo' 60 100),(New-Row 'Bravo' 60 120))
+Assert-True ($null -eq (Find-BranchScrollOverlap $before $after $parentNode 60)) 'Do not recover overlap from a duplicated anchor'
+# Real branch search after losing all shared captions: the new viewport
+# independently contains the requested child beside an exact database sibling.
+$script:treePosition=0; $script:wheelCalls=0
+$parent=New-Row 'Parent' 40 100
+$child=[pscustomobject]@{name='Target';unique=$false}
+function Read-OcrRows([int]$enginePid) {
+    if ($script:treePosition -eq 0) {
+        New-Row 'Parent' 40 100
+        New-Row 'Alpha' 60 120
+        New-Row 'Bravo' 60 140
+    } else {
+        New-Row 'Target' 60 100
+        New-Row 'Zulu' 60 120
+        New-Row 'Outside' 40 140
+    }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    $script:wheelCalls++
+    $script:treePosition=1
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Name -ceq 'Target' -and $script:wheelCalls -eq 1) 'Re-anchor a changed viewport without restarting the branch search'
+$rows=@((New-Row 'Target' 60 100),(New-Row 'Other parent' 40 120),(New-Row 'Zulu' 60 140))
+$start=Get-BranchPageStart $rows $parentNode 40 60 20
+Assert-True ($start.Name -ceq 'Zulu') 'Do not re-anchor through a visible parent boundary'
+$rows=@((New-Row 'Target' 60 100),(New-Row 'Zulu' 60 140))
+$start=Get-BranchPageStart $rows $parentNode 40 60 20
+Assert-True ($start.Name -ceq 'Zulu') 'Do not re-anchor backwards through an unreadable gap'
+$rows=@((New-Row 'Target' 60 100),(New-Row 'Foreign' 60 120))
+Assert-True ($null -eq (Get-BranchPageStart $rows $parentNode 40 60 20)) 'A viewport without a unique database sibling cannot re-establish an ambiguous branch'
+# Recovery must also continue searching when the next page has only a
+# known sibling, not the requested target yet.
+$script:treePosition=0; $script:wheelCalls=0
+$parentNode=[pscustomobject]@{children=@('Alpha','Bravo','Charlie','Delta','Target','Zulu');unique_children=@('Alpha','Bravo','Charlie','Delta','Zulu')}
+function Read-OcrRows([int]$enginePid) {
+    if ($script:treePosition -eq 0) {
+        New-Row 'Parent' 40 100
+        New-Row 'Alpha' 60 120
+        New-Row 'Bravo' 60 140
+    } elseif ($script:treePosition -eq 1) {
+        New-Row 'Charlie' 60 100
+        New-Row 'Delta' 60 120
+    } else {
+        New-Row 'Delta' 60 100
+        New-Row 'Target' 60 120
+        New-Row 'Zulu' 60 140
+    }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    if ($delta -ge 0) { throw 'Unexpected reverse after re-anchoring' }
+    $script:wheelCalls++
+    $script:treePosition++
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Name -ceq 'Target' -and $script:wheelCalls -eq 2) 'Continue downward across independently anchored pages before the target appears'
 Write-Host 'Playlist navigation tests passed.'

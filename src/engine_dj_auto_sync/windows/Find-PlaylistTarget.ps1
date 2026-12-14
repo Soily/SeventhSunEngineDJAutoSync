@@ -156,9 +156,30 @@ function Get-PageNotches($rows,$overlap,[int]$used,[int]$maximum=4) {
     $distance = $span-[Math]::Max(4*$pitch,$span*0.25)
     return [int][Math]::Max(1,[Math]::Min($maximum,[Math]::Floor($distance*$used/$overlap.Delta)))
 }
-function Get-PageOverlap($before,$after,[int]$direction) {
-    if ($direction -lt 0) { return Find-ScrollOverlap $before $after }
-    return Find-ScrollOverlap $after $before
+# A single exact, globally unique database child identifies the same row
+# across captures. Other OCR captions need not repeat or agree. Conflicting
+# displacement of known children is still not evidence of continuity.
+function Find-BranchScrollOverlap($before,$after,$parentNode,[int]$depthX) {
+    $pairs = @()
+    foreach ($old in $before) {
+        if ([Math]::Abs($old.X-$depthX) -gt 3 -or $parentNode.unique_children -cnotcontains $old.Name) { continue }
+        $oldHits = @($before | Where-Object { $_.Name -ceq $old.Name })
+        $newHits = @($after | Where-Object { $_.Name -ceq $old.Name })
+        if ($oldHits.Count -ne 1 -or $newHits.Count -ne 1 -or [Math]::Abs($newHits[0].X-$depthX) -gt 3) { continue }
+        $pairs += [pscustomobject]@{Old=$old; New=$newHits[0]; Delta=($old.Y-$newHits[0].Y)}
+    }
+    if (!$pairs.Count -or @($pairs | Where-Object { $_.Delta -le 3 }).Count) { return $null }
+    $ordered = @($pairs | Sort-Object {$_.Old.Y})
+    if (@($ordered | Where-Object { [Math]::Abs($_.Delta-$ordered[0].Delta) -gt 6 }).Count) { return $null }
+    return [pscustomobject]@{First=$ordered[0].New; Last=$ordered[-1].New; Delta=$ordered[0].Delta}
+}
+function Get-PageOverlap($before,$after,[int]$direction,$state=$null) {
+    if ($direction -gt 0) { $swap=$before; $before=$after; $after=$swap }
+    $overlap = Find-ScrollOverlap $before $after
+    if ($null -eq $overlap -and $state -and $state.ParentNode) {
+        $overlap = Find-BranchScrollOverlap $before $after $state.ParentNode $state.DepthX
+    }
+    return $overlap
 }
 function Scroll-TreePage([int]$enginePid,$rows,[int]$direction,$state) {
     $used = [int]$state.Notches
@@ -178,7 +199,7 @@ function Scroll-TreePage([int]$enginePid,$rows,[int]$direction,$state) {
         }
     }
     if (Same-TreeView $rows $next) { $state.Notches=1; return $next }
-    $overlap = Get-PageOverlap $rows $next $direction
+    $overlap = Get-PageOverlap $rows $next $direction $state
     if ($used -gt 1 -and $null -eq $overlap) {
         # Recover an unexpectedly large jump in single wheel steps. Do not
         # infer continuity from an unrelated page. Reduce speed for this pass.
@@ -189,7 +210,7 @@ function Scroll-TreePage([int]$enginePid,$rows,[int]$direction,$state) {
                 $next = @(Scroll-Tree $enginePid $next $direction)
                 break
             }
-            $overlap = Get-PageOverlap $rows $next $direction
+            $overlap = Get-PageOverlap $rows $next $direction $state
             if ($null -ne $overlap) { break }
         }
         # If OCR cannot establish continuity even at single-step speed, the
@@ -283,6 +304,21 @@ function Get-BranchAnchors($rows,$after,$parentNode,[int]$parentX,$depthX=$null)
             @($rows | Where-Object { $_.Name -ceq $row.Name }).Count -eq 1) { $row }
     }
 }
+# Re-establish the branch from a fresh viewport when OCR cannot match the
+# previous page. Walk backwards only through contiguous, indented rows; a
+# visible boundary or an unreadable gap must not connect unrelated branches.
+function Get-BranchPageStart($rows,$parentNode,[int]$parentX,[int]$depthX,[double]$pitch) {
+    for ($i=0; $i -lt $rows.Count; $i++) {
+        $row=$rows[$i]
+        if ([Math]::Abs($row.X-$depthX) -gt 3 -or $parentNode.unique_children -cnotcontains $row.Name -or
+            @($rows | Where-Object { $_.Name -ceq $row.Name }).Count -ne 1) { continue }
+        $start=$i
+        while ($start -gt 0 -and $rows[$start-1].X -gt $parentX+3 -and
+               $rows[$start].Y-$rows[$start-1].Y -le $pitch*1.55) { $start-- }
+        return $rows[$start]
+    }
+    return $null
+}
 function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]$limit,[switch]$VisibleOnly) {
     if ($childNode.unique) {
         # Exact globally unique database title, even if parent OCR changed.
@@ -349,7 +385,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         }
     }
     $last = $parent
-    $scrollState = @{Notches=1; Maximum=$rows.Count}
+    $scrollState = @{Notches=1; Maximum=$rows.Count; ParentNode=$parentNode; DepthX=$depthX}
     for ($i=0; $i -lt $limit; $i++) {
         $anchors = @(Get-BranchAnchors $rows $after $parentNode $parent.X $depthX)
         $anchorY = if ($anchors.Count) { $anchors[-1].Y } else { $last.Y }
@@ -377,12 +413,29 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         $previous = $rows
         $rows = @(Scroll-TreePage $enginePid $rows -120 $scrollState)
         if (Same-TreeView $previous $rows) { break }
-        $overlap = Find-ScrollOverlap $before $rows
+        $overlap = Get-PageOverlap $before $rows -120 $scrollState
         if ($null -eq $overlap) {
-            throw "Cannot establish continuous playlist scrolling under '$($parent.Name)' toward '$($childNode.name)' (previous rows: $($before.Count), current: $($rows.Count))."
+            # The wheel has already moved. Re-read the current viewport once
+            # before starting over or sending another wheel event.
+            Start-Sleep -Milliseconds 250
+            $rows = @(Read-OcrRows $enginePid)
+            $overlap = Get-PageOverlap $before $rows -120 $scrollState
         }
-        $last=$overlap.Last; $pageStartY=$overlap.First.Y
-        $after=@($rows | Where-Object {$_.Y -gt $last.Y})
+        if ($null -ne $overlap) {
+            $last=$overlap.Last; $pageStartY=$overlap.First.Y
+        } else {
+            # Exact unique database siblings independently identify this page
+            # even if no common OCR caption survived the transition. Search
+            # its proven segment, including rows before the first anchor.
+            $start = Get-BranchPageStart $rows $parentNode $parent.X $depthX $pitch
+            if ($null -eq $start) {
+                throw "Cannot establish continuous playlist scrolling under '$($parent.Name)' toward '$($childNode.name)' (previous rows: $($before.Count), current: $($rows.Count))."
+            }
+            $pageStartY=$start.Y
+            $last=[pscustomobject]@{Y=($start.Y-$pitch)}
+            $scrollState.Notches=1
+        }
+        $after=@($rows | Where-Object {$_.Y -gt $last.Y -and $_.Y -ge $pageStartY})
     }
     throw "Child playlist not found: $($childNode.name)"
 }
