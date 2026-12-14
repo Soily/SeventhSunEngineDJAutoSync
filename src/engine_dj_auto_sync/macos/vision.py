@@ -115,12 +115,17 @@ def expand_to(read, verify, click, region, navigation):
     raise ValueError(f'Cannot reveal playlist {leaf["name"]}.')
 
 def window():
-    output = subprocess.check_output(['osascript', '-e', '''
+    result = subprocess.run(['osascript', '-e', '''
 tell application "System Events" to tell process "Engine DJ"
     if not frontmost then error "Engine DJ lost focus"
     return {unix id, position of window 1, size of window 1}
-end tell'''], text=True, timeout=8)
-    return tuple(map(int, output.split(',')))
+end tell'''], text=True, timeout=8, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"Engine DJ window query failed (exit {result.returncode}): "
+            f"{result.stderr.strip() or result.stdout.strip() or 'No diagnostic output'}"
+        )
+    return tuple(map(int, result.stdout.split(',')))
 
 
 def capture(region, raw):
