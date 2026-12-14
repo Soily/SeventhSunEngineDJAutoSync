@@ -11,23 +11,110 @@ def runner(monkeypatch):
     return importlib.import_module("autosync_tasks")
 
 
-def test_windows_tasks_keep_existing_script_entry_points(runner, monkeypatch):
+def test_windows_development_tasks_keep_script_entry_points(runner, monkeypatch):
     monkeypatch.setattr(runner, "WINDOWS", True)
     delegate = Mock(return_value=0)
+    follow = Mock(return_value=0)
     monkeypatch.setattr(runner, "windows_script", delegate)
+    monkeypatch.setattr(runner, "follow_log", follow)
     for action in (["setup", "--no-start"], ["start"], ["status"], ["log"], ["tests"], ["screen"],
                    ["autostart"], ["autostart", "--remove"]):
-        assert runner.main(action) == 0
+        assert runner.main(["--environment", "dev", *action]) == 0
     assert delegate.call_args_list == [
         call("Install-All.ps1", "-NoStart"),
         call("VSCode-AutoSync.ps1", "-Action", "Start"),
         call("VSCode-AutoSync.ps1", "-Action", "Status"),
-        call("VSCode-AutoSync.ps1", "-Action", "Log"),
         call("VSCode-AutoSync.ps1", "-Action", "Tests"),
-        call("Show-DesktopScreenshot.ps1"),
+        call("Show-DesktopScreenshot.ps1", "-Interpreter", str(runner.VENV_PYTHON.with_name("pythonw.exe"))),
         call("Install-AutoSync.ps1"),
         call("Uninstall-AutoSync.ps1"),
     ]
+    follow.assert_called_once_with(runner.PROJECT / "logs/engine_dj_auto_sync.log")
+
+
+def test_windows_production_uses_installed_profile_and_interpreter(runner, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    profile = tmp_path / "SeventhSunStudio/EngineDJAutoSync/profile"
+    profile.mkdir(parents=True)
+    (profile / "config.json").write_text("{}")
+    runtime = tmp_path / "Custom installation/runtime/9.8.7"
+    runtime.mkdir(parents=True)
+    (runtime / "python.exe").touch()
+    (runtime / "pythonw.exe").touch()
+    monkeypatch.setattr(runner, "windows_runtime", lambda: runtime)
+    monkeypatch.setattr(runner, "VENV_PYTHON", tmp_path / "missing dev environment/python.exe")
+    child = Mock(return_value=0)
+    follow = Mock(return_value=0)
+    launch = Mock(return_value=0)
+    delegate = Mock(return_value=0)
+    monkeypatch.setattr(runner.subprocess, "call", child)
+    monkeypatch.setattr(runner, "follow_log", follow)
+    monkeypatch.setattr(runner, "open_windows_production", launch)
+    monkeypatch.setattr(runner, "windows_script", delegate)
+    for action in (["start"], ["dashboard"], ["status"], ["log"], ["mode", "automatic"],
+                   ["mode", "performance"], ["mode", "paused"], ["inspect"],
+                   ["target-playlist"], ["playlists"], ["compare"], ["screen"]):
+        assert runner.main(["--environment", "production", *action]) == 0
+    follow.assert_called_once_with(profile / "logs/engine_dj_auto_sync.log")
+    assert launch.call_args_list == [call(), call()]
+    for actual, arguments in zip(child.call_args_list, [
+        ["sync-status"], ["sync-mode", "automatic"], ["sync-mode", "performance"],
+        ["sync-mode", "paused"], ["engine-inspect"], ["engine-inspect", "--target-playlist"],
+        ["engine-inspect", "--list-playlists"], ["engine-compare"]], strict=True):
+        assert actual == call([str(runtime / "python.exe"), "-m", "engine_dj_auto_sync", *arguments], cwd=profile)
+    delegate.assert_called_once_with("Show-DesktopScreenshot.ps1", "-Interpreter", str(runtime / "pythonw.exe"))
+    assert f"AutoSync environment: production | {profile}" in capsys.readouterr().out
+
+
+def test_windows_production_missing_profile_does_not_use_checkout(runner, monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    child = Mock()
+    monkeypatch.setattr(runner, "app", child)
+    with pytest.raises(ValueError, match="not configured"):
+        runner.runtime_app("production", "sync-status")
+    with pytest.raises(ValueError, match="profile not found"):
+        runner.log("production")
+    child.assert_not_called()
+
+
+def test_windows_runtime_resolves_registered_version(runner, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    location = tmp_path / "custom installation"
+    runtime = location / "runtime/9.8.7"
+    runtime.mkdir(parents=True)
+    (runtime / "python.exe").touch()
+    registry = SimpleNamespace(HKEY_CURRENT_USER=object(), OpenKey=MagicMock(),
+        QueryValueEx=lambda key, name: ({"InstallLocation": str(location), "DisplayVersion": "9.8.7"}[name], 1))
+    monkeypatch.setitem(runner.sys.modules, "winreg", registry)
+    assert runner.windows_runtime() == runtime
+    (runtime / "python.exe").unlink()
+    with pytest.raises(ValueError, match="runtime not found"):
+        runner.windows_runtime()
+
+
+@pytest.mark.parametrize("session", [0, 1])
+def test_windows_production_launch_uses_interactive_desktop(runner, monkeypatch, tmp_path, session):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    interpreter = tmp_path / "pythonw.exe"
+    interpreter.touch()
+    monkeypatch.setattr(runner, "windows_profile", lambda: profile)
+    monkeypatch.setattr(runner, "windows_runtime", lambda: tmp_path)
+    monkeypatch.setattr(runner, "windows_session", lambda: session)
+    delegate = Mock(return_value=0)
+    launch = Mock()
+    monkeypatch.setattr(runner, "windows_script", delegate)
+    monkeypatch.setattr(runner.subprocess, "Popen", launch)
+    assert runner.open_windows_production() == 0
+    if session == 0:
+        delegate.assert_called_once_with("Open-Production.ps1", "-Interpreter", str(interpreter), "-Profile", str(profile))
+        launch.assert_not_called()
+    else:
+        launch.assert_called_once_with([str(interpreter), "-m", "engine_dj_auto_sync", "gui"], cwd=profile)
+        delegate.assert_not_called()
 
 
 @pytest.mark.parametrize("environment", ["dev", "production"])
@@ -64,6 +151,7 @@ def test_mac_runtime_tasks_use_selected_profile(runner, monkeypatch, tmp_path, e
 
 
 def test_mac_runtime_cli_uses_profile_as_working_directory(runner, monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "WINDOWS", False)
     monkeypatch.setattr(runner.sys, "platform", "darwin")
     monkeypatch.setattr(runner, "mac_profile", lambda: tmp_path)
     exe = tmp_path / "python"
@@ -77,6 +165,7 @@ def test_mac_runtime_cli_uses_profile_as_working_directory(runner, monkeypatch, 
 
 
 def test_mac_runtime_cli_does_not_fall_back_to_checkout(runner, monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "WINDOWS", False)
     monkeypatch.setattr(runner.sys, "platform", "darwin")
     monkeypatch.setattr(runner, "mac_profile", lambda: tmp_path)
     with pytest.raises(ValueError, match="not configured"):
@@ -100,16 +189,18 @@ def test_mac_dev_launcher_uses_interactive_terminal(runner, monkeypatch, tmp_pat
     child.assert_called_once_with("/usr/bin/open", "-a", "Terminal", str(launcher))
 
 
-def test_workspace_runtime_setting_only_changes_macos_tasks(runner):
+def test_workspace_runtime_setting_applies_to_both_platforms(runner):
     import json
     config = json.loads((runner.PROJECT / ".vscode/settings.json").read_text())
     assert config["autosync.runtimeEnvironment"] in ("dev", "production")
     tasks = json.loads((runner.PROJECT / ".vscode/tasks.json").read_text())["tasks"]
-    runtime = {"dashboard", "start", "status", "log", "mode", "inspect", "target-playlist", "playlists", "compare"}
+    runtime = {"dashboard", "start", "status", "log", "mode", "inspect", "target-playlist", "playlists", "compare", "screen"}
     for task in tasks:
         args = task.get("args", [])
         if len(args) > 1 and args[1] in runtime:
             assert task["osx"]["args"][1:3] == ["--environment", "${config:autosync.runtimeEnvironment}"]
+            assert task["windows"]["args"][2:4] == ["--environment", "${config:autosync.runtimeEnvironment}"]
+            assert task["windows"]["args"][4:] == args[1:]
         else:
             assert "autosync.runtimeEnvironment" not in str(task)
 

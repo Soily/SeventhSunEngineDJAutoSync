@@ -37,8 +37,35 @@ def mac_profile():
     return Path.home() / "Library/Application Support/Seventh Sun Studio/Engine DJ AutoSync"
 
 
+def windows_profile():
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        raise ValueError("LOCALAPPDATA is unavailable for the current Windows user.")
+    return Path(local) / "SeventhSunStudio" / "EngineDJAutoSync" / "profile"
+
+
+def windows_runtime():
+    import winreg
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SeventhSunEngineDJAutoSync"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            location = winreg.QueryValueEx(key, "InstallLocation")[0]
+            version = winreg.QueryValueEx(key, "DisplayVersion")[0]
+    except OSError as error:
+        raise ValueError("Install AutoSync for the current Windows user first.") from error
+    runtime = Path(location) / "runtime" / version
+    if not (runtime / "python.exe").is_file():
+        raise ValueError(f"Installed AutoSync runtime not found: {runtime}")
+    return runtime
+
+
 def runtime_profile(environment):
-    return mac_profile() if sys.platform == "darwin" and environment == "production" else PROJECT
+    if environment == "production":
+        if WINDOWS:
+            return windows_profile()
+        if sys.platform == "darwin":
+            return mac_profile()
+    return PROJECT
 
 
 def runtime_app(environment, *arguments):
@@ -47,9 +74,10 @@ def runtime_app(environment, *arguments):
         return app(*arguments)
     if not (profile / "config.json").is_file():
         raise ValueError(f"Installed AutoSync is not configured: {profile}")
-    if not VENV_PYTHON.is_file():
+    interpreter = windows_runtime() / "python.exe" if WINDOWS else VENV_PYTHON
+    if not interpreter.is_file():
         raise ValueError("Run Install All to create the project environment.")
-    return subprocess.call([str(VENV_PYTHON), "-m", "engine_dj_auto_sync", *arguments], cwd=profile)
+    return subprocess.call([str(interpreter), "-m", "engine_dj_auto_sync", *arguments], cwd=profile)
 
 
 def open_macos_app(*, reveal=False):
@@ -128,16 +156,33 @@ def setup(args):
     return result if result or args.venv_only else dependencies()
 
 
+def windows_session():
+    import ctypes
+    session = ctypes.c_uint()
+    if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+        raise OSError("Could not identify the Windows login session.")
+    return session.value
+
+
+def open_windows_production():
+    profile = windows_profile()
+    interpreter = windows_runtime() / "pythonw.exe"
+    if not interpreter.is_file() or not profile.is_dir():
+        raise ValueError(f"Installed AutoSync is incomplete: {profile}")
+    if windows_session() == 0:
+        return windows_script("Open-Production.ps1", "-Interpreter", str(interpreter), "-Profile", str(profile))
+    # The installed GUI already handles duplicate launches and dashboard requests.
+    subprocess.Popen([str(interpreter), "-m", "engine_dj_auto_sync", "gui"], cwd=profile)
+    return 0
+
+
 def dashboard(environment):
     if sys.platform == "darwin":
         return open_macos_app(reveal=True) if environment == "production" else open_macos_development()
     if WINDOWS:
-        import ctypes
-        session = ctypes.c_uint()
-        user_session = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
-        if not user_session:
-            raise OSError("Could not identify the Windows login session.")
-        if session.value == 0:
+        if environment == "production":
+            return open_windows_production()
+        if windows_session() == 0:
             return windows_script("Open-Dashboard.ps1")
         gui_python = VENV_PYTHON.with_name("pythonw.exe")
         if gui_python.is_file():
@@ -151,8 +196,10 @@ def tests():
 
 
 def log(environment):
-    return windows_control("Log") if WINDOWS else follow_log(
-        runtime_profile(environment) / "logs/engine_dj_auto_sync.log")
+    profile = runtime_profile(environment)
+    if environment == "production" and not profile.is_dir():
+        raise ValueError(f"Installed AutoSync profile not found: {profile}")
+    return follow_log(profile / "logs/engine_dj_auto_sync.log")
 
 
 def follow_log(path):
@@ -182,9 +229,10 @@ def follow_log(path):
         time.sleep(0.5)
 
 
-def capture_screen():
+def capture_screen(environment):
     if WINDOWS:
-        return windows_script("Show-DesktopScreenshot.ps1")
+        interpreter = windows_runtime() / "pythonw.exe" if environment == "production" else VENV_PYTHON.with_name("pythonw.exe")
+        return windows_script("Show-DesktopScreenshot.ps1", "-Interpreter", str(interpreter))
     return task_platform.capture_screen(PROJECT)
 
 
@@ -198,17 +246,19 @@ def autostart(remove):
 def start(environment):
     if sys.platform == "darwin":
         return open_macos_app() if environment == "production" else open_macos_development()
-    return windows_control("Start") if WINDOWS else app("watch")
+    if WINDOWS:
+        return open_windows_production() if environment == "production" else windows_control("Start")
+    return app("watch")
 
 
 def status(environment):
-    return windows_control("Status") if WINDOWS else runtime_app(environment, "sync-status")
+    return windows_control("Status") if WINDOWS and environment == "dev" else runtime_app(environment, "sync-status")
 
 
 def compare(environment):
     if sys.platform == "darwin":
         return python(str(Path(task_platform.__file__)), "compare", str(runtime_profile(environment)))
-    return app("engine-compare")
+    return runtime_app(environment, "engine-compare")
 
 
 def set_mode(environment, mode):
@@ -265,7 +315,7 @@ def main(argv=None):
         "start": lambda args: start(args.environment),
         "status": lambda args: status(args.environment),
         "log": lambda args: log(args.environment),
-        "screen": lambda _: capture_screen(),
+        "screen": lambda args: capture_screen(args.environment),
         "mode": lambda args: set_mode(args.environment, args.mode),
         "inspect": lambda args: runtime_app(args.environment, "engine-inspect"),
         "target-playlist": lambda args: runtime_app(args.environment, "engine-inspect", "--target-playlist"),
@@ -283,7 +333,7 @@ def main(argv=None):
     }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("dev", "production"), default="production",
-                        help="macOS runtime profile; independent of build and test tasks")
+                        help="Runtime profile on Windows and macOS; independent of build and test tasks")
     commands = parser.add_subparsers(dest="action", required=True)
     for name in handlers:
         commands.add_parser(name)
@@ -295,8 +345,8 @@ def main(argv=None):
     commands.choices["package"].add_argument("--test", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if sys.platform == "darwin" and args.action in {
-            "dashboard", "start", "status", "log", "mode", "inspect", "target-playlist", "playlists", "compare"
+        if (WINDOWS or sys.platform == "darwin") and args.action in {
+            "dashboard", "start", "status", "log", "mode", "inspect", "target-playlist", "playlists", "compare", "screen"
         }:
             print(f"AutoSync environment: {args.environment} | {runtime_profile(args.environment)}", flush=True)
         return handlers[args.action](args) or 0

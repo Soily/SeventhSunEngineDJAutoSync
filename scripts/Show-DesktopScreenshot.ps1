@@ -1,3 +1,4 @@
+param([Parameter(Mandatory=$true)][string]$Interpreter)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
@@ -7,8 +8,10 @@ New-Item -ItemType Directory -Path $data -Force | Out-Null
 $image = Join-Path $data 'desktop-screenshot.png'
 $result = Join-Path $data 'desktop-screenshot.json'
 Remove-Item $image, $result -ErrorAction SilentlyContinue
-$principal = (Get-ScheduledTask -TaskName 'Seventh Sun - Engine DJ AutoSync').Principal
-$action = New-ScheduledTaskAction -Execute "$root\.venv\Scripts\pythonw.exe" `
+if (-not (Test-Path -LiteralPath $Interpreter -PathType Leaf)) { throw "Python launcher not found: $Interpreter" }
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$action = New-ScheduledTaskAction -Execute $Interpreter `
     -Argument "`"$root\scripts\Capture-Desktop.py`" `"$image`" `"$result`"" -WorkingDirectory $root
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
