@@ -240,6 +240,74 @@ public static class SssAutoDrop {
         return Clipboard.GetText()==expected && current==GetClipboardSequenceNumber();
     }
 
+    // The Qt inline editor need not expose UIA Edit/ValuePattern. Verify
+    // selected text using the same native clipboard proof as library search.
+    public sealed class RenameClipboard : IDisposable {
+        readonly int pid;
+        readonly DataObject backup;
+        bool backedUp;
+        uint lastSequence;
+        bool changed;
+        public RenameClipboard(int enginePid) {
+            pid=enginePid;
+            lastSequence=GetClipboardSequenceNumber();
+            try {
+                var original=Clipboard.GetDataObject();
+                backup=new DataObject();
+                if (original!=null) {
+                    foreach (string format in original.GetFormats(false)) {
+                        object data=original.GetData(format,false);
+                        if (data!=null) backup.SetData(format,false,data);
+                    }
+                }
+                backedUp=lastSequence==GetClipboardSequenceNumber();
+            } catch { backedUp=false; }
+            lastSequence=GetClipboardSequenceNumber();
+        }
+        void ObserveClipboard() {
+            uint current=GetClipboardSequenceNumber();
+            // Clipboard history/remote desktop can update the sequence. Do
+            // not restore an outdated snapshot, or make it a rename blocker.
+            if (current!=lastSequence) { backedUp=false; lastSequence=current; }
+        }
+        public bool Matches(string expected) {
+            CheckLibrary(pid);
+            ObserveClipboard();
+            SendKeys.SendWait("^a");
+            Thread.Sleep(70);
+            try { return SearchTextMatches(pid,expected); }
+            finally {
+                uint owner;
+                GetWindowThreadProcessId(GetClipboardOwner(),out owner);
+                if (owner==(uint)pid) {
+                    uint current=GetClipboardSequenceNumber();
+                    changed=changed || current!=lastSequence;
+                    lastSequence=current;
+                }
+            }
+        }
+        public void Paste(string text) {
+            CheckLibrary(pid);
+            ObserveClipboard();
+            Clipboard.SetText(text,TextDataFormat.UnicodeText);
+            lastSequence=GetClipboardSequenceNumber();
+            changed=true;
+            CheckLibrary(pid);
+            if (GetClipboardSequenceNumber()!=lastSequence || Clipboard.GetText()!=text)
+                throw new InvalidOperationException("Rename paste text changed before delivery.");
+            SendKeys.SendWait("^v");
+            Thread.Sleep(200);
+        }
+        public void Dispose() {
+            // Never replace a clipboard that has changed since our last use.
+            if (!changed || !backedUp || GetClipboardSequenceNumber()!=lastSequence) return;
+            try {
+                if (backup.GetFormats(false).Length==0) Clipboard.Clear();
+                else Clipboard.SetDataObject(backup,true);
+            } catch { /* Clipboard restoration is best effort. */ }
+        }
+    }
+
     public static Point SearchPoint(Rectangle sidebar, Rectangle filter) {
         int width = filter.Left - sidebar.Left;
         if (filter.Width <= 0 || filter.Height <= 0 || width < 2 * filter.Height ||

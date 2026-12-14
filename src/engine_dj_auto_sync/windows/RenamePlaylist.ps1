@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 $opened=$false
 $submitted=$false
 $editing=$false
+$clipboard=$null
 try {
     Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs=@('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
@@ -17,6 +18,7 @@ try {
     $project=Split-Path -Parent $ModeFile
     $script:OcrNavigation=@($item.navigation)
     . (Join-Path $PSScriptRoot 'Find-PlaylistTarget.ps1')
+    . (Join-Path $PSScriptRoot 'RenameEditor.ps1')
     $script:NavigationModeFile = $ModeFile
     function Confirm-Mode {
         if ((Get-Content -LiteralPath $ModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') { throw 'Mode changed.' }
@@ -32,13 +34,11 @@ try {
         if ([IO.File]::ReadAllText("$request.reply") -cne 'ok') { throw 'Playlist verification cancelled.' }
         Confirm-Mode
     }
-    function Read-Editor([string]$expected) {
+    function Confirm-EditorWindow {
         [SssAutoDrop]::CheckLibrary($processId)
-        $field=[Windows.Automation.AutomationElement]::FocusedElement
-        if ($field.Current.ProcessId -ne $processId -or $field.Current.ControlType -ne [Windows.Automation.ControlType]::Edit) { throw 'Rename editor not focused.' }
-        $value=$field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-        if ($value.Current.IsReadOnly -or $value.Current.Value -cne $expected) { throw 'Rename editor value not verified.' }
-        return $value
+        if (!([SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)).Equals($bounds)) {
+            throw 'Engine DJ window changed during rename.'
+        }
     }
     Confirm-Mode
     [SssAutoDrop]::ActivateEngineWindow($processId)
@@ -88,15 +88,13 @@ try {
     $opened=$false
     $editing=$true
     Start-Sleep -Milliseconds 250
-    $editor=Read-Editor $item.old
-    Confirm-Mode
-    $editor=Read-Editor $item.old
-    $editor.SetValue([string]$item.new)
-    $null=Read-Editor $item.new
-    Confirm-Guard 'dialog'
-    $null=Read-Editor $item.new
-    $submitted=$true
-    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    $clipboard=[SssAutoDrop+RenameClipboard]::new($processId)
+    Invoke-VerifiedRenameEditor -Old $item.old -New $item.new `
+        -Check { Confirm-Mode; Confirm-EditorWindow } `
+        -Read { param($text) $clipboard.Matches($text) } `
+        -Replace { param($text) $clipboard.Paste($text) } `
+        -Verify { Confirm-Guard 'dialog' } `
+        -Commit { $script:submitted=$true; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
     exit 0
 } catch {
     Write-Output $_.Exception.Message
@@ -105,8 +103,11 @@ try {
 } finally {
     if ($before) { $before.Dispose() }
     if ($editing -and !$submitted) {
-        try { $null=Read-Editor $item.new; [Windows.Forms.SendKeys]::SendWait('{ESC}') } catch {}
+        # The verified native menu was clicked; cancel in the same window
+        # even if the custom editor exposes no readable accessibility value.
+        try { Confirm-Mode; Confirm-EditorWindow; [Windows.Forms.SendKeys]::SendWait('{ESC}') } catch {}
     }
+    if ($clipboard) { $clipboard.Dispose() }
     if ($opened) {
         try { [SssAutoDrop]::CheckLibrary($processId); [Windows.Forms.SendKeys]::SendWait('{ESC}') }
         catch { Write-Warning 'Could not verify menu dismissal.' }

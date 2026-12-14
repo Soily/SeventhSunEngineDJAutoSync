@@ -105,3 +105,36 @@ foreach ($scale in @(1,2)) {
     }
 }
 Write-Host 'PASS: Isolate playlist popup from widened sidebar at both scales and opening directions.'
+
+. "$PSScriptRoot\..\src\engine_dj_auto_sync\windows\RenameEditor.ps1"
+# Exercise the exact workflow used by the native script without assuming any
+# accessibility editor implementation or requiring an Engine DJ installation.
+foreach ($scenario in @('success','wrong-original','wrong-replacement','changed-before-commit','cancelled')) {
+    $script:renameEvents=@()
+    $script:renameText='Mix; Live (2026)'
+    $script:renameReads=0
+    $failed=$false
+    try {
+        Invoke-VerifiedRenameEditor -Old 'Mix; Live (2026)' -New 'Mix, Live (2026)' `
+            -Check { $script:renameEvents += 'check' } `
+            -Read { param($text)
+                $script:renameReads++
+                $script:renameEvents += "read:$text"
+                if ($scenario -eq 'wrong-original' -and $script:renameReads -eq 1) { return $false }
+                if ($scenario -eq 'wrong-replacement' -and $script:renameReads -eq 2) { return $false }
+                if ($scenario -eq 'changed-before-commit' -and $script:renameReads -eq 3) { return $false }
+                return ($script:renameText -ceq $text)
+            } `
+            -Replace { param($text) $script:renameText=$text; $script:renameEvents += 'replace' } `
+            -Verify { $script:renameEvents += 'verify'; if ($scenario -eq 'cancelled') { throw 'cancelled' } } `
+            -Commit { $script:renameEvents += 'commit' }
+    } catch { $failed=$true }
+    if ($scenario -eq 'success') {
+        $expected='check|read:Mix; Live (2026)|check|replace|check|read:Mix, Live (2026)|verify|check|read:Mix, Live (2026)|check|commit'
+        if ($failed -or ($script:renameEvents -join '|') -cne $expected) { throw 'Verified rename order incorrect.' }
+    } else {
+        if (!$failed -or $script:renameEvents -contains 'commit') { throw "Unsafe rename accepted: $scenario" }
+        if ($scenario -eq 'wrong-original' -and $script:renameEvents -contains 'replace') { throw 'Wrong editor was modified.' }
+    }
+    Write-Host "PASS: Native custom rename editor - $scenario"
+}
