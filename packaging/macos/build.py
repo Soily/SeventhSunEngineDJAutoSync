@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from tempfile import TemporaryDirectory
 import tomllib
 from urllib.request import urlopen
 from xml.etree import ElementTree as ET
@@ -43,6 +44,30 @@ def app_signing_identity(configured=None):
         raise ValueError(f"Multiple Developer ID Application identities: {choices}. "
                          "Select one with --app-identity or AUTOSYNC_MAC_APP_IDENTITY.")
     return next(iter(identities), None)
+
+
+def check_signing_access(identity):
+    with TemporaryDirectory(prefix="autosync-signing-") as directory:
+        probe = Path(directory) / "signing-check"
+        shutil.copy("/usr/bin/true", probe)
+        command = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none", str(probe)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        if "errSecInternalComponent" in result.stderr:
+            if not sys.stdin.isatty():
+                raise ValueError("macOS cannot access the signing key. Run the task in an interactive "
+                                 "terminal so security can prompt to unlock the keychain.")
+            print("Unlock the macOS keychain to use the Developer ID signing key.", flush=True)
+            run("/usr/bin/security", "unlock-keychain")
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode == 0:
+                return
+            if "errSecInternalComponent" in result.stderr:
+                raise ValueError("codesign still cannot use the Developer ID key after unlocking. "
+                                 "Try signing in Terminal.app on the Mac and allow codesign access.")
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise ValueError(f"Developer ID signing check failed: {detail}")
 
 
 def notices(directory):
@@ -167,6 +192,11 @@ def main():
         parser.error("Installer signing requires a Developer ID-signed application.")
     if args.notary_profile and not args.installer_identity:
         parser.error("Notarization requires both Developer ID signing identities.")
+    if identity:
+        try:
+            check_signing_access(identity)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            parser.error(str(error))
 
     with (ROOT / "pyproject.toml").open("rb") as project:
         version = tomllib.load(project)["project"]["version"]
