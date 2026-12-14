@@ -201,6 +201,30 @@ function Scroll-TreePage([int]$enginePid,$rows,[int]$direction,$state) {
     if (Same-TreeView $rows $next) { $state.Notches=1; return $next }
     $overlap = Get-PageOverlap $rows $next $direction $state
     if ($used -gt 1 -and $null -eq $overlap) {
+        # OCR overlap loss alone is not evidence of an oversized physical jump.
+        # Before reversing, use the same independent branch proof as the caller,
+        # or accept a globally unique target already visible on this page.
+        Start-Sleep -Milliseconds 250
+        $next = @(Read-OcrRows $enginePid)
+        $overlap = Get-PageOverlap $rows $next $direction $state
+        if ($null -ne $overlap) {
+            $state.Notches = Get-PageNotches $rows $overlap $used $state.Maximum
+            return $next
+        }
+        if ($state.TargetName) {
+            $hits = @($next | Where-Object { $_.Name -ceq $state.TargetName -or $_.Raw -ceq $state.TargetName })
+            if ($hits.Count -gt 1) { throw "Ambiguous visible playlist: $($state.TargetName)" }
+            if ($hits.Count -eq 1) { return $next }
+        }
+        if ($state.ParentNode -and $null -ne $state.ParentX -and $state.Pitch -gt 0) {
+            $start = Get-BranchPageStart $next $state.ParentNode $state.ParentX $state.DepthX $state.Pitch
+            if ($null -ne $start) {
+                Write-Host "Navigation: recovered current branch '$($state.ParentNode.name)' without reversing."
+                $state.Notches = 1
+                return $next
+            }
+        }
+        if (Same-TreeView $rows $next) { $state.Notches=1; return $next }
         # Recover an unexpectedly large jump in single wheel steps. Do not
         # infer continuity from an unrelated page. Reduce speed for this pass.
         $state.Maximum = 1
@@ -229,7 +253,7 @@ function Find-UniqueTreeRow([int]$enginePid,[string]$name,[int]$limit,[int[]]$di
     # A title proved unique in the database does not require continuous OCR
     # of unrelated sibling labels. Search exact names, not approximate ones.
     foreach ($direction in $directions) {
-        $scrollState = @{Notches=1; Maximum=$rows.Count}
+        $scrollState = @{Notches=1; Maximum=$rows.Count; TargetName=$name}
         for ($i=0; $i -lt $limit; $i++) {
             $previous = $rows
             $rows = @(Scroll-TreePage $enginePid $rows $direction $scrollState)
@@ -385,7 +409,7 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
         }
     }
     $last = $parent
-    $scrollState = @{Notches=1; Maximum=$rows.Count; ParentNode=$parentNode; DepthX=$depthX}
+    $scrollState = @{Notches=1; Maximum=$rows.Count; ParentNode=$parentNode; ParentX=$parent.X; DepthX=$depthX; Pitch=$pitch}
     for ($i=0; $i -lt $limit; $i++) {
         $anchors = @(Get-BranchAnchors $rows $after $parentNode $parent.X $depthX)
         $anchorY = if ($anchors.Count) { $anchors[-1].Y } else { $last.Y }
@@ -422,7 +446,10 @@ function Find-ExpandedChild([int]$enginePid,$parent,$parentNode,$childNode,[int]
             $overlap = Get-PageOverlap $before $rows -120 $scrollState
         }
         if ($null -ne $overlap) {
-            $last=$overlap.Last; $pageStartY=$overlap.First.Y
+            # Revisit the overlapping rows: the requested caption may have
+            # been omitted or misread in the previous OCR capture.
+            $pageStartY=$overlap.First.Y
+            $last=[pscustomobject]@{Y=($pageStartY-$pitch)}
         } else {
             # Exact unique database siblings independently identify this page
             # even if no common OCR caption survived the transition. Search

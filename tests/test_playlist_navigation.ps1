@@ -349,4 +349,53 @@ function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
 }
 $hit=Find-ExpandedChild 1 $parent $parentNode $child 5
 Assert-True ($hit.Name -ceq 'Target' -and $script:wheelCalls -eq 2) 'Continue downward across independently anchored pages before the target appears'
+# Do not reverse a fast wheel event merely because OCR lost its overlap.
+$script:wheelCalls=0; $script:treePosition=0
+$parentNode=[pscustomobject]@{name='Parent';children=@('Alpha','Bravo','Charlie','Delta','Target');unique_children=@('Alpha','Bravo','Charlie','Delta')}
+$before=@((New-Row 'Alpha' 60 100),(New-Row 'Bravo' 60 120))
+function Read-OcrRows([int]$enginePid) {
+    New-Row 'Charlie' 60 100
+    New-Row 'Delta' 60 120
+    New-Row 'Target' 60 140
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    if ($delta -ge 0) { throw 'Unexpected reverse despite known branch' }
+    $script:wheelCalls++
+    return @(Read-OcrRows $enginePid)
+}
+$state=@{Notches=3;Maximum=10;ParentNode=$parentNode;ParentX=40;DepthX=60;Pitch=20}
+$next=@(Scroll-TreePage 1 $before -120 $state)
+Assert-True ($script:wheelCalls -eq 1 -and $next[-1].Name -ceq 'Target' -and $state.Notches -eq 1) 'Keep a newly anchored page instead of reversing a fast scroll'
+$script:wheelCalls=0
+$state=@{Notches=3;Maximum=10;TargetName='Target'}
+$next=@(Scroll-TreePage 1 $before -120 $state)
+Assert-True ($script:wheelCalls -eq 1 -and $next[-1].Name -ceq 'Target') 'Never scroll away from a globally unique target on the new page'
+# The target is misread on the first frame and becomes readable inside the
+# overlapping region on the next; it must not be skipped as an old row.
+$script:treePosition=0; $script:wheelCalls=0
+$parent=New-Row 'Parent' 40 100
+$child=[pscustomobject]@{name='Target';unique=$false}
+function Read-OcrRows([int]$enginePid) {
+    if ($script:treePosition -eq 0) {
+        New-Row 'Parent' 40 100
+        New-Row 'Alpha' 60 120
+        New-Row 'Targel' 60 140
+        New-Row 'Bravo' 60 160
+        New-Row 'Charlie' 60 180
+    } else {
+        New-Row 'Alpha' 60 100
+        New-Row 'Target' 60 120
+        New-Row 'Bravo' 60 140
+        New-Row 'Charlie' 60 160
+        New-Row 'Delta' 60 180
+    }
+}
+function Scroll-Tree([int]$enginePid,$rows,[int]$delta) {
+    if ($delta -ge 0 -or $script:wheelCalls -gt 0) { throw 'Skipped recovered target' }
+    $script:wheelCalls++
+    $script:treePosition=1
+    return @(Read-OcrRows $enginePid)
+}
+$hit=Find-ExpandedChild 1 $parent $parentNode $child 5
+Assert-True ($hit.Name -ceq 'Target' -and $script:wheelCalls -eq 1) 'Recheck overlapping rows when OCR recovers the target'
 Write-Host 'Playlist navigation tests passed.'
