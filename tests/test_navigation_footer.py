@@ -87,3 +87,53 @@ def test_conflicting_second_capture_is_rejected():
 def test_multiple_footer_lines_not_confirmed():
     with pytest.raises(ValueError, match='Multiple'):
         footer.recover_footer(request(), [{'lines': [OBSERVED, OBSERVED]}])
+
+
+def folder_action(count=17, extra=()):
+    title = 'Gladiator, Music From The Motion Picture)'
+    return {'playlist_id': 16219, 'count': count,
+            'navigation': [{'id': 16182, 'name': 'Various artists'},
+                           {'id': 16219, 'name': title,
+                            'catalog': [[16182, 'Various artists', 0],
+                                        [16219, title, 16182], *extra]}]}
+
+
+def test_production_folder_action_uses_same_actual_footer_as_probe():
+    raw = 'Gladiator, Music From The Motion Picture) (1 7 Tracks - 1 hrl m36s)'
+    assert footer.recover_footer(folder_action(), [{'lines': [raw]}]) == raw
+    # The second removal stage must confirm an actually empty branch.
+    empty = raw.replace('1 7 Tracks - 1 hrl m36s', '0 Tracks')
+    assert footer.recover_footer(folder_action(0), [{'lines': [empty]}]) == empty
+    with pytest.raises(ValueError, match='track count'):
+        footer.recover_footer(folder_action(0), [{'lines': [raw]}])
+    with pytest.raises(ValueError, match='track count'):
+        footer.recover_footer(folder_action(17), [{'lines': [empty]}])
+
+
+def test_production_cannot_override_exact_count_with_probe_counts():
+    req = folder_action(17)
+    req['footer_counts'] = [0, 17]
+    with pytest.raises(ValueError, match='track count'):
+        footer.recover_footer(req, [{'lines': ['Gladiator, Music From The Motion Picture) (0 Tracks)']}])
+    req['playlist_id'] = 1
+    with pytest.raises(ValueError, match='playlist ID'):
+        footer.recover_footer(req, [])
+
+
+def test_comma_glyph_recovery_does_not_override_real_competing_title():
+    raw = 'GladiatorI Music From The Motion Picture) (17 Tracks)'
+    assert footer.recover_footer(folder_action(), [{'lines': [raw]}]) == raw
+    with pytest.raises(ValueError, match='Ambiguous'):
+        footer.recover_footer(folder_action(extra=[[42, 'GladiatorI Music From The Motion Picture)', 0]]), [{'lines': [raw]}])
+
+
+def test_production_and_probe_call_packaged_shared_footer():
+    root = Path(__file__).resolve().parents[1]
+    native = root / 'src/engine_dj_auto_sync/windows'
+    for path in (native/'RemoveFolder.ps1', root/'scripts/Navigation-Probe.ps1'):
+        source = path.read_text()
+        assert 'PlaylistFooter.ps1' in source
+        assert 'Confirm-LocalizedPlaylistFooter' in source
+        assert 'Expected exact playlist view.' not in source
+    source = (native/'PlaylistFooter.ps1').read_text()
+    assert 'windows_footer.py' in source

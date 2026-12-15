@@ -27,7 +27,7 @@ def deliver(batch, plan, action):
                 command=['powershell.exe','-NoProfile','-STA','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(script),
                          '-TargetFile',str(file),'-ModeFile',str(batch.state/'mode.json')]
                 result=guarded_cleanup(command,batch,{},getattr(subprocess,'CREATE_NO_WINDOW',0),
-                                      group_validator=lambda:validate_action(batch,plan,action,check_idle=False),
+                                      group_validator=lambda:validate_action(batch,plan,action),
                                       timeout=None)
     except subprocess.TimeoutExpired:
         return 'unconfirmed'

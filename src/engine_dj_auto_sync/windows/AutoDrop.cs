@@ -11,9 +11,79 @@ public static class SssAutoDrop {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
-    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    // One marker for every input emitted by this process and child workers.
+    // The passive Python session observer ignores only injected events with
+    // this marker, not remote input or input from unrelated software.
+    public const uint AutoSyncInputTag = 0x53534153u;
+    static readonly UIntPtr InputTag = new UIntPtr(AutoSyncInputTag);
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeMouse { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeKey { public ushort Key, Scan; public uint Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct NativeInputData {
+        [FieldOffset(0)] public NativeMouse Mouse;
+        [FieldOffset(0)] public NativeKey Key;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeInput { public uint Type; public NativeInputData Data; }
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern uint SendInput(uint count, NativeInput[] inputs, int size);
+    static NativeInput MouseInput(uint flags, int x, int y, uint data) {
+        return new NativeInput { Type=0, Data=new NativeInputData {
+            Mouse=new NativeMouse { X=x, Y=y, Flags=flags, Data=data, Extra=InputTag } } };
+    }
+    static NativeInput KeyInput(ushort key, ushort scan, uint flags) {
+        return new NativeInput { Type=1, Data=new NativeInputData {
+            Key=new NativeKey { Key=key, Scan=scan, Flags=flags, Extra=InputTag } } };
+    }
+    static void Send(params NativeInput[] inputs) {
+        if (inputs.Length==0) return;
+        uint count=SendInput((uint)inputs.Length,inputs,Marshal.SizeOf(typeof(NativeInput)));
+        if (count!=(uint)inputs.Length)
+            throw new InvalidOperationException("Windows could not deliver all AutoSync input events (" + count + "/" + inputs.Length + ", error " + Marshal.GetLastWin32Error() + ").");
+    }
+    public static int AbsoluteCoordinate(int position, int origin, int extent) {
+        long offset=(long)position-origin;
+        if (extent<=0 || offset<0 || offset>=extent)
+            throw new ArgumentOutOfRangeException("position");
+        // Aim at the center of the pixel's 16-bit virtual-desktop interval.
+        return (int)Math.Min(65535,(offset*65536L+32768L)/extent);
+    }
+    static bool MoveCursor(int x, int y) {
+        var screen=SystemInformation.VirtualScreen;
+        if (!screen.Contains(x,y)) return false;
+        var point=new Point(x,y);
+        if (Cursor.Position==point) return true;
+        Send(MouseInput(0xE001,AbsoluteCoordinate(x,screen.Left,screen.Width),
+                        AbsoluteCoordinate(y,screen.Top,screen.Height),0));
+        // SendInput queues a physical-coordinate movement; verify the exact
+        // actual pixel before using the existing focus/owner/click checks.
+        for (int attempt=0;attempt<10;++attempt) {
+            if (Cursor.Position==point) return true;
+            Thread.Sleep(10);
+        }
+        return Cursor.Position==point;
+    }
+    public static void PressKey(int key) {
+        ushort k=(ushort)key;
+        Send(KeyInput(k,0,0),KeyInput(k,0,2));
+        Thread.Sleep(30);
+    }
+    public static void KeyChord(int modifier, int key) {
+        ushort m=(ushort)modifier, k=(ushort)key;
+        Send(KeyInput(m,0,0),KeyInput(k,0,0),KeyInput(k,0,2),KeyInput(m,0,2));
+        Thread.Sleep(30);
+    }
+    public static void TypeText(string text) {
+        var inputs=new List<NativeInput>();
+        foreach (char ch in text) {
+            inputs.Add(KeyInput(0,ch,4));
+            inputs.Add(KeyInput(0,ch,6));
+        }
+        Send(inputs.ToArray());
+        Thread.Sleep(30);
+    }
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [DllImport("user32.dll")]
@@ -52,7 +122,7 @@ public static class SssAutoDrop {
         var point = new Point(rect.Left + (rect.Right-rect.Left)/2,
             rect.Top + SystemInformation.FrameBorderSize.Height + SystemInformation.CaptionHeight/2);
         if (!IsCaption(hwnd, point) || Control.MouseButtons != MouseButtons.None ||
-            Control.ModifierKeys != Keys.None || !SetCursorPos(point.X, point.Y)) return false;
+            Control.ModifierKeys != Keys.None || !MoveCursor(point.X, point.Y)) return false;
         Thread.Sleep(100);
         if (Cursor.Position != point || !IsCaption(hwnd, point) ||
             Control.MouseButtons != MouseButtons.None || Control.ModifierKeys != Keys.None) return false;
@@ -229,14 +299,14 @@ public static class SssAutoDrop {
         return region;
     }
     static uint Owner(Point p) { uint id; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out id); return id; }
-    static void Escape() { keybd_event(27,0,0,UIntPtr.Zero); keybd_event(27,0,2,UIntPtr.Zero); }
-    static void Mouse(uint flag) { mouse_event(flag,0,0,0,UIntPtr.Zero); }
+    static void Escape() { PressKey(27); }
+    static void Mouse(uint flag) { Send(MouseInput(flag,0,0,0)); }
     static void CheckNavigationPoint(int pid, Point p) {
         uint foregroundPid;
         GetWindowThreadProcessId(GetForegroundWindow(), out foregroundPid);
         if (foregroundPid != (uint)pid || Owner(p) != (uint)pid || Control.MouseButtons != MouseButtons.None)
             throw new InvalidOperationException("Playlist navigation requires an unobscured Engine DJ desktop.");
-        if (!SetCursorPos(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
+        if (!MoveCursor(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
     }
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
@@ -256,7 +326,7 @@ public static class SssAutoDrop {
     public static bool SearchTextMatches(int pid, string expected) {
         CheckLibrary(pid);
         uint before = GetClipboardSequenceNumber();
-        SendKeys.SendWait("^c");
+        KeyChord(17,67);
         for (int i=0; i<20 && GetClipboardSequenceNumber()==before; ++i) Thread.Sleep(50);
         CheckLibrary(pid);
         uint owner;
@@ -299,7 +369,7 @@ public static class SssAutoDrop {
         public bool Matches(string expected) {
             CheckLibrary(pid);
             ObserveClipboard();
-            SendKeys.SendWait("^a");
+            KeyChord(17,65);
             Thread.Sleep(70);
             try { return SearchTextMatches(pid,expected); }
             finally {
@@ -321,7 +391,7 @@ public static class SssAutoDrop {
             CheckLibrary(pid);
             if (GetClipboardSequenceNumber()!=lastSequence || Clipboard.GetText()!=text)
                 throw new InvalidOperationException("Rename paste text changed before delivery.");
-            SendKeys.SendWait("^v");
+            KeyChord(17,86);
             Thread.Sleep(200);
         }
         public void Dispose() {
@@ -425,7 +495,7 @@ public static class SssAutoDrop {
                 if (GetForegroundWindow()!=hwnd || Cursor.Position!=previous || Control.ModifierKeys!=Keys.None)
                     throw new InvalidOperationException("Engine DJ lost focus or user input detected during sidebar resize.");
                 var next=new Point(start.X+delta*step/8,start.Y);
-                if (!SetCursorPos(next.X,next.Y)) throw new InvalidOperationException("Sidebar resize pointer failed.");
+                if (!MoveCursor(next.X,next.Y)) throw new InvalidOperationException("Sidebar resize pointer failed.");
                 previous=next; Thread.Sleep(25);
             }
         } finally { Mouse(4); }
@@ -515,14 +585,14 @@ public static class SssAutoDrop {
     }
     public static void ScrollTree(int pid, Point p, int delta) {
         CheckNavigationPoint(pid,p);
-        mouse_event(0x800,0,0,unchecked((uint)delta),UIntPtr.Zero);
+        Send(MouseInput(0x800,0,0,unchecked((uint)delta)));
         Thread.Sleep(260);
     }
     public static void ExpandTreeRow(int pid, Point p) {
         CheckNavigationPoint(pid,p);
         Mouse(2); Mouse(4); Thread.Sleep(150);
         CheckNavigationPoint(pid,p);
-        keybd_event(39,0,0,UIntPtr.Zero); keybd_event(39,0,2,UIntPtr.Zero);
+        PressKey(39);
         Thread.Sleep(350);
     }
     public static string Run(string file, int enginePid, string playlist, Func<int,string,Point> resolver) {
@@ -554,7 +624,7 @@ public static class SssAutoDrop {
                 if (Owner(start) != (uint)System.Diagnostics.Process.GetCurrentProcess().Id || Owner(target) != (uint)enginePid) {
                     result = "Cancelled: source or target obscured"; form.Close(); return;
                 }
-                if (Control.MouseButtons != MouseButtons.None || !SetCursorPos(start.X,start.Y) || Cursor.Position != start) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
+                if (Control.MouseButtons != MouseButtons.None || !MoveCursor(start.X,start.Y) || Cursor.Position != start) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
                 armed = true; watchdog.Start(); Mouse(2);
             };
             label.MouseDown += delegate(object sender, MouseEventArgs e) {
@@ -565,7 +635,7 @@ public static class SssAutoDrop {
                 Thread mover = new Thread(delegate() {
                     try {
                         Thread.Sleep(500);
-                        if (Owner(target) != (uint)enginePid || !SetCursorPos(target.X,target.Y)) { cancelled = true; Escape(); return; }
+                        if (Owner(target) != (uint)enginePid || !MoveCursor(target.X,target.Y)) { cancelled = true; Escape(); return; }
                         Thread.Sleep(750);
                         if (Cursor.Position != target || Owner(target) != (uint)enginePid) { cancelled = true; Escape(); }
                     } finally { Mouse(4); }

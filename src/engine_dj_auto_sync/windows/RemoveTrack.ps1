@@ -164,7 +164,7 @@ try {
     $row.SetFocus()
     Confirm-Row
     if (![Windows.Automation.AutomationElement]::FocusedElement.Equals($row)) { throw 'Track row lacks focus.' }
-    [Windows.Forms.SendKeys]::SendWait('+{F10}')
+    [SssAutoDrop]::KeyChord(16,121)
     Start-Sleep -Milliseconds 400
     $desktop = [Windows.Automation.AutomationElement]::RootElement
     $owned = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$processId)

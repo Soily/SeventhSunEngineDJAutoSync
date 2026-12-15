@@ -6,6 +6,16 @@ def prepare_engine(config, log):
     if sys.platform == 'win32':
         from .windows_startup import prepare_engine as prepare
         prepare(config, log)
+        # Observe input during paused mode and the initial music scan, rather
+        # than starting the idle clock only when the first delivery is due.
+        if config.minimum_idle_seconds:
+            from .windows_activity import activity_snapshot
+            try:
+                activity_snapshot()
+            except RuntimeError as exc:
+                log.warning('Windows input observer: %s', exc)
+            else:
+                log.info('Windows input observer active; AutoSync input excluded.')
     elif sys.platform == 'darwin':
         from .macos.startup import prepare_engine as prepare
         prepare(config, log)

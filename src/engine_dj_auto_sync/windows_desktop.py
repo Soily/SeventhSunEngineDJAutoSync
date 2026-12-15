@@ -35,7 +35,7 @@ def foreground_is_lock_screen(k, u):
         k.CloseHandle(handle)
 
 
-def desktop_block_reason(minimum_idle_seconds=0):
+def _interactive_desktop_reason():
     if os.name != 'nt':
         return 'Interactive desktop unavailable.'
     try:
@@ -74,20 +74,29 @@ def desktop_block_reason(minimum_idle_seconds=0):
             u.CloseDesktop(desktop)
         if foreground_is_lock_screen(k, u):
             return 'Windows lock screen is active; unlock the session before importing.'
-        if minimum_idle_seconds:
-            class LASTINPUTINFO(C.Structure):
-                _fields_ = [('cbSize', W.UINT), ('dwTime', W.DWORD)]
-            info = LASTINPUTINFO(C.sizeof(LASTINPUTINFO),0)
-            u.GetLastInputInfo.argtypes = [C.POINTER(LASTINPUTINFO)]
-            u.GetLastInputInfo.restype = W.BOOL
-            k.GetTickCount.restype = W.DWORD
-            if not u.GetLastInputInfo(C.byref(info)):
-                return 'Interactive desktop unavailable.'
-            if ((k.GetTickCount() - info.dwTime) & 0xffffffff) < minimum_idle_seconds * 1000:
-                return 'Recent keyboard or mouse input; import deferred.'
         return None
     except (OSError, ValueError, AttributeError):
         return 'Interactive desktop unavailable.'
+
+
+def desktop_block_reason(minimum_idle_seconds=0):
+    from .windows_activity import activity_snapshot, invalidate_activity
+    reason = _interactive_desktop_reason()
+    if reason is not None:
+        invalidate_activity()
+        return reason
+    if minimum_idle_seconds:
+        try:
+            elapsed, kind = activity_snapshot()
+        except RuntimeError as exc:
+            return str(exc)
+        if elapsed < minimum_idle_seconds:
+            if kind.startswith('observer '):
+                return (f'Windows input observer establishing idle history; '
+                        f'idle {elapsed:.3f}s, required {minimum_idle_seconds}s.')
+            return (f'Recent keyboard or mouse input; import deferred. '
+                    f'{kind}; idle {elapsed:.3f}s, required {minimum_idle_seconds}s.')
+    return None
 
 
 def desktop_ready(minimum_idle_seconds=0):

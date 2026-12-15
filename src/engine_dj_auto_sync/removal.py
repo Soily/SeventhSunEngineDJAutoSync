@@ -279,7 +279,7 @@ def guarded_cleanup(command, batch, row, flags, *, group_validator=None, timeout
                                 if group_validator is not None:
                                     group_validator()
                                 else:
-                                    validator(batch, row, check_idle=False)
+                                    validator(batch, row)
                                 answer = 'ok'
                             except (OSError, ValueError) as exc:
                                 batch.log.warning('Cleanup cancelled: %s', exc)

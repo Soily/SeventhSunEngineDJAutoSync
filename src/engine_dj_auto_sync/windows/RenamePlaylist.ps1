@@ -94,7 +94,7 @@ try {
         -Read { param($text) $clipboard.Matches($text) } `
         -Replace { param($text) $clipboard.Paste($text) } `
         -Verify { Confirm-Guard 'dialog' } `
-        -Commit { $script:submitted=$true; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+        -Commit { $script:submitted=$true; [SssAutoDrop]::PressKey(13) }
     exit 0
 } catch {
     Write-Output $_.Exception.Message
@@ -105,11 +105,11 @@ try {
     if ($editing -and !$submitted) {
         # The verified native menu was clicked; cancel in the same window
         # even if the custom editor exposes no readable accessibility value.
-        try { Confirm-Mode; Confirm-EditorWindow; [Windows.Forms.SendKeys]::SendWait('{ESC}') } catch {}
+        try { Confirm-Mode; Confirm-EditorWindow; [SssAutoDrop]::PressKey(27) } catch {}
     }
     if ($clipboard) { $clipboard.Dispose() }
     if ($opened) {
-        try { [SssAutoDrop]::CheckLibrary($processId); [Windows.Forms.SendKeys]::SendWait('{ESC}') }
+        try { [SssAutoDrop]::CheckLibrary($processId); [SssAutoDrop]::PressKey(27) }
         catch { Write-Warning 'Could not verify menu dismissal.' }
     }
 }

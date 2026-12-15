@@ -116,14 +116,13 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
         [void][SssAutoDrop]::FocusLibrarySearch($processId)
         Start-Sleep -Milliseconds 200
         [SssAutoDrop]::CheckLibrary($processId)
-        $escaped = [regex]::Replace($track.title,'[+^%~(){}\[\]]','{$0}')
-        [Windows.Forms.SendKeys]::SendWait('^a')
+        [SssAutoDrop]::KeyChord(17,65)
         [SssAutoDrop]::CheckLibrary($processId)
         $typed = $true
-        [Windows.Forms.SendKeys]::SendWait($escaped)
+        [SssAutoDrop]::TypeText([string]$track.title)
         Start-Sleep -Milliseconds 300
         [SssAutoDrop]::CheckLibrary($processId)
-        [Windows.Forms.SendKeys]::SendWait('^a')
+        [SssAutoDrop]::KeyChord(17,65)
         if (![SssAutoDrop]::SearchTextMatches($processId,$track.title)) {
             throw 'Cannot confirm search input.'
         }
@@ -174,15 +173,15 @@ function Invoke-CollectionSearch([switch]$PlaylistMove) {
     } finally {
         try {
             [SssAutoDrop]::CheckLibrary($processId)
-            if ($opened) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 200 }
+            if ($opened) { [SssAutoDrop]::PressKey(27); Start-Sleep -Milliseconds 200 }
             if ($typed -and $window.Current.IsEnabled) {
                 [void][SssAutoDrop]::FocusLibrarySearch($processId)
                 Start-Sleep -Milliseconds 150
                 [SssAutoDrop]::CheckLibrary($processId)
-                [Windows.Forms.SendKeys]::SendWait('^a')
+                [SssAutoDrop]::KeyChord(17,65)
                 if ([SssAutoDrop]::SearchTextMatches($processId,$track.title)) {
                     [SssAutoDrop]::CheckLibrary($processId)
-                    [Windows.Forms.SendKeys]::SendWait('{BACKSPACE}')
+                    [SssAutoDrop]::PressKey(8)
                 } else { Write-Warning 'Search changed. Left untouched.' }
             }
         } catch { Write-Warning 'Check search field and any open dialog.' }

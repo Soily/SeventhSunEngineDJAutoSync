@@ -12,6 +12,7 @@ if (!$session -or $engine.Count -ne 1) { throw 'Run this probe on the interactiv
 $item=Get-Content -LiteralPath $RequestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $project=Split-Path -Parent $RequestPath
 . (Join-Path $source 'Find-PlaylistTarget.ps1')
+. (Join-Path $source 'PlaylistFooter.ps1')
 $script:OcrNavigation=@($item.navigation)
 $script:NavigationModeFile=$item.mode_file
 $script:NavigationProbe=$true
@@ -25,39 +26,10 @@ try {
     [SssAutoDrop]::LibraryClick($enginePid,$target.Point,$false)
     Start-Sleep -Milliseconds 400
     $bounds=[SssAutoDrop]::ClientArea((Get-Process -Id $enginePid).MainWindowHandle)
-    $footer=[Drawing.Rectangle]::FromLTRB($bounds.Left,$bounds.Bottom-50,$bounds.Right,$bounds.Bottom)
     $name=$script:OcrNavigation[-1].name
-    $pattern='^'+[regex]::Escape($name)+'\s*\(\s*[\d,]+\s+Tracks?\b'
-    $labels=@(Read-RegionLabels $enginePid $footer)
-    $confirmed=@($labels | Where-Object {$_.Raw -match $pattern})
-    if ($confirmed.Count -ne 1) {
-        # The full-window OCR is dimension-limited. Re-read the centered
-        # footer at higher resolution before attempting glyph recovery.
-        $center=[Drawing.Rectangle]::FromLTRB(
-            [int]($bounds.Left+$bounds.Width/4),$footer.Top,
-            [int]($bounds.Right-$bounds.Width/4),$footer.Bottom)
-        $reads=@([pscustomobject]@{lines=@($labels | ForEach-Object {$_.Raw})})
-        foreach ($scale in @(3,2,1)) {
-            [SssAutoDrop]::CheckLibrary($enginePid)
-            $labels=@(Read-RegionLabels $enginePid $center -PreferredScale $scale)
-            $reads+= [pscustomobject]@{lines=@($labels | ForEach-Object {$_.Raw})}
-            $confirmed=@($labels | Where-Object {$_.Raw -match $pattern})
-            if ($confirmed.Count -eq 1) { break }
-        }
-        if ($confirmed.Count -ne 1) {
-            # This fallback belongs to the non-destructive probe only. It
-            # checks a narrowly defined bracket error against the localized
-            # database path and track count. Equal names in unrelated branches
-            # cannot be distinguished by the footer itself.
-            $footerFile=Join-Path $project 'probe-footer.json'
-            [IO.File]::WriteAllText($footerFile,(ConvertTo-Json -InputObject @($reads) -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
-            $detail=& $env:AUTOSYNC_NAV_PYTHON (Join-Path $PSScriptRoot 'navigation_footer.py') $RequestPath $footerFile
-            if ($LASTEXITCODE -ne 0) { throw "Selected footer not confirmed: $detail" }
-            Write-Output "Navigation: Footer title and count verified for localized path ID $($script:OcrNavigation[-1].id): $detail"
-            $confirmed=@([pscustomobject]@{Raw=($detail -join ' ')})
-        }
-    }
-    Write-Output "NAVIGATION PASS: $name | $($target.Point) | $($confirmed.Raw -join ' | ')"
+    $confirmed=Confirm-LocalizedPlaylistFooter $enginePid $bounds $RequestPath
+    Write-Output "Navigation: Footer title and count verified for localized path ID $($script:OcrNavigation[-1].id): $confirmed"
+    Write-Output "NAVIGATION PASS: $name | $($target.Point) | $confirmed"
 } finally {
     try {
         $after=[SssAutoDrop]::PlaylistRegion($enginePid)

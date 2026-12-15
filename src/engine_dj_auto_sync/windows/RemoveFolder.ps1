@@ -23,20 +23,15 @@ try {
     $script:NavigationModeFile = $ModeFile
     . (Join-Path $PSScriptRoot 'CollectionSearch.ps1')
     . (Join-Path $PSScriptRoot 'FolderMenu.ps1')
+    . (Join-Path $PSScriptRoot 'PlaylistFooter.ps1')
     $window=[Windows.Automation.AutomationElement]::FromHandle($engine[0].MainWindowHandle)
     $anchor=$window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'FilterBoxButton'))
     if ($anchor.Count -ne 1) { throw 'Library search anchor unavailable.' }
     $height=[int]$anchor[0].Current.BoundingRectangle.Height
     $bounds=[SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)
-    $footer=[Drawing.Rectangle]::new([int]($bounds.Left+$bounds.Width/4),[int]($bounds.Bottom-2*$height),[int]($bounds.Width/2),2*$height)
     function Confirm-Footer {
-        [SssAutoDrop]::CheckLibrary($processId)
-        if (!([SssAutoDrop]::ClientArea($engine[0].MainWindowHandle)).Equals($bounds)) { throw 'Engine DJ window moved.' }
-        $pattern='^'+[regex]::Escape($name)+'\s*\(\s*([\d,]+)\s+Tracks?\b'
-        $hits=@(Read-RegionLabels $processId $footer | Where-Object {$_.Raw -match $pattern})
-        if ($hits.Count -ne 1) { throw 'Expected exact playlist view.' }
-        $match=[regex]::Match($hits[0].Raw,$pattern,[Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        if (!$match.Success -or [int]($match.Groups[1].Value -replace ',','') -ne [int]$track.count) { throw "Expected $($track.count) tracks." }
+        $raw=Confirm-LocalizedPlaylistFooter $processId $bounds $TargetFile ([Math]::Max(50,2*$height))
+        Write-Output "Folder footer verified for localized playlist ID $($track.playlist_id): $raw"
     }
     function Confirm-Source {
         if ((Get-Content -LiteralPath $ModeFile -Raw | ConvertFrom-Json).mode -ne 'automatic') { throw 'Mode changed.' }
@@ -72,7 +67,7 @@ try {
         $point=[SssAutoDrop]::FirstTrackPoint($bounds,$sidebar,$height)
         [SssAutoDrop]::LibraryClick($processId,$point,$false)
         [SssAutoDrop]::CheckLibrary($processId)
-        [Windows.Forms.SendKeys]::SendWait('^a')
+        [SssAutoDrop]::KeyChord(17,65)
         Start-Sleep -Milliseconds 300
         Confirm-Footer
     } else { $point=$targetRow.Point }
@@ -130,7 +125,7 @@ try {
 } finally {
     if ($before) { $before.Dispose() }
     if ($opened -and !$submitted) {
-        try { [SssAutoDrop]::CheckLibrary($processId); [Windows.Forms.SendKeys]::SendWait('{ESC}') }
+        try { [SssAutoDrop]::CheckLibrary($processId); [SssAutoDrop]::PressKey(27) }
         catch { Write-Warning 'Could not verify menu dismissal.' }
     }
 }
