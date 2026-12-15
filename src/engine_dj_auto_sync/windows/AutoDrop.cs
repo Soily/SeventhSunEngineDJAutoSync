@@ -124,12 +124,12 @@ public static class SssAutoDrop {
         if (!GetWindowRect(hwnd, out rect)) return false;
         var point = new Point(rect.Left + (rect.Right-rect.Left)/2,
             rect.Top + SystemInformation.FrameBorderSize.Height + SystemInformation.CaptionHeight/2);
-        if (!IsCaption(hwnd, point) || Control.MouseButtons != MouseButtons.None ||
-            Control.ModifierKeys != Keys.None || !MoveCursor(point.X, point.Y)) return false;
+        if (!IsCaption(hwnd, point) || CurrentMouseButtons() != MouseButtons.None ||
+            CurrentModifiers() != Keys.None || !MoveCursor(point.X, point.Y)) return false;
         Thread.Sleep(100);
         if (Cursor.Position != point || !IsCaption(hwnd, point) ||
-            Control.MouseButtons != MouseButtons.None || Control.ModifierKeys != Keys.None) return false;
-        if (GetForegroundWindow() != hwnd) { Mouse(2); Mouse(4); }
+            CurrentMouseButtons() != MouseButtons.None || CurrentModifiers() != Keys.None) return false;
+        if (GetForegroundWindow() != hwnd) { ClickMouse(false); }
         for (int i=0; i<10 && GetForegroundWindow()!=hwnd; i++) Thread.Sleep(50);
         return GetForegroundWindow()==hwnd;
     }
@@ -329,11 +329,49 @@ public static class SssAutoDrop {
     }
     static uint Owner(Point p) { uint id; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out id); return id; }
     static void Escape() { PressKey(27); }
+    // WinForms Control.MouseButtons/ModifierKeys use GetKeyState, which is
+    // tied to the calling thread's message queue. Native PowerShell workers
+    // need the current desktop state, including after their own SendInput.
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    static bool IsDown(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+    static MouseButtons CurrentMouseButtons() {
+        MouseButtons buttons=MouseButtons.None;
+        if (IsDown(1)) buttons |= MouseButtons.Left;
+        if (IsDown(2)) buttons |= MouseButtons.Right;
+        if (IsDown(4)) buttons |= MouseButtons.Middle;
+        if (IsDown(5)) buttons |= MouseButtons.XButton1;
+        if (IsDown(6)) buttons |= MouseButtons.XButton2;
+        return buttons;
+    }
+    static Keys CurrentModifiers() {
+        Keys keys=Keys.None;
+        if (IsDown(16)) keys |= Keys.Shift;
+        if (IsDown(17)) keys |= Keys.Control;
+        if (IsDown(18)) keys |= Keys.Alt;
+        return keys;
+    }
     static void Mouse(uint flag) { Send(MouseInput(flag,0,0,0)); }
+    static void ClickMouse(bool right) {
+        if (CurrentMouseButtons()!=MouseButtons.None || CurrentModifiers()!=Keys.None)
+            throw new InvalidOperationException("Mouse click cancelled: input already held.");
+        // Submit press and release in one batch, not two independently queued
+        // calls. Give the input stream time to process the matching release.
+        Send(MouseInput(right ? 8u : 2u,0,0,0), MouseInput(right ? 16u : 4u,0,0,0));
+        Thread.Sleep(30);
+        var deadline=System.Diagnostics.Stopwatch.StartNew();
+        while (IsDown(right ? 2 : 1)) {
+            if (deadline.ElapsedMilliseconds>=250)
+                throw new InvalidOperationException("Mouse click release not observed; input still held.");
+            Thread.Sleep(10);
+        }
+        // Never synthesize a release for unrelated held user input.
+        if (CurrentMouseButtons()!=MouseButtons.None || CurrentModifiers()!=Keys.None)
+            throw new InvalidOperationException("Mouse click completed but other input is held.");
+    }
     static void CheckNavigationPoint(int pid, Point p) {
         uint foregroundPid;
         GetWindowThreadProcessId(GetForegroundWindow(), out foregroundPid);
-        if (foregroundPid != (uint)pid || Owner(p) != (uint)pid || Control.MouseButtons != MouseButtons.None)
+        if (foregroundPid != (uint)pid || Owner(p) != (uint)pid || CurrentMouseButtons() != MouseButtons.None)
             throw new InvalidOperationException("Playlist navigation requires an unobscured Engine DJ desktop.");
         if (!MoveCursor(p.X,p.Y)) throw new InvalidOperationException("Could not position cursor.");
     }
@@ -345,8 +383,8 @@ public static class SssAutoDrop {
             var actual=GetForegroundWindow();
             uint owner;
             GetWindowThreadProcessId(actual,out owner);
-            var modifiers=Control.ModifierKeys;
-            var buttons=Control.MouseButtons;
+            var modifiers=CurrentModifiers();
+            var buttons=CurrentMouseButtons();
             if (expected==IntPtr.Zero || actual!=expected)
                 throw new InvalidOperationException(String.Format(
                     "Engine DJ focus changed: expected HWND 0x{0:X} PID {1}; foreground HWND 0x{2:X} PID {3}.",
@@ -362,7 +400,7 @@ public static class SssAutoDrop {
         CheckLibrary(pid);
         if (Cursor.Position != point || GetAncestor(WindowFromPoint(point),2) != GetForegroundWindow())
             throw new InvalidOperationException("Library click target changed.");
-        Mouse(right ? 8u : 2u); Mouse(right ? 16u : 4u);
+        ClickMouse(right);
     }
     public static bool SearchTextMatches(int pid, string expected) {
         CheckLibrary(pid);
@@ -463,10 +501,10 @@ public static class SssAutoDrop {
         var point = SearchPoint(sidebar, filter);
         CheckNavigationPoint(pid, point);
         if (GetForegroundWindow() != hwnd || GetAncestor(WindowFromPoint(point), 2) != hwnd ||
-            Cursor.Position != point || Control.ModifierKeys != Keys.None ||
+            Cursor.Position != point || CurrentModifiers() != Keys.None ||
             Anchor(root, "FilterBoxButton").Current.BoundingRectangle != b)
             throw new InvalidOperationException("Library moved or covered before focus.");
-        Mouse(2); Mouse(4);
+        ClickMouse(false);
         return point;
     }
 
@@ -533,7 +571,7 @@ public static class SssAutoDrop {
             Thread.Sleep(60);
             var previous=start;
             for (int step=1;step<=8;++step) {
-                if (GetForegroundWindow()!=hwnd || Cursor.Position!=previous || Control.ModifierKeys!=Keys.None)
+                if (GetForegroundWindow()!=hwnd || Cursor.Position!=previous || CurrentModifiers()!=Keys.None)
                     throw new InvalidOperationException("Engine DJ lost focus or user input detected during sidebar resize.");
                 var next=new Point(start.X+delta*step/8,start.Y);
                 if (!MoveCursor(next.X,next.Y)) throw new InvalidOperationException("Sidebar resize pointer failed.");
@@ -631,7 +669,7 @@ public static class SssAutoDrop {
     }
     public static void ExpandTreeRow(int pid, Point p) {
         CheckNavigationPoint(pid,p);
-        Mouse(2); Mouse(4); Thread.Sleep(150);
+        ClickMouse(false); Thread.Sleep(150);
         CheckNavigationPoint(pid,p);
         PressKey(39);
         Thread.Sleep(350);
@@ -665,7 +703,7 @@ public static class SssAutoDrop {
                 if (Owner(start) != (uint)System.Diagnostics.Process.GetCurrentProcess().Id || Owner(target) != (uint)enginePid) {
                     result = "Cancelled: source or target obscured"; form.Close(); return;
                 }
-                if (Control.MouseButtons != MouseButtons.None || !MoveCursor(start.X,start.Y) || Cursor.Position != start) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
+                if (CurrentMouseButtons() != MouseButtons.None || !MoveCursor(start.X,start.Y) || Cursor.Position != start) { result = "Cancelled: mouse unavailable"; form.Close(); return; }
                 armed = true; watchdog.Start(); Mouse(2);
             };
             label.MouseDown += delegate(object sender, MouseEventArgs e) {

@@ -100,3 +100,17 @@ sys.exit(0 if approved.is_dir() and not denied.is_dir() else 10)
         SimpleNamespace(log=logging.getLogger('guard-test'), can_submit=lambda: False), {}, 0)
     assert checks == [True]
     assert result.returncode == 10
+
+
+def test_native_input_uses_current_state_and_complete_click_batches():
+    native = Path(__file__).resolve().parents[1] / 'src/engine_dj_auto_sync/windows/AutoDrop.cs'
+    cs = native.read_text(encoding='utf-8')
+    assert 'GetAsyncKeyState(key) & 0x8000' in cs
+    # The message-queue state may be stale in a native worker without a pump.
+    code = '\n'.join(line for line in cs.splitlines() if not line.lstrip().startswith('//'))
+    assert 'Control.MouseButtons' not in code and 'Control.ModifierKeys' not in code
+    assert 'Send(MouseInput(right ? 8u : 2u,0,0,0), MouseInput(right ? 16u : 4u,0,0,0));' in code
+    assert 'ClickMouse(right);' in code
+    assert 'while (IsDown(right ? 2 : 1))' in code
+    # Dragging must still hold the button until the actual drag completes.
+    assert 'finally { Mouse(4); }' in code
