@@ -11,7 +11,7 @@ from statistics import median
 
 # Also works in an uninstalled src checkout and the embedded installer runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, pillow_profile
+from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, label, pillow_profile
 from engine_dj_auto_sync.navigation_trace import record_if_requested
 
 
@@ -97,6 +97,70 @@ def _caption_edge(image, region, row):
     return region[0] + left + next_col
 
 
+def _single_edit(a, b):
+    """One substitution, insertion or deletion, not a similarity threshold."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    first = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), len(a))
+    return a[first:] == b[first + 1:]
+
+
+def _recover_intermediate(rows, image, region, model):
+    """Recover a misspelled *navigation-only* ancestor with local tree evidence.
+
+    Never turn approximate OCR into an operation target. Require a recognized
+    parent directly above the row, real indentation, a single matching catalog
+    identity, and a unique intermediate node on the requested path. Native
+    coordinates and text remain unchanged in raw for frame verification.
+    """
+    if model is None or len(rows) < 2:
+        return rows
+    gaps = [b.y-a.y for a,b in zip(rows, rows[1:]) if b.y>a.y]
+    if not gaps:
+        return rows
+    pitch = median(gaps)
+    for node in model.path[1:-1]:
+        cid = node['id']
+        if not node.get('unique') or any(cid in model.ids(r) for r in rows):
+            continue
+        pid = model.tree[cid][1]
+        if not pid in model.tree or model.children[pid] != {cid}:
+            # A sole database child and a visible adjacent row establish the
+            # identity independently of the OCR spelling. Other sibling
+            # layouts require stronger evidence, not a guessed fuzzy match.
+            continue
+        if sum(model.ids(r) == {pid} for r in rows) != 1:
+            continue
+        for i in range(1, len(rows)):
+            parent, row = rows[i-1:i+1]
+            if model.ids(parent) != {pid} or model.ids(row):
+                continue
+            if not .65*pitch <= row.y-parent.y <= 1.35*pitch:
+                continue
+            caption, x = row.text, row.x
+            parts = caption.split(maxsplit=1)
+            if len(parts) == 2 and len(parts[0]) <= 4:
+                edge = _caption_edge(image, region, row)
+                if edge is not None:
+                    caption, x = parts[1], edge
+            if not 4 < x-parent.x <= pitch:
+                continue
+            spelling = label(caption)
+            if len(spelling) < 6 or not _single_edit(spelling, label(node['name'])):
+                continue
+            matches = {identity for name, ids in model.names.items()
+                       if name == spelling or _single_edit(spelling, name)
+                       for identity in ids}
+            if matches != {cid}:
+                continue
+            rows[i] = Row(node['name'], x, row.y, row.point, raw=row.raw)
+    return rows
+
+
 def observed_rows(data, model):
     """Remove an OCR prefix only with catalog and visual disclosure evidence.
 
@@ -118,7 +182,8 @@ def observed_rows(data, model):
                 if edge is not None:
                     row = Row(candidate.text, edge, row.y, row.point, raw=r)
         rows.append(row)
-    return tuple(sorted(rows, key=lambda row: row.y))
+    rows.sort(key=lambda row: row.y)
+    return tuple(_recover_intermediate(rows, image, region, model))
 
 
 class WindowsAdapter:

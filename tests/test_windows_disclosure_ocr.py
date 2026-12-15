@@ -105,3 +105,71 @@ def test_native_result_keeps_original_ocr_identity():
                 break
             elif request['op']!='log': pytest.fail(str(request))
         assert worker.wait(timeout=5)==0
+
+
+def child_observations():
+    frames=json.loads((FIXTURES/'console-child-observations.json').read_text())
+    for i, frame in enumerate(frames):
+        frame['image']=str(FIXTURES/frame['image'])
+        frame['token']=str(i)
+    return frames
+
+
+@pytest.mark.parametrize('index', [3, 4])
+def test_console_child_recovers_ocr_typo_with_visible_parent(index):
+    model=TreeModel(path_for())
+    rows=observed_rows(child_observations()[index],model)
+    child=rows[-1]
+    assert child.text=='NAS-Music' and child.x==129
+    assert child.raw['text']=='Y NAS-Mueic' and child.raw['x']==108
+    assert model.ids(child)=={2}
+
+
+def test_misspelled_final_target_is_not_promoted():
+    path=path_for(); catalog=path[-1]['catalog']; path=path[:2]; path[-1]['catalog']=catalog
+    model=TreeModel(path)
+    rows=observed_rows(child_observations()[3],model)
+    assert not model.ids(rows[-1])
+
+
+def test_no_recovery_when_parent_is_not_visible():
+    model=TreeModel(path_for())
+    rows=observed_rows(child_observations()[2],model)
+    assert rows[-1].text=='NAS-Mueic' and not model.ids(rows[-1])
+
+
+@pytest.mark.parametrize('extra', [(5,'NAS-Mueic',None), (5,'NAS-Mueix',None), (5,'Other child',1)])
+def test_no_recovery_if_competing_name_or_sibling(extra):
+    path=path_for();path[-1]['catalog'].append(extra)
+    model=TreeModel(path)
+    rows=observed_rows(child_observations()[3],model)
+    assert model.ids(rows[-1])!={2}
+
+
+def test_recorded_sequence_expands_child_instead_of_scrolling_back():
+    from engine_dj_auto_sync.navigation import StaleFrame
+    model=TreeModel(path_for())
+    class ChildExpansionReached(Exception): pass
+    class Adapter:
+        actions=[]
+        frames=iter(child_observations())
+        def observe(self):
+            data=next(self.frames)
+            self.frame=Frame(observed_rows(data,model),pillow_profile(data['image'],341),tuple(data['region']),data['token'])
+            return self.frame
+        def verify(self, frame):
+            assert frame.token==self.frame.token
+            if frame.token=='2':
+                raise StaleFrame('Navigation frame changed before input.')
+        def scroll(self,frame,direction,notches):
+            assert direction==1
+            self.actions.append(('scroll',direction,notches))
+        def expand(self,frame,row):
+            self.actions.append(('expand',row.text))
+            if row.text=='NAS-Music':
+                assert row.raw['text']=='Y NAS-Mueic'
+                raise ChildExpansionReached
+    adapter=Adapter()
+    with pytest.raises(ChildExpansionReached):
+        Navigator(model,adapter).locate()
+    assert adapter.actions==[('expand','NAS Music'),('scroll',1,1),('expand','NAS-Music')]

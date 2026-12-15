@@ -1,0 +1,397 @@
+[
+  {
+    "image": "console-child-00001.png",
+    "region": [
+      57,
+      556,
+      833,
+      341
+    ],
+    "rows": [
+      {
+        "text": "Engine Library",
+        "x": 72,
+        "y": 587,
+        "point": [
+          130,
+          587
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Collection",
+        "x": 94,
+        "y": 636,
+        "point": [
+          117,
+          636
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "O Steme",
+        "x": 89,
+        "y": 678,
+        "point": [
+          122,
+          678
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke USB",
+        "x": 91,
+        "y": 721,
+        "point": [
+          182,
+          721
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Own-Songe",
+        "x": 91,
+        "y": 764,
+        "point": [
+          143,
+          764
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke",
+        "x": 91,
+        "y": 806,
+        "point": [
+          165,
+          806
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "NAS Music",
+        "x": 112,
+        "y": 848,
+        "point": [
+          140,
+          848
+        ],
+        "confidence": 1.0
+      }
+    ]
+  },
+  {
+    "image": "console-child-00002.png",
+    "region": [
+      57,
+      556,
+      833,
+      341
+    ],
+    "rows": [
+      {
+        "text": "Engine Library",
+        "x": 72,
+        "y": 587,
+        "point": [
+          130,
+          587
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Collection",
+        "x": 93,
+        "y": 636,
+        "point": [
+          128,
+          636
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "O Steme",
+        "x": 89,
+        "y": 678,
+        "point": [
+          122,
+          678
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke USB",
+        "x": 91,
+        "y": 721,
+        "point": [
+          182,
+          721
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Own-Songe",
+        "x": 91,
+        "y": 764,
+        "point": [
+          143,
+          764
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke",
+        "x": 91,
+        "y": 806,
+        "point": [
+          165,
+          806
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "NAS Music",
+        "x": 111,
+        "y": 848,
+        "point": [
+          150,
+          848
+        ],
+        "confidence": 1.0
+      }
+    ]
+  },
+  {
+    "image": "console-child-00003.png",
+    "region": [
+      57,
+      556,
+      833,
+      341
+    ],
+    "rows": [
+      {
+        "text": "Engine Library",
+        "x": 72,
+        "y": 587,
+        "point": [
+          130,
+          587
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "V Steme",
+        "x": 89,
+        "y": 622,
+        "point": [
+          122,
+          622
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke USB",
+        "x": 91,
+        "y": 664,
+        "point": [
+          182,
+          664
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Own-Songe",
+        "x": 91,
+        "y": 707,
+        "point": [
+          143,
+          707
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke",
+        "x": 91,
+        "y": 749,
+        "point": [
+          165,
+          749
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "NAS-Mueic",
+        "x": 128,
+        "y": 834,
+        "point": [
+          168,
+          834
+        ],
+        "confidence": 1.0
+      }
+    ]
+  },
+  {
+    "image": "console-child-00004.png",
+    "region": [
+      57,
+      556,
+      833,
+      341
+    ],
+    "rows": [
+      {
+        "text": "Engine Library",
+        "x": 72,
+        "y": 587,
+        "point": [
+          130,
+          587
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "O Steme",
+        "x": 89,
+        "y": 654,
+        "point": [
+          122,
+          654
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke USB",
+        "x": 91,
+        "y": 697,
+        "point": [
+          182,
+          697
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Own-Songe",
+        "x": 91,
+        "y": 741,
+        "point": [
+          143,
+          741
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke",
+        "x": 91,
+        "y": 782,
+        "point": [
+          165,
+          782
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "NAS Music",
+        "x": 111,
+        "y": 824,
+        "point": [
+          150,
+          824
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y NAS-Mueic",
+        "x": 108,
+        "y": 867,
+        "point": [
+          158,
+          867
+        ],
+        "confidence": 1.0
+      }
+    ]
+  },
+  {
+    "image": "console-child-00005.png",
+    "region": [
+      57,
+      556,
+      833,
+      341
+    ],
+    "rows": [
+      {
+        "text": "Engine Library",
+        "x": 72,
+        "y": 587,
+        "point": [
+          130,
+          587
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "O Steme",
+        "x": 89,
+        "y": 654,
+        "point": [
+          122,
+          654
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke USB",
+        "x": 91,
+        "y": 697,
+        "point": [
+          182,
+          697
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Own-Songe",
+        "x": 91,
+        "y": 741,
+        "point": [
+          143,
+          741
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y Reference_Tracke",
+        "x": 91,
+        "y": 782,
+        "point": [
+          165,
+          782
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "NAS Music",
+        "x": 111,
+        "y": 824,
+        "point": [
+          150,
+          824
+        ],
+        "confidence": 1.0
+      },
+      {
+        "text": "Y NAS-Mueic",
+        "x": 108,
+        "y": 867,
+        "point": [
+          158,
+          867
+        ],
+        "confidence": 1.0
+      }
+    ]
+  }
+]
