@@ -45,6 +45,33 @@ def path_for(playlists, names):
     return path
 
 
+
+def run_native_probe(command, env, trace_dir, *, creationflags=0):
+    """Keep the native worker's console output even with CREATE_NO_WINDOW."""
+    trace_dir = Path(trace_dir)
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=trace_dir,
+                                     prefix='probe-', suffix='.log', delete=False) as log:
+        print('Native probe log: ' + log.name, flush=True)
+
+        def report(message):
+            log.write(message + '\n')
+            log.flush()
+            print(message, flush=True)
+
+        try:
+            with subprocess.Popen(command, env=env, creationflags=creationflags,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as worker:
+                for line in worker.stdout:
+                    report(line.decode('utf-8', errors='replace').rstrip('\r\n'))
+                result = worker.wait()
+        except OSError as error:
+            report('Native probe launch failed: ' + str(error))
+            raise
+        report(f'Native probe exit code: {result}')
+        return result
+
+
 def probe(args):
     profile=args.profile.resolve()
     cfg=AppConfig.load(profile/'config.json')
@@ -71,7 +98,11 @@ def probe(args):
             request=Path(tmp)/'probe.json'
             request.write_text(json.dumps(dict(navigation=navigation,mode_file=str(mode_file) if mode_file.exists() else '',limit=len(navigation[-1]['catalog'])*2+50)),encoding='utf-8')
             # Probe explicitly requires paused mode, unlike a real delivery.
-            return subprocess.call(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(ROOT/'scripts'/'Navigation-Probe.ps1'),'-RequestPath',str(request)],env=native_worker_environment(),creationflags=subprocess.CREATE_NO_WINDOW)
+            command = ['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass',
+                       '-File',str(ROOT/'scripts'/'Navigation-Probe.ps1'),'-RequestPath',str(request)]
+            return run_native_probe(command, native_worker_environment(),
+                                    os.environ['AUTOSYNC_NAV_TRACE_DIR'],
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
     if sys.platform=='darwin':
         from engine_dj_auto_sync.macos import removal as ui
         from engine_dj_auto_sync.macos.folder_removal import verify_footer, ActivePlaylistMismatch
