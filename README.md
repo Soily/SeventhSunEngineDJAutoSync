@@ -82,6 +82,8 @@ For developers: use Python 3.12 or newer and the repository's VS Code tasks. **I
 
 On Windows, the build uses NSIS. On macOS, use native Python and Xcode command-line tools. For public macOS distribution, the existing `packaging/macos/build.py` supports `--app-identity`, `--installer-identity` and `--notary-profile` for signing and notarization. Build locally on the target platform. Use the **Tests** task for regression checks and the interactive desktop for native lifecycle testing.
 
+For a public release, run **Build Release Installer**. On Windows this uses the existing setup build. On macOS it uses the native build environment, Developer ID Application and Installer identities, and the existing `SeventhSunStudio-Local-Notary` profile. The task signs, notarizes, staples and verifies the installer and writes its SHA-256 checksum. Set `AUTOSYNC_MAC_APP_IDENTITY`, `AUTOSYNC_MAC_INSTALLER_IDENTITY`, `AUTOSYNC_MAC_NOTARY_PROFILE` or `AUTOSYNC_MAC_NOTARY_KEYCHAIN` in the build environment to select other credentials. No Apple passwords are stored in the repository. The task does not publish to GitHub.
+
 The shared navigation implementation is documented in [Navigation controller](docs/navigation-controller.md). See the [Changelog](CHANGELOG.md) for public version history. Earlier internal development history is retained in Git.
 
 ## License and independence

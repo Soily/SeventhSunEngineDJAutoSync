@@ -9,5 +9,6 @@ Public releases of Seventh Sun Engine DJ AutoSync.
 - Shared navigation, adaptive sidebar, external-input detection and controller coordination.
 - Windows x64 and macOS Apple Silicon lifecycle validation.
 - Integrated first-run Quick Start and updated public documentation.
+- Local release-installer task with macOS signing and notarization using existing Keychain credentials.
 
 See the [complete v1.0.0 release notes](ReleaseNotes/v1.0.0.md). Internal pre-release changes remain available in the Git history.

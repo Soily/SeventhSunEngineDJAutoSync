@@ -186,6 +186,7 @@ def main():
                         help="Developer ID Application signing identity (default: detect from Keychain)")
     parser.add_argument("--installer-identity", help="Developer ID Installer signing identity")
     parser.add_argument("--notary-profile", help="Keychain profile for xcrun notarytool")
+    parser.add_argument("--notary-keychain", help="Optional keychain containing the notary profile")
     parser.add_argument("--test", action="store_true",
                         help="Test an existing installer without rebuilding")
     args = parser.parse_args()
@@ -280,9 +281,11 @@ def main():
     run("/usr/bin/productbuild", "--distribution", distribution, "--resources", resources,
         "--package-path", stage, *signing, output)
     if args.notary_profile:
+        keychain = ["--keychain", args.notary_keychain] if args.notary_keychain else []
         run("/usr/bin/xcrun", "notarytool", "submit", output,
-            "--keychain-profile", args.notary_profile, "--wait")
+            "--keychain-profile", args.notary_profile, *keychain, "--wait")
         run("/usr/bin/xcrun", "stapler", "staple", output)
+        run("/usr/bin/xcrun", "stapler", "validate", output)
         run("/usr/sbin/pkgutil", "--check-signature", output)
         run("/usr/sbin/spctl", "--assess", "--type", "install", output)
     with output.open("rb") as stream:
