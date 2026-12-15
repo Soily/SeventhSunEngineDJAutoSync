@@ -495,3 +495,25 @@ def test_sidebar_can_still_react_to_later_clipped_caption():
     assert Navigator(TreeModel(make_path(catalog,[1,80])),desktop).locate()[1].raw==80
     assert desktop.actions[0][0]=='scroll'
     assert desktop.actions[-1][0]=='resize'
+
+
+def test_duplicate_at_top_of_view_can_use_following_direct_siblings():
+    catalog=[(1,'Root',None),(2,'Target',1),(3,'Next',1),(4,'Later',1),
+             (5,'Other',None),(6,'Target',5)]
+    desktop=Desktop(catalog,(1,),offset=30)
+    model=TreeModel(make_path(catalog,[1,2]))
+    frame=desktop.observe()
+    assert Navigator(model,desktop).locate()[1].raw==2
+    assert not desktop.actions
+
+
+def test_partial_wheel_movement_does_not_inflate_next_scroll_step(monkeypatch):
+    import engine_dj_auto_sync.navigation as navigation
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,80)]
+    desktop=Desktop(catalog,(1,))
+    nav=Navigator(TreeModel(make_path(catalog,[1,79])),desktop)
+    nav.notches=2; nav.pixels_per_notch=90
+    monkeypatch.setattr(navigation,'displacement',lambda *_:-10)
+    nav._step(desktop.observe(),1)
+    assert nav.pixels_per_notch==90
+    assert nav.notches<=5

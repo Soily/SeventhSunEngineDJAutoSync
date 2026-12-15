@@ -173,3 +173,78 @@ def test_recorded_sequence_expands_child_instead_of_scrolling_back():
     with pytest.raises(ChildExpansionReached):
         Navigator(model,adapter).locate()
     assert adapter.actions==[('expand','NAS Music'),('scroll',1,1),('expand','NAS-Music')]
+
+
+def sibling_observations():
+    frames=json.loads((FIXTURES/'console-siblings-observations.json').read_text())
+    for i, frame in enumerate(frames):
+        frame['image']=str(FIXTURES/frame['image'])
+        frame['token']=str(i)
+    return frames
+
+
+def sibling_path(final=False, extra=()):
+    # Catalog excerpt with the same identities/parent relations as the
+    # recorded local desktop, including both other Various Artists branches.
+    catalog=[[15025,'NAS Music',None],[15026,'NAS-Music',15025],
+             [16175,'Various',15026],[16182,'Various artists',15026],
+             [16173,'Va. Sunshine of live vol. 26 Nlt release',15026],
+             [16189,'Waka Waka (MCD)',15026],[16190,'Whitechapel',15026],
+             [16197,'Witziges',15026],[16200,'kayne west - Graduation',15026],
+             [15433,'Other branch',None],[15434,'Various Artists',15433],
+             [15653,'Another branch',None],[15666,'Various Artists',15653],
+             [16185,'Fast & Furious 6 (Explicit Version) [+digital booklet]',16182],
+             [16201,'Other artist',15026]] + list(extra)
+    ids=[15025,15026,16182]+([] if final else [16185])
+    tree={i:n for i,n,_ in catalog}
+    path=[dict(id=i,name=tree[i],unique=i!=16182) for i in ids]
+    path[-1]['catalog']=catalog
+    return path
+
+
+@pytest.mark.parametrize('index',[2,3,4])
+@pytest.mark.parametrize('final',[False,True])
+def test_recorded_sibling_run_resolves_systematic_ocr_error(index,final):
+    model=TreeModel(sibling_path(final))
+    data=sibling_observations()[index]
+    frame=Frame(observed_rows(data,model),pillow_profile(data['image'],341),tuple(data['region']))
+    hit=Navigator(model,None)._visible(frame)
+    assert hit is not None and hit[0]==2
+    assert hit[1].raw['text'] in ('Y Varioue artiste','Varioue artiste')
+    assert model.ids(hit[1])=={15434,15666,16182}
+    assert hit[1].x in (145,146)
+
+
+def test_sibling_repair_does_not_override_real_caption_or_competing_spelling():
+    data=sibling_observations()[2]
+    for extra in ([[20000,'Varioue artiste',15026]], [[20000,'Varioue artists',15026]]):
+        model=TreeModel(sibling_path(extra=extra))
+        rows=observed_rows(data,model)
+        assert not any(16182 in model.ids(row) for row in rows)
+
+
+def test_sibling_repair_requires_actual_local_anchors():
+    model=TreeModel(sibling_path())
+    data=sibling_observations()[2]
+    data['rows']=[r for r in data['rows'] if r['text'] in ('Varioue','Y Varioue artiste','Waka Waka (MCD)')]
+    assert not any(16182 in model.ids(r) for r in observed_rows(data,model))
+
+
+def test_recorded_small_viewport_retains_two_notch_overlap():
+    from engine_dj_auto_sync.navigation import displacement
+    model=TreeModel(sibling_path()); data=sibling_observations()
+    frames=[Frame(observed_rows(d,model),pillow_profile(d['image'],341),tuple(d['region']),d['token']) for d in data[:3]]
+    assert displacement(frames[0].profile,frames[1].profile)==-90
+    assert displacement(frames[1].profile,frames[2].profile)==-180
+    class Adapter:
+        actions=[]
+        future=iter(frames[1:])
+        def observe(self): return next(self.future)
+        def verify(self,frame): pass
+        def scroll(self,frame,direction,notches): self.actions.append(notches)
+    adapter=Adapter(); nav=Navigator(model,adapter)
+    new,ended=nav._step(frames[0],1)
+    assert not ended and nav.notches==2
+    new,ended=nav._step(new,1)
+    assert not ended and nav.notches==2
+    assert adapter.actions==[1,2]

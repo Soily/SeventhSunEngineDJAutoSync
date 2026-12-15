@@ -161,6 +161,82 @@ def _recover_intermediate(rows, image, region, model):
     return rows
 
 
+def _recover_sibling_captions(rows, image, region, model):
+    """Resolve systematic OCR substitutions inside a proven sibling run.
+
+    WinRT can read the same glyph as another character across a whole frame.
+    Exact catalog captions always win. Use the observed s/e confusion only
+    when the resulting catalog caption is unambiguous and two independently
+    recognized, distinct siblings prove the parent and indentation of the run.
+    No inferred row can serve as one of those independent anchors.
+    """
+    if model is None or len(rows) < 3:
+        return rows
+    gaps = [b.y-a.y for a,b in zip(rows, rows[1:]) if b.y>a.y]
+    if not gaps:
+        return rows
+    pitch = median(gaps)
+    originals = [model.ids(row) for row in rows]
+    counts = {}
+    for ids in originals:
+        for identity in ids:
+            counts[identity] = counts.get(identity, 0) + 1
+    # Index once per observation; exact spellings retain priority, even when
+    # a real caption also happens to resemble another misread caption.
+    folded = {}
+    for name in model.names:
+        folded.setdefault(name.replace('s', 'e'), []).append(name)
+    candidates = []
+    for row, ids in zip(rows, originals):
+        if ids:
+            candidates.append((row, ids)); continue
+        caption, x = row.text, row.x
+        parts = caption.split(maxsplit=1)
+        if len(parts) == 2 and len(parts[0]) <= 4:
+            edge = _caption_edge(image, region, row)
+            if edge is not None:
+                caption, x = parts[1], edge
+        spelling = label(caption)
+        names = [name for name in folded.get(spelling.replace('s', 'e'), ())
+                 if len(name) == len(spelling) and
+                 all(a == b or (a == 'e' and b == 's') for a,b in zip(spelling,name))]
+        if len(names) != 1 or len(spelling) < 4:
+            candidates.append((row,set())); continue
+        ids = model.names[names[0]]
+        # Use a catalog spelling but preserve the exact native OCR and click
+        # coordinates for the final native frame verification.
+        canonical = model.tree[min(ids)][0]
+        candidates.append((Row(canonical,x,row.y,row.point,raw=row.raw),ids))
+    result = list(rows)
+    for index,(row, ids) in enumerate(candidates):
+        if originals[index] or not ids:
+            continue
+        proven = []
+        for parent in {model.tree[identity][1] for identity in ids}:
+            if parent not in model.tree or len(ids & model.children[parent]) != 1:
+                continue
+            anchors = set()
+            for direction in (-1,1):
+                j, previous = index+direction, row
+                while 0 <= j < len(rows):
+                    neighbor, neighbor_ids = candidates[j]
+                    local_ids = neighbor_ids & model.children[parent]
+                    if (len(local_ids) != 1 or abs(neighbor.x-row.x)>5 or
+                            not .65*pitch <= abs(neighbor.y-previous.y) <= 1.35*pitch):
+                        break
+                    if len(originals[j]) == 1:
+                        identity = next(iter(originals[j]))
+                        if counts[identity] == 1 and identity in local_ids:
+                            anchors.add(identity)
+                    previous = neighbor
+                    j += direction
+            if len(anchors) >= 2:
+                proven.append(parent)
+        if len(proven) == 1:
+            result[index] = row
+    return result
+
+
 def observed_rows(data, model):
     """Remove an OCR prefix only with catalog and visual disclosure evidence.
 
@@ -183,6 +259,7 @@ def observed_rows(data, model):
                     row = Row(candidate.text, edge, row.y, row.point, raw=r)
         rows.append(row)
     rows.sort(key=lambda row: row.y)
+    rows = _recover_sibling_captions(rows, image, region, model)
     return tuple(_recover_intermediate(rows, image, region, model))
 
 

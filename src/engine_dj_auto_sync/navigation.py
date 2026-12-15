@@ -204,7 +204,13 @@ class TreeModel:
             adjacent = (pitch and prev and prev[1] in inside
                         and (prev[1] in siblings or depth is not None)
                         and row.y-prev[0].y <= pitch*1.35)
-            if not (bracketed or adjacent):
+            # A directly adjacent, recognized following sibling also proves
+            # the branch when the first row is at the top of the viewport.
+            # Require the established direct-child depth, not just a label.
+            next_adjacent = (pitch and nxt and nxt[1] in self.children[pid]
+                             and depth is not None and abs(nxt[0].x-depth)<=5
+                             and nxt[0].y-row.y <= pitch*1.35)
+            if not (bracketed or adjacent or next_adjacent):
                 continue
             if depth is None:
                 if parent_row is None or not pitch or row.y-parent_row.y > pitch*1.45 or row.x <= parent_row.x+4:
@@ -428,10 +434,18 @@ class Navigator:
             height=frame.region[3]
             # Ramp only from measured displacement to preserve overlap and
             # avoid a large jump after a short partial wheel movement.
-            self.pixels_per_notch=abs(shift)/used
-            # Far from the goal traverse up to 80% of the viewport, retaining
-            # physical overlap. The next frame can brake before another step.
-            self.notches=max(1,min(used*2,int(height*.8/self.pixels_per_notch)))
+            sample=abs(shift)/used
+            # A partial movement at a boundary (or a small ambiguous image
+            # translation) is not evidence that the wheel has become slower.
+            if self.pixels_per_notch is None or sample >= self.pixels_per_notch*.5:
+                self.pixels_per_notch=sample
+            # The captured region includes a fixed header and partial rows.
+            # Keep two complete row anchors plus one row of header/edge
+            # allowance, rather than consuming 80% of the whole rectangle.
+            gaps=[b.y-a.y for a,b in zip(new.rows,new.rows[1:]) if b.y>a.y]
+            pitch=median(gaps) if gaps else 0
+            budget=min(height*.8,height-3*pitch) if pitch else height*.65
+            self.notches=max(1,min(used*2,int(budget/self.pixels_per_notch)))
         elif used>1:
             self.coverage_uncertain=True
         self.report(f'Scroll direction={direction:+d}, steps={used}, pixels={shift}, next={self.notches}.')
