@@ -7,10 +7,9 @@ Create a Pipeline job named `SeventhSunEngineDJAutoSync` in the Jenkins folder
 
 The pipeline expects these existing node labels:
 
-- `bserver-linux`: Git and Python 3.11+ for the coordinator and draft creation.
 - `windows-x64`: native Python 3.13 (`py -3.13`), installer prerequisites as in
   the existing Windows build task.
-- `macos-arm64`: native Homebrew Python 3.13, Xcode command line tools, the
+- `macos-arm64`: coordinator, draft creation and native Homebrew Python 3.13, Xcode command line tools, the
   existing Developer ID Application and Installer identities and notarization
   profile accessible to the Jenkins agent account. The existing macOS release
   task reads `AUTOSYNC_MAC_APP_IDENTITY`, `AUTOSYNC_MAC_INSTALLER_IDENTITY`,

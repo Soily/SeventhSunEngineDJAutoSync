@@ -11,13 +11,13 @@ pipeline {
     }
     stages {
         stage('Source') {
-            agent { label 'bserver-linux' }
+            agent { label 'macos-arm64' }
             steps {
                 deleteDir()
                 checkout scm
                 script {
                     env.SOURCE_COMMIT = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
-                    env.RELEASE_VERSION = sh(script: 'python3 scripts/jenkins/ci.py version', returnStdout: true).trim()
+                    env.RELEASE_VERSION = sh(script: '/opt/homebrew/bin/python3.13 scripts/jenkins/ci.py version', returnStdout: true).trim()
                     currentBuild.description = "v${env.RELEASE_VERSION} ${params.MODE} ${env.SOURCE_COMMIT.take(8)}"
                 }
                 stash name: 'source', includes: '**/*', excludes: '.git/**'
@@ -58,26 +58,26 @@ pipeline {
             }
         }
         stage('Collect and verify') {
-            agent { label 'bserver-linux' }
+            agent { label 'macos-arm64' }
             steps {
                 deleteDir()
                 unstash 'source'
                 unstash 'windows-installer'
                 unstash 'macos-installer'
-                sh 'python3 scripts/jenkins/ci.py verify "$MODE" "$SOURCE_COMMIT"'
+                sh '/opt/homebrew/bin/python3.13 scripts/jenkins/ci.py verify "$MODE" "$SOURCE_COMMIT"'
                 archiveArtifacts artifacts: 'dist/*,ci-release.json', fingerprint: true
                 stash name: 'verified-release', includes: 'dist/*,ci-release.json'
             }
         }
         stage('GitHub Release Draft') {
             when { beforeAgent true; expression { params.MODE == 'Release' } }
-            agent { label 'bserver-linux' }
+            agent { label 'macos-arm64' }
             steps {
                 deleteDir()
                 unstash 'source'
                 unstash 'verified-release'
                 withCredentials([string(credentialsId: 'github-release-token', variable: 'GITHUB_TOKEN')]) {
-                    sh 'python3 scripts/jenkins/release_draft.py'
+                    sh '/opt/homebrew/bin/python3.13 scripts/jenkins/release_draft.py'
                 }
             }
         }
