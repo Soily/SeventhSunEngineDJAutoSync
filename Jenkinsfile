@@ -40,7 +40,7 @@ pipeline {
                     }
                 }
                 stage('macOS ARM64') {
-                    agent { label 'macos-arm64' }
+                    agent { label 'macmini-signing-test' }
                     steps {
                         deleteDir()
                         unstash 'source'
