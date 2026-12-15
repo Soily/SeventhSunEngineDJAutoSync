@@ -27,9 +27,17 @@ if ($Mode) {
 }
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument "-m engine_dj_auto_sync tray --config `"$configPath`"" -WorkingDirectory $project
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$productionStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Seventh Sun Engine DJ AutoSync.lnk'
+$triggerArgs = @{}
+if (-not (Test-Path -LiteralPath $productionStartup)) {
+    $triggerArgs.Trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+}
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Interactive per-user Engine DJ music synchronization and tray control.' -Force | Out-Null
-Write-Host "Installed logon task: $taskName"
+Register-ScheduledTask -TaskName $taskName -Action $action @triggerArgs -Principal $principal -Settings $settings -Description 'Interactive per-user Engine DJ music synchronization and tray control.' -Force | Out-Null
+if ($triggerArgs.Count) {
+    Write-Host "Installed development logon task: $taskName"
+} else {
+    Write-Host "Production autostart is enabled; installed on-demand development task: $taskName"
+}
 if (-not $NoStart) { Start-ScheduledTask -TaskName $taskName; Write-Host 'Start requested.' }

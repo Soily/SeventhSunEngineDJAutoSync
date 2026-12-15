@@ -19,6 +19,7 @@ from . import app_icon
 from .settings import Settings, open_user_guide
 from .browser import Browser, Playlists
 from ..sync_service import SyncService
+from ..controller import controller_lease, ControllerUnavailable
 
 MODES = {'automatic': 'Automatic Sync', 'performance': 'Performance Mode', 'paused': 'Paused'}
 STYLE = """
@@ -297,15 +298,16 @@ def run_desktop(config_path, override, logger, background):
                     raise ValueError('Run gui to configure music sources before unattended startup.')
                 if override is not None:
                     config.inventory_database = str(override)
-                if not config_path.exists():
-                    config.target_playlist = ''
-                    if sys.platform == 'darwin' and getattr(sys, 'frozen', False):
-                        config.engine_executable = discover_executable(os.environ)
-                        prepare_engine(config, logger)
-                wizard = Settings(config, config_path, wizard=True)
-                if not wizard.exec():
-                    return 0
-                config = wizard.saved
+                with controller_lease():
+                    if not config_path.exists():
+                        config.target_playlist = ''
+                        if sys.platform == 'darwin' and getattr(sys, 'frozen', False):
+                            config.engine_executable = discover_executable(os.environ)
+                            prepare_engine(config, logger)
+                    wizard = Settings(config, config_path, wizard=True)
+                    if not wizard.exec():
+                        return 0
+                    config = wizard.saved
             database = override or Path(config.inventory_database)
             result, restart = run_instance(app, config, database, logger, config_path, background)
             if not restart:
@@ -333,6 +335,19 @@ def run_instance(app, config, database, logger, config_path, background):
         if not background:
             request.touch()
         return 0, False
+    try:
+        with controller_lease():
+            return run_owned_instance(app, config, database, logger, config_path, background, request)
+    except ControllerUnavailable as error:
+        logger.warning('%s', error)
+        if not background:
+            QMessageBox.warning(None, 'AutoSync controller unavailable', str(error))
+        return 1, False
+    finally:
+        lock.unlock()
+
+
+def run_owned_instance(app, config, database, logger, config_path, background, request):
     service = SyncService(config, database, logger)
     window = Dashboard(service, config_path)
     window.finished.connect(app.exit)
@@ -348,13 +363,13 @@ def run_instance(app, config, database, logger, config_path, background):
         window.reveal()
 
     window.timer.timeout.connect(check_request)
-    window.start(background)
     try:
+        window.start(background)
         return app.exec(), window.restart
     finally:
         service.stop()
-        window.thread.join()
+        if window.thread.ident is not None:
+            window.thread.join()
         window.timer.stop()
         window.tray.hide()
         window.deleteLater()
-        lock.unlock()

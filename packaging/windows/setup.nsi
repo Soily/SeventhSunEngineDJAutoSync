@@ -10,6 +10,7 @@ SetCompressor zlib
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SeventhSunEngineDJAutoSync"
 !define PROFILE "$LOCALAPPDATA\SeventhSunStudio\EngineDJAutoSync\profile"
 !define RUNTIME "$INSTDIR\runtime\${VERSION}"
+Var DevTaskMigration
 
 Name "${NAME} ${VERSION}"
 OutFile "${OUTPUT}"
@@ -61,8 +62,18 @@ Section "Engine DJ AutoSync (required)"
 SectionEnd
 
 Section /o "Start AutoSync at Windows sign-in" Startup
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${RUNTIME}\Disable-LegacyDevAutostart.ps1"'
+    Pop $DevTaskMigration
+    ${If} $DevTaskMigration == "2"
+        MessageBox MB_ICONINFORMATION "Development AutoSync is still running. Exit it safely before opening the installed application. Its logon task is disabled if enabled." /SD IDOK
+    ${ElseIf} $DevTaskMigration != "0"
+        MessageBox MB_ICONEXCLAMATION "Could not verify the development autostart task. Check Task Scheduler before starting AutoSync at sign-in." /SD IDOK
+        ; Do not register a competing autostart if migration could not be verified.
+        Goto startup_done
+    ${EndIf}
     SetOutPath "${PROFILE}"
     CreateShortCut "$SMSTARTUP\${MENU}" "${RUNTIME}\pythonw.exe" "-m engine_dj_auto_sync tray" "${RUNTIME}\AutoSync.ico"
+    startup_done:
 SectionEnd
 
 Function .onInit
@@ -77,6 +88,9 @@ Function .onInit
 FunctionEnd
 
 Function OpenApp
+    ${If} $DevTaskMigration == "2"
+        Return
+    ${EndIf}
     SetOutPath "${PROFILE}"
     Exec '"${RUNTIME}\pythonw.exe" -m engine_dj_auto_sync gui'
 FunctionEnd

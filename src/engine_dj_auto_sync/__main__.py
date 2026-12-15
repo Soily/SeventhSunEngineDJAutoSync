@@ -181,8 +181,10 @@ def main(argv: list[str] | None = None) -> int:
             monitor.run()
         else:
             from .sync_service import SyncService
+            from .controller import controller_lease
             try:
-                SyncService(config, args.database, logger, monitor=monitor).run()
+                with controller_lease():
+                    SyncService(config, args.database, logger, monitor=monitor).run()
             except OSError as error:
                 logger.error("Cannot start AutoSync: %s", error)
                 return 1
