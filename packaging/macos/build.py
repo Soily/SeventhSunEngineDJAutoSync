@@ -70,6 +70,28 @@ def check_signing_access(identity):
         raise ValueError(f"Developer ID signing check failed: {detail}")
 
 
+def build_product(command):
+    """Retry the actual installer signing operation after a Keychain unlock."""
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode and any(marker in result.stderr for marker in (
+        "-25308", "CSSMERR_CSP_NO_USER_INTERACTION", "errSecInteractionNotAllowed",
+        "errKCInteractionNotAllowed",
+    )):
+        if sys.stdin.isatty():
+            print("Unlock the macOS keychain to use the Developer ID Installer key.", flush=True)
+            run("/usr/bin/security", "unlock-keychain")
+            result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            print("Installer key access failed. In Terminal.app on the Mac, allow "
+                  "productbuild to access the private Developer ID Installer key. "
+                  "Then run Build Release Installer again.", file=sys.stderr, flush=True)
+    if result.stdout:
+        print(result.stdout, end="", flush=True)
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr, flush=True)
+    result.check_returncode()
+
+
 def notices(directory):
     shutil.copytree(ROOT / "packaging/windows/licenses", directory, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("Third-party-notices.txt"))
@@ -278,8 +300,12 @@ def main():
     suffix = "" if args.notary_profile else "-test"
     output = dist / f"SeventhSunEngineDJAutoSync-{version}-macOS-{arch}{suffix}.pkg"
     signing = ["--sign", args.installer_identity] if args.installer_identity else []
-    run("/usr/bin/productbuild", "--distribution", distribution, "--resources", resources,
-        "--package-path", stage, *signing, output)
+    command = ["/usr/bin/productbuild", "--distribution", distribution, "--resources", resources,
+               "--package-path", stage, *signing, output]
+    if args.installer_identity:
+        build_product(command)
+    else:
+        run(*command)
     if args.notary_profile:
         keychain = ["--keychain", args.notary_keychain] if args.notary_keychain else []
         run("/usr/bin/xcrun", "notarytool", "submit", output,
