@@ -2,6 +2,12 @@
 
 Public releases of Seventh Sun Engine DJ AutoSync.
 
+## [1.0.2] - 2026-12-15
+
+- Added fault-tolerant OCR playlist name matching.
+- Improved recognition of existing playlist targets.
+- Added ambiguity detection and regression tests.
+
 ## [1.0.1](ReleaseNotes/v1.0.1.md) - Navigation hotfix
 
 - Improved navigation within expanded playlist hierarchies.

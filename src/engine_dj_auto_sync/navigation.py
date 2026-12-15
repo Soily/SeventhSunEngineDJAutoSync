@@ -11,6 +11,7 @@ from hashlib import sha256
 from statistics import median
 import re
 import unicodedata
+from .ocr_name_matcher import OCRNameMatcher
 
 
 class StaleFrame(ValueError):
@@ -104,6 +105,7 @@ class TreeModel:
         if not self.path or not self.path[-1].get('catalog'):
             raise ValueError('Missing database playlist model.')
         self.tree = {i: (name, parent) for i, name, parent in self.path[-1]['catalog']}
+        self.ocr_matcher = OCRNameMatcher((i, name) for i, (name, _) in self.tree.items())
         self.names = defaultdict(set)
         self.compact_names = defaultdict(set)
         self.children = defaultdict(set)
@@ -407,6 +409,12 @@ class Navigator:
         if confirm is None or not leaf.get('unique'):
             return frame,None
         candidate=self.model.abbreviated(frame,leaf)
+        if candidate is None:
+            hits = [r for r in frame.rows if r.confidence >= .9
+                    and self.model.ocr_matcher.candidate(r.text) == leaf['id']]
+            if len(hits) == 1:
+                candidate = hits[0]
+                self.report(f'OCR candidate {candidate.text!r} for {leaf["name"]!r}; confirming selection.')
         if candidate is None and parent_row is not None:
             # For a badly read clipped name, rank non-destructive selection
             # candidates only in the proven branch. The footer, never the
@@ -551,10 +559,11 @@ class Navigator:
     def _locate(self,frame):
         path=self.model.path
         found=self._visible(frame)
-        if found is None:
+        if found is None or found[0] < len(path)-1:
             frame,hit=self._try_clipped_leaf(frame)
             if hit is not None:
                 return self._finish(frame,hit)
+            found=self._visible(frame)
         if found is None:
             # Seek an existing path anchor, not every ancestor separately.
             # Collection itself may be collapsed; expand it with Right once.
