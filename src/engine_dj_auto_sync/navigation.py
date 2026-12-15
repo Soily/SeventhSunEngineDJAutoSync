@@ -257,6 +257,14 @@ class TreeModel:
                 rank=ranks[branch]
                 if not seen or seen[-1]!=rank:
                     seen.append(rank)
+        # A visible descendant of the target identifies its
+        # expanded branch even when the target row is offscreen.
+        descendants = self.descendants(cid) - {cid}
+        identities = [i for _, i in self.anchors(frame, pid)]
+
+        if identities and all(i in descendants for i in identities):
+            return -1
+
         if len(seen)<2:
             return None
         if all(a<b for a,b in zip(seen,seen[1:])):
@@ -374,11 +382,13 @@ class Navigator:
                 return 1 if hint>0 else -1
         return None
 
-    def _paced_notches(self,frame,target,single):
+    def _paced_notches(self,frame,target,single,direction=None):
         if single:
             return 1
         hint=self._hint(frame,target)
         if hint is None:
+            return self.notches
+        if direction is not None and hint != 0 and hint*direction < 0:
             return self.notches
         gaps=[b.y-a.y for a,b in zip(frame.rows,frame.rows[1:]) if b.y>a.y]
         if hint==0 or not gaps or self.pixels_per_notch is None:
@@ -421,7 +431,7 @@ class Navigator:
         return fresh,hit
 
     def _step(self, frame, direction, single=False, target=None):
-        used=self._paced_notches(frame,target,single)
+        used=self._paced_notches(frame,target,single,direction)
         try:
             self.adapter.verify(frame)
             self.adapter.scroll(frame,direction,used)

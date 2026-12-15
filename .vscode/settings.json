@@ -10,5 +10,8 @@
         "**/.pytest_cache": true,
         "**/*.egg-info": true
     },
-    "autosync.runtimeEnvironment": "production"
+    "autosync.runtimeEnvironment": "production",
+    "python.terminal.activateEnvironment": true,
+    "python.terminal.activateEnvInCurrentTerminal": true,
+    "python-envs.terminal.autoActivationType": "command"
 }

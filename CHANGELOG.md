@@ -2,6 +2,12 @@
 
 Public releases of Seventh Sun Engine DJ AutoSync.
 
+## [1.0.1](ReleaseNotes/v1.0.1.md) - Navigation hotfix
+
+- Improved navigation within expanded playlist hierarchies.
+- Corrected direction-aware adaptive scroll pacing.
+- Added regression coverage for offscreen playlist targets.
+
 ## [1.0.0](ReleaseNotes/v1.0.0.md) — First public release
 
 - Automatic music-folder synchronization and mirrored playlist hierarchies for Engine DJ Desktop.
