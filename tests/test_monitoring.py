@@ -333,7 +333,7 @@ def test_mac_automatic_delivery(library, tmp_path, monkeypatch, folder):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
-def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
+def test_mac_automatic_replans_and_reconciles_ownership(library, tmp_path, monkeypatch):
     from engine_dj_auto_sync.macos import backend
     cfg, store, _ = library
     track = tmp_path / 'new.wav'
@@ -357,7 +357,21 @@ def test_mac_automatic_no_blind_replay(library, tmp_path, monkeypatch):
     monkeypatch.setattr(backend, 'target', lambda title, navigation, **kwargs: (42, (10, 10), (), "digest"))
     assert batch.run(1) == 2
     assert batch.run(1) == 2
-    assert batch.request.exists() and len(calls) == 1
+    assert batch.request.exists() and len(calls) == 2
+
+    # Replan while the database contains no delivery evidence.
+    # Reconcile ownership if a track appears without membership.
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("INSERT INTO Track VALUES (8,?,1,1,3)", (str(track),))
+
+    assert batch.run(1) == 2
+    assert batch.request.exists() and len(calls) == 2
+
+    with closing(sqlite3.connect(cfg.engine_databases[0])) as db, db:
+        db.execute("INSERT INTO PlaylistEntity VALUES (1,8,'library')")
+
+    assert batch.run(1) == 0
+    assert not batch.request.exists() and len(calls) == 2
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Local POSIX folder paths')
@@ -471,7 +485,8 @@ def test_mac_playlist_move(library, tmp_path, monkeypatch, case):
         def verify(self, view):
             assert view == 'menu'
 
-    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False, scope, navigation=None):
+    def menu(screen, title, *, playlist=None, direct=False, cleanup_count=0, live=False, scope, navigation=None, guard=lambda: None):
+        guard()
         assert title == old.name
         if case in ('legacy', 'legacy_attempt'):
             assert playlist is None and not direct and cleanup_count == 1 and live

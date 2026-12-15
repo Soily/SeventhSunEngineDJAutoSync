@@ -13,6 +13,7 @@ def runner(monkeypatch):
 
 def test_windows_development_tasks_keep_script_entry_points(runner, monkeypatch):
     monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setattr(runner.sys, "platform", "win32")
     delegate = Mock(return_value=0)
     follow = Mock(return_value=0)
     monkeypatch.setattr(runner, "windows_script", delegate)
@@ -34,6 +35,7 @@ def test_windows_development_tasks_keep_script_entry_points(runner, monkeypatch)
 
 def test_windows_production_uses_installed_profile_and_interpreter(runner, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(runner, "WINDOWS", True)
+    monkeypatch.setattr(runner.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     profile = tmp_path / "SeventhSunStudio/EngineDJAutoSync/profile"
     profile.mkdir(parents=True)

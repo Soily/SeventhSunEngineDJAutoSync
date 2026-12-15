@@ -56,6 +56,8 @@ def test_mac_startup_failure_does_not_stop_monitoring(tmp_path, monkeypatch):
 
 def test_installed_mac_starts_detected_engine_before_first_setup(tmp_path, monkeypatch, qtbot):
     from engine_dj_auto_sync.gui import tray
+    from engine_dj_auto_sync import controller
+    monkeypatch.setattr(controller, 'controller_path', lambda: tmp_path / 'controller.lock')
 
     calls = []
     monkeypatch.setattr(tray.sys, 'platform', 'darwin')
