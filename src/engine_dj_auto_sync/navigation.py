@@ -563,9 +563,15 @@ class Navigator:
             first=self.anchor_direction if established else -1
             if established:
                 self.report('Database sibling position indicates target '+('down' if first>0 else 'up')+'.')
-            for direction in (first,-first):
+            # A direction hint is a preference, not proof of coverage. An
+            # exploratory pass interrupted by a better hint has not reached
+            # its endpoint. Track completed physical passes independently.
+            direction=first
+            endpoints=set()
+            while direction not in endpoints:
                 if established or direction!=first:
                     self.anchor_direction=direction
+                redirect=None
                 self.report('Seek database path anchor '+('up' if direction<0 else 'down')+'.')
                 for frame in self._pages(frame,direction):
                     found=self._visible(frame)
@@ -588,9 +594,19 @@ class Navigator:
                             established=True
                             if hint!=direction:
                                 self.report('Database sibling position resolves initial search direction; seek '+('down' if hint>0 else 'up')+'.')
+                                redirect=hint
                                 break
+                else:
+                    # _pages returns only after a physically confirmed end.
+                    endpoints.add(direction)
                 if found is not None:
                     break
+                if redirect is not None:
+                    direction=redirect
+                else:
+                    direction=-direction
+                    if direction not in endpoints:
+                        self.report('Opposite endpoint has not been searched; continue from current viewport.')
         if found is None:
             raise ValueError('No database path anchor localized in the visible playlist tree.')
         index,row=found

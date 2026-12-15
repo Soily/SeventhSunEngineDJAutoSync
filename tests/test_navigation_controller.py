@@ -597,3 +597,33 @@ def test_unknown_initial_direction_is_corrected_as_soon_as_sibling_evidence_retu
     assert Navigator(TreeModel(make_path(catalog,[1,7])),desktop).locate()[1].raw==7
     scrolls=[a[1] for a in desktop.actions if a[0]=='scroll']
     assert scrolls[0]==-1 and scrolls[1:]==[1]*(len(scrolls)-1)
+
+
+def test_initial_direction_redirect_does_not_count_as_completed_physical_pass():
+    # Local alphabetical sibling evidence can be misleading in a manually
+    # ordered tree. The first (unknown) viewport sends an exploratory wheel
+    # step up, then the newly visible sibling names suggest going down.
+    # The target is actually above the starting viewport. A short exploratory
+    # step is not a completed pass; search the unvisited side after the end.
+    catalog=[(1,'Root',None),(2,'Zulu',1)]+[(i,f'Artist {i:03d}',1) for i in range(3,90)]
+    desktop=Desktop(catalog,(1,),offset=40*30,blank_pages=(1,))
+    messages=[]
+    nav=Navigator(TreeModel(make_path(catalog,[1,2])),desktop,messages.append)
+    assert nav.locate()[1].raw==2
+    scrolls=[a[1] for a in desktop.actions if a[0]=='scroll']
+    assert scrolls[0]==-1 and scrolls[1]==1 and scrolls[-1]==-1
+    assert sum(a!=b for a,b in zip(scrolls,scrolls[1:]))==2
+    assert messages.count('Physical scroll endpoint confirmed.')==1
+    assert 'Opposite endpoint has not been searched; continue from current viewport.' in messages
+
+
+def test_missing_anchor_after_direction_redirect_ends_after_both_physical_endpoints():
+    catalog=[(1,'Root',None),(2,'Zulu',1)]+[(i,f'Artist {i:03d}',1) for i in range(3,90)]
+    desktop=Desktop(catalog,(1,),offset=40*30,blank_pages=(1,),hidden=(1,2))
+    messages=[]
+    nav=Navigator(TreeModel(make_path(catalog,[1,2])),desktop,messages.append)
+    with pytest.raises(ValueError,match='No database path anchor localized'):
+        nav.locate()
+    assert messages.count('Physical scroll endpoint confirmed.')==2
+    scrolls=[a[1] for a in desktop.actions if a[0]=='scroll']
+    assert sum(a!=b for a,b in zip(scrolls,scrolls[1:]))==2
