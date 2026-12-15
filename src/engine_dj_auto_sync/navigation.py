@@ -226,22 +226,37 @@ class TreeModel:
             raise ValueError(f'Ambiguous visible child: {child["name"]}')
         return (hits[0] if hits else None),depth
 
-    def distance_hint(self, frame, parent, child):
+    def distance_hint(self, frame, parent, child, *, candidate_brake=True):
         """Signed remaining sibling rows, only a pacing/direction hint.
 
         Infer ascending or descending display order from distinct, uniquely
-        identified direct siblings on screen. Catalog IDs and storage order
-        are not display positions. Never use this estimate to authorize input
-        on a playlist or declare the end of a branch.
+        identified sibling branches on screen. An expanded sibling's visible
+        descendants also identify its branch, even if its own row is offscreen.
+        Catalog IDs and storage order are not display positions. Never use this
+        estimate to authorize input on a playlist or declare a branch endpoint.
         """
         pid,cid=parent['id'],child['id']
-        if any(cid in self.ids(row) for row in frame.rows):
+        if candidate_brake and any(cid in self.ids(row) for row in frame.rows):
             return 0
         siblings=sorted(self.children[pid],key=lambda i:(label(self.tree[i][0]),i))
         if cid not in siblings:
             return None
         ranks={i:n for n,i in enumerate(siblings)}
-        seen=[ranks[i] for _,i in self.anchors(frame,pid) if i in ranks]
+        seen=[]
+        for _,identity in self.anchors(frame,pid):
+            # Project a verified descendant onto the sibling branch directly
+            # under pid. Never use a duplicate or guessed row as an anchor.
+            branch=identity
+            visited=set()
+            while branch in self.tree and branch not in ranks and branch!=pid:
+                if branch in visited:
+                    raise ValueError('Cycle in database playlist model.')
+                visited.add(branch)
+                branch=self.tree[branch][1]
+            if branch in ranks:
+                rank=ranks[branch]
+                if not seen or seen[-1]!=rank:
+                    seen.append(rank)
         if len(seen)<2:
             return None
         if all(a<b for a,b in zip(seen,seen[1:])):
@@ -292,6 +307,7 @@ class Navigator:
         self.coverage_uncertain=False
         self.stale=set()
         self.resize_unavailable=False
+        self.anchor_direction=None
 
     def _prepare_layout(self, frame, before_search=False):
         from .sidebar_layout import preflight_width, requested_width
@@ -346,6 +362,16 @@ class Navigator:
             hint=self.model.distance_hint(frame,parent,child)
             if hint is not None:
                 return hint
+        return None
+
+    def _direction_hint(self,frame):
+        # A visible but unscoped duplicate caption may justify braking, not
+        # discarding stronger positional evidence from known sibling branches.
+        # Prefer the deepest useful level of the requested path.
+        for parent,child in reversed(list(zip(self.model.path,self.model.path[1:]))):
+            hint=self.model.distance_hint(frame,parent,child,candidate_brake=False)
+            if hint:
+                return 1 if hint>0 else -1
         return None
 
     def _paced_notches(self,frame,target,single):
@@ -528,9 +554,18 @@ class Navigator:
                 frame=self._prepare_layout(self.adapter.observe()); found=self._visible(frame)
         if found is None:
             expanded_collection=False
-            hint=self._hint(frame)
-            first=1 if hint is not None and hint>0 else -1
+            hint=self._direction_hint(frame)
+            if hint is not None:
+                self.anchor_direction=hint
+            # A repaint or blank OCR page must not reset a known direction
+            # to the historical default of seeking the root upwards.
+            established=self.anchor_direction is not None
+            first=self.anchor_direction if established else -1
+            if established:
+                self.report('Database sibling position indicates target '+('down' if first>0 else 'up')+'.')
             for direction in (first,-first):
+                if established or direction!=first:
+                    self.anchor_direction=direction
                 self.report('Seek database path anchor '+('up' if direction<0 else 'down')+'.')
                 for frame in self._pages(frame,direction):
                     found=self._visible(frame)
@@ -546,6 +581,14 @@ class Navigator:
                         expanded_collection=True
                         if found is not None:
                             break
+                    if not established:
+                        hint=self._direction_hint(frame)
+                        if hint is not None:
+                            self.anchor_direction=hint
+                            established=True
+                            if hint!=direction:
+                                self.report('Database sibling position resolves initial search direction; seek '+('down' if hint>0 else 'up')+'.')
+                                break
                 if found is not None:
                     break
         if found is None:
@@ -584,9 +627,15 @@ class Navigator:
             # A full forward pass is not interrupted by an unknown OCR row.
             # Only if physical coverage was uncertain after a larger wheel
             # step, make one single-step pass back from the actual endpoint.
-            directions=[(1,False)]
+            hint=self.model.distance_hint(frame,parent,child,candidate_brake=False)
+            # After expansion the parent is normally above the desired child.
+            # If it has moved out of view, observed sibling positions may
+            # provide a more accurate direction than blindly going down.
+            first=-1 if row is None and hint is not None and hint<0 else 1
+            directions=[(first,False)]
             while directions:
                 direction,single=directions.pop(0)
+                self.anchor_direction=direction
                 for frame in self._pages(frame,direction,single,target=(parent,child)):
                     deepest=self._visible(frame)
                     if deepest is not None and deepest[0]>index:
@@ -603,7 +652,7 @@ class Navigator:
                     break
                 if self.coverage_uncertain and not single:
                     self.report('Coverage uncertain after measured pages; one single-step return pass from endpoint.')
-                    directions.append((-1,True))
+                    directions.append((-direction,True))
             if hit is None:
                 raise ValueError(f'Physical scroll pass completed without localizing {child["name"]!r}.')
         return self._finish(frame,row)

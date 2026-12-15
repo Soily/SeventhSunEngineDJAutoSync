@@ -517,3 +517,83 @@ def test_partial_wheel_movement_does_not_inflate_next_scroll_step(monkeypatch):
     nav._step(desktop.observe(),1)
     assert nav.pixels_per_notch==90
     assert nav.notches<=5
+
+
+def _expanded_sibling_tree():
+    catalog=[(1,'Root',None)]
+    for i,name in enumerate(('Alpha','Bravo','Charlie','Delta','Echo','Foxtrot'),2):
+        catalog.append((i,name,1))
+        catalog.extend((i*100+j,f'{name} album {j:02d}',i) for j in range(1,13))
+    return catalog
+
+
+@pytest.mark.parametrize('target,offset,direction',[(7,19*30,1),(2,46*30,-1)])
+def test_direction_uses_visible_descendants_when_sibling_headings_are_unreadable(target,offset,direction):
+    catalog=_expanded_sibling_tree()
+    desktop=Desktop(catalog,expanded=range(1,8),offset=offset,
+                    hidden=tuple(i for i in range(2,8) if i!=target))
+    model=TreeModel(make_path(catalog,[1,target]))
+    # Only album rows from at least two sibling branches are readable.
+    frame=desktop.observe()
+    assert not Navigator(model,desktop)._visible(frame)
+    assert Navigator(model,desktop)._direction_hint(frame)==direction
+    assert Navigator(model,desktop).locate()[1].raw==target
+    assert all(a[1]==direction for a in desktop.actions if a[0]=='scroll')
+
+
+def test_unscoped_duplicate_caption_does_not_override_direction_from_known_branches():
+    catalog=_expanded_sibling_tree()+[(1000,'Other',None),(1001,'Foxtrot',1000)]
+    model=TreeModel(make_path(catalog,[1,7]))
+    rows=(Row('Alpha album 02',60,15,(90,15)),Row('Bravo album 02',60,45,(90,45)),
+          Row('Foxtrot',30,75,(60,75)))
+    frame=Frame(rows,(),(0,0,500,600))
+    assert model.distance_hint(frame,*model.path)==0  # brake on possible target
+    assert Navigator(model,None)._direction_hint(frame)==1
+
+
+def test_known_down_direction_survives_repaint_with_no_recognizable_anchors():
+    catalog=_expanded_sibling_tree()
+    desktop=Desktop(catalog,expanded=range(1,8),offset=19*30,
+                    hidden=(2,3,4,5,6))
+    model=TreeModel(make_path(catalog,[1,7]))
+    nav=Navigator(model,desktop)
+    assert nav._direction_hint(desktop.observe())==1
+    nav.anchor_direction=1
+    # Simulate the first capture after a repaint, before OCR can recover.
+    desktop.blank_pages={desktop.capture+1}
+    assert nav.locate()[1].raw==7
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_nonmonotonic_projected_sibling_order_does_not_guess_direction():
+    catalog=_expanded_sibling_tree()
+    model=TreeModel(make_path(catalog,[1,7]))
+    rows=tuple(Row(name,60,15+i*30,(90,15+i*30)) for i,name in enumerate(
+        ('Charlie album 01','Alpha album 01','Bravo album 01')))
+    frame=Frame(rows,(),(0,0,500,600))
+    assert Navigator(model,None)._direction_hint(frame) is None
+
+
+def test_forward_branch_search_survives_viewport_repaint_without_return_to_parent():
+    catalog=[(1,'Root',None)]+[(i,f'Artist {i:03d}',1) for i in range(2,100)]
+    desktop=Desktop(catalog,(1,))
+    original=desktop.scroll
+    def scroll(frame,direction,notches):
+        original(frame,direction,notches)
+        if len(desktop.actions)==1:
+            # Layout changes while the child search is already underway.
+            # The next localization has no readable rows or visible parent.
+            desktop.width+=100
+            desktop.blank_pages.update((desktop.capture+1,desktop.capture+2))
+    desktop.scroll=scroll
+    assert Navigator(TreeModel(make_path(catalog,[1,99])),desktop).locate()[1].raw==99
+    assert all(a[1]==1 for a in desktop.actions if a[0]=='scroll')
+
+
+def test_unknown_initial_direction_is_corrected_as_soon_as_sibling_evidence_returns():
+    catalog=_expanded_sibling_tree()
+    desktop=Desktop(catalog,expanded=range(1,8),offset=19*30,
+                    hidden=(2,3,4,5,6),blank_pages=(1,))
+    assert Navigator(TreeModel(make_path(catalog,[1,7])),desktop).locate()[1].raw==7
+    scrolls=[a[1] for a in desktop.actions if a[0]=='scroll']
+    assert scrolls[0]==-1 and scrolls[1:]==[1]*(len(scrolls)-1)
