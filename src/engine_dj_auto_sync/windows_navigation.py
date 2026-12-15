@@ -212,7 +212,7 @@ def _recover_sibling_captions(rows, image, region, model):
     """Resolve systematic OCR substitutions inside a proven sibling run.
 
     WinRT can read the same glyph as another character across a whole frame.
-    Exact catalog captions always win. Use the observed s/e confusion only
+    Exact catalog captions always win. Use the observed s/e or comma/stroke confusion only
     when the resulting catalog caption is unambiguous and two independently
     recognized, distinct siblings prove the parent and indentation of the run.
     No inferred row can serve as one of those independent anchors.
@@ -231,9 +231,19 @@ def _recover_sibling_captions(rows, image, region, model):
     # Index once per observation; exact spellings retain priority, even when
     # a real caption also happens to resemble another misread caption.
     folded = {}
+    separators = {}
     for name in model.names:
         folded.setdefault(name.replace('s', 'e'), []).append(name)
+        # A thin punctuation glyph before a word boundary is sometimes read
+        # as a vertical stroke. Index exactly one comma substitution, not
+        # arbitrary edit-distance matches or changes to the source name.
+        for index in range(len(name)-1):
+            if name[index:index+2] == ', ':
+                for glyph in 'il|':
+                    spelling = name[:index] + glyph + name[index+1:]
+                    separators.setdefault(spelling, set()).add(name)
     candidates = []
+    separator_rows = set()
     for row, ids in zip(rows, originals):
         if ids:
             candidates.append((row, ids)); continue
@@ -247,9 +257,13 @@ def _recover_sibling_captions(rows, image, region, model):
         names = [name for name in folded.get(spelling.replace('s', 'e'), ())
                  if len(name) == len(spelling) and
                  all(a == b or (a == 'e' and b == 's') for a,b in zip(spelling,name))]
+        names = set(names) | separators.get(spelling, set())
         if len(names) != 1 or len(spelling) < 4:
             candidates.append((row,set())); continue
-        ids = model.names[names[0]]
+        chosen = next(iter(names))
+        if chosen in separators.get(spelling, ()):
+            separator_rows.add(len(candidates))
+        ids = model.names[chosen]
         # Use a catalog spelling but preserve the exact native OCR and click
         # coordinates for the final native frame verification.
         canonical = model.tree[min(ids)][0]
@@ -268,9 +282,18 @@ def _recover_sibling_captions(rows, image, region, model):
                 while 0 <= j < len(rows):
                     neighbor, neighbor_ids = candidates[j]
                     local_ids = neighbor_ids & model.children[parent]
-                    if (len(local_ids) != 1 or abs(neighbor.x-row.x)>5 or
+                    if (abs(neighbor.x-row.x)>5 or
                             not .65*pitch <= abs(neighbor.y-previous.y) <= 1.35*pitch):
                         break
+                    if len(local_ids) != 1:
+                        # An unreadable, equally indented row does not break
+                        # the physical sibling run. It supplies no identity
+                        # evidence; stop at any recognized competing branch.
+                        if index not in separator_rows or neighbor_ids:
+                            break
+                        previous = neighbor
+                        j += direction
+                        continue
                     if len(originals[j]) == 1:
                         identity = next(iter(originals[j]))
                         if counts[identity] == 1 and identity in local_ids:

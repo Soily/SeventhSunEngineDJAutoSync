@@ -1,0 +1,1162 @@
+{
+  "navigation": [
+    {
+      "id": 15025,
+      "name": "NAS Music",
+      "unique": true,
+      "space_unique": true,
+      "children": [
+        "NAS-Music"
+      ],
+      "unique_children": [
+        "NAS-Music"
+      ]
+    },
+    {
+      "id": 15026,
+      "name": "NAS-Music",
+      "unique": true,
+      "space_unique": true,
+      "children": [
+        "30 seconds to Mars",
+        "A Call to Sincerity - Foundations",
+        "A Day To Remember",
+        "A Perfect Circle",
+        "ACDC- Back In Black (Special Edition) 2003",
+        "ADELE",
+        "ATB",
+        "Adema",
+        "Alastis-Revenge",
+        "All That Remains",
+        "All_Shall_Perish-The_Price_Of_Existence-Promo-CD-2006-QTXMp3",
+        "Amon Amarth",
+        "Andreas Bourani",
+        "Angelina_Musik",
+        "Arch Enemy",
+        "Architects",
+        "Arctic Monkeys - Whatever People Say [2006][CD+Vid+Cov]",
+        "Armin van Buuren",
+        "As I Lay Dying",
+        "At The Gates",
+        "Atrocity - Atlantis",
+        "August Burns Red",
+        "Autogenes Training",
+        "Bassnectar",
+        "Beatport",
+        "Beneath The Sky",
+        "Benjamin Schmitz",
+        "Beyonce.-.I.Am.Sasha.Firece.(Platinum.Edition).2009.LanzamientosMp3.es",
+        "Billy Talent - Billy Talent II [2006]",
+        "Bleeding Through",
+        "Blinded Colony-Bedtime Prayers (2007)",
+        "Bloodhound Gang",
+        "Boysetsfire",
+        "Breakdown Of Sanity",
+        "Bring Me The Horizon",
+        "Bullet For My Valentine",
+        "Bury Tomorrow",
+        "Bury Your Dead - Beauty and the Breakdown (2006)",
+        "Caliban",
+        "Callejon - Blitzkreuz (2012)",
+        "Catamenia-Morning Crimson",
+        "Children Of Bodom",
+        "Children Of Bodom - discography",
+        "Chimaira",
+        "Chris Huelsbeck",
+        "ChrisHuelsbeck",
+        "Coldplay",
+        "Cradle Of Filth",
+        "Crazy Town",
+        "Cypress Hill",
+        "DUBSTEP",
+        "Daft Punk",
+        "Dark Funeral-The Secrets of the Black Arts",
+        "Dark Tranquillity",
+        "Darkest Hour",
+        "Darude - Label This (2007)",
+        "David Guetta",
+        "Deadlock",
+        "Deftones-Minerva",
+        "Delerium.-.Chimera.(Retail).192KB-KoolMonkey[tBR]",
+        "Despised Icon",
+        "Devildriver",
+        "Die_Happy_The_Weight_Of_The_Circumstances",
+        "Diecast-Internal Revolution [2006]",
+        "Dimmu Borgir",
+        "Disarmonia Mundi - Fragments of D-Generation",
+        "Disbelief",
+        "Dissection - Storm of the Light's bane",
+        "Disturbed",
+        "Dreamshade",
+        "Dry Kill Logic",
+        "ELFL",
+        "Eisregen_-_Wundwasser",
+        "Ektomorf_-_Destroy_(Limited_Edition)",
+        "Eminem",
+        "Emmure",
+        "Emperor",
+        "Empires Fade",
+        "Enter Shikari",
+        "Erra",
+        "Eskimo Callboy",
+        "Eternal Void",
+        "Ex Deo",
+        "FILTER",
+        "Fear Factory",
+        "Ferry Corsten",
+        "Five Finger Death Punch",
+        "Foo Fighters - Discography",
+        "Foo Fighters-Echoes Silence Patience And Grace",
+        "For The Fallen Dream",
+        "Freethinkers Incorporated",
+        "Freya",
+        "From Autumn To Ashes",
+        "Frontline_Assembly_Civilization_2004_by_www.releaseboard.6x.to",
+        "Glassjaw",
+        "God Forbid",
+        "GooglePlayMusic",
+        "Greenday - American Idiot",
+        "Hans Zimmer-Gladiator",
+        "Harmful",
+        "Hatebreed-The_Rise_of_Brutality-Advance-2003-iTS",
+        "Hatesphere",
+        "Heaven Shall Burn",
+        "Himsa",
+        "Howard Shore",
+        "Illdisposed",
+        "Immersed 2005",
+        "In Flames",
+        "Jazz Diverse",
+        "Jimmy Eat World",
+        "JoeDispenza",
+        "Justin Timberlake - FutureSex LoveSounds With Covers",
+        "Kai Tracid",
+        "Kataklysm",
+        "Katy Perry",
+        "Killswitch Engage",
+        "Kings Of Leon",
+        "Kittie",
+        "Korn",
+        "Lacuna_Coil-Karmacode-2006-RNS",
+        "Lady GaGa - The Fame Monster (2009) DREAMSEED.NU -Maol",
+        "Lamb of God",
+        "Langenscheidt",
+        "Leona Lewis",
+        "Lifehouse - Lifehouse (2005) - Alternative [www.torrentazos.com]",
+        "Liferuiner",
+        "Linkin Park",
+        "Lisa Gerrard",
+        "Lord of the Rings",
+        "MP3",
+        "Machine Head",
+        "Macklemore & Ryan Lewis",
+        "Madeline Juno",
+        "Madonna-Confessions_On_A_Dance_Floor-2005-XXL",
+        "Marduk",
+        "Marduk-Opus Nocturne",
+        "Marie Mannschatz",
+        "Maroon",
+        "Meditiationsmusik",
+        "Mercenary",
+        "Ministry_Of_Sound_-_The_Sound_Of_Dubstep_-_Worldwide",
+        "Mnemic",
+        "Moby",
+        "Modern Day Babylon",
+        "Monrose - Temptation (2006)",
+        "Moonspell",
+        "Mors Principium Est",
+        "Mudvayne",
+        "Muse",
+        "Mushroomhead-Xiii",
+        "Musik",
+        "Mörk Gryning-Tusen År Har Gått",
+        "Naglfar",
+        "Naildown",
+        "Nature_One_2004_The_Golden_10_for_www.goldesel.to",
+        "Neaera",
+        "Nevermore",
+        "Nickelback",
+        "NicoMusik",
+        "Nine Inch Nails -  Year Zero - 2007",
+        "Old Man's Child-Ill-Natured Spiritual Invasion",
+        "Oldies",
+        "OneRepublic",
+        "Order to Ruin - Return to Ceyrior VII",
+        "OrderToRuin",
+        "Papa.Roach.-.Getting.Away.With.Murder.-.2004.-.Mp3-VBRkbps.-.EMG.-.www.elitemusic.net",
+        "Parkway Drive",
+        "Pendulum -Hold Your Colour[KRG] gadge007",
+        "Placebo",
+        "Polaris",
+        "Polarkreis_18-Allein_Allein-CDM-DE-2008-NBD",
+        "Popstars on Stage - Allstars CD 2007",
+        "Quantenphilosophie",
+        "Queens Of The Stone Age",
+        "Rammstein - Sehnsucht",
+        "Raunchy - A Discord Electric (2010)",
+        "Raunchy-Wasteland_Discotheque-(Advance)-2008-FNT",
+        "Red Hot Chili Peppers - Stadium Arcadium [CD+Vid+Cover] [2006]",
+        "Reference_Tracks",
+        "Rihanna - Loud (2010) (mrsjs)",
+        "Rihanna.Ultimate.Collection.(2009).R&B.LanzamientosMp3.es",
+        "Robbie Williams-Intensive Care[2005][CD+Vid+Covers]",
+        "Rock'n'Pop",
+        "Samael",
+        "Sanitiz€r",
+        "Sentenced",
+        "Sepultura",
+        "Shai Hulud - Misanthropy Pure [2008]",
+        "Sido",
+        "Silhouettes - 2008",
+        "Silverstein - When Broken Is Easily Fixed",
+        "Simone CD",
+        "Skrillex",
+        "Slayer_-_Christ_Illusion-2006-TRVE",
+        "Slipknot",
+        "Slut",
+        "Snow Patrol",
+        "Soilwork",
+        "Sonic Syndicate",
+        "Sonstige MP3's",
+        "Soulfly",
+        "Soundtracks",
+        "Spineshank",
+        "Stone Sour",
+        "Subway To Sally",
+        "Suicide Silence",
+        "Sun-EL Musician",
+        "Sunbeam",
+        "Sunshine_Live_Vol_11_for_www.goldesel.to",
+        "Switchfoot",
+        "System of a Down",
+        "THIRTY SECONDS TO MARS",
+        "TOOL - 10000 Days (2006)",
+        "TOP 125 HipHop RnB  2008-07-26 Billboard  - Torrent Tatty Feat RIAA Stars @224",
+        "Take_That-Beautiful_World-2006-uF",
+        "Technoclub",
+        "Terry Oldfield",
+        "The Beatles - Help! (Digitally Restored)",
+        "The Devil Wears Prada",
+        "The Forsaken-Traces of the Past",
+        "The Fray - The Fray [2009][320kbps]MP3-Music-Torrentz",
+        "The Haunted",
+        "The Hobbit",
+        "The Killers",
+        "The Lord Of The Rings - The Return Of The King",
+        "The Naked And Famous",
+        "The Offspring",
+        "The Sorrow",
+        "The Worst Is Yet To Come (2005)",
+        "The.Offspring.-.Splinter",
+        "Threat Signal",
+        "Tiesto",
+        "Timberland - Apologize",
+        "Times Of Grace - The Hymn Of A Broken Man (2011)",
+        "Tower Of Power - Live @ Fox Theatre, Stockton 1998",
+        "Trancefusion",
+        "Trivium",
+        "Tunnel Trance Force Vol.45-2CD-2008-MOD seeded by www.p2p-crew.to",
+        "Type_O_Negative-Dead_Again-(Retail)-2007-FNT",
+        "U2",
+        "Underoath",
+        "Unearth",
+        "Upon_A_Burning_Body-Red_White_Green-2012-KzT",
+        "VA - Club Hits 2008 (Best Of Dance House Electro Trance And Techno)",
+        "VA-Erotic.Lounge.Finest.Pleasure.2CD.(2008).MP3.[BajandoAlbums.CoM]",
+        "Va. Sunshine of live vol. 26 Nlt release",
+        "Various",
+        "Various artists",
+        "Waka Waka (MCD)",
+        "Warp Brothers vs. Aquagen",
+        "While Seeing Through Mirrors",
+        "Whitechapel",
+        "Witziges",
+        "coma - pierwsze wyjscie z mroku",
+        "kayne west - Graduation",
+        "thrice_-_the_artist_in_the_ambulance.[advance.2003].released_by_boikot[hxcteam.tk]"
+      ],
+      "unique_children": [
+        "30 seconds to Mars",
+        "A Call to Sincerity - Foundations",
+        "A Day To Remember",
+        "A Perfect Circle",
+        "ACDC- Back In Black (Special Edition) 2003",
+        "ATB",
+        "Adema",
+        "Alastis-Revenge",
+        "All That Remains",
+        "All_Shall_Perish-The_Price_Of_Existence-Promo-CD-2006-QTXMp3",
+        "Amon Amarth",
+        "Andreas Bourani",
+        "Angelina_Musik",
+        "Arch Enemy",
+        "Architects",
+        "Arctic Monkeys - Whatever People Say [2006][CD+Vid+Cov]",
+        "Armin van Buuren",
+        "As I Lay Dying",
+        "At The Gates",
+        "Atrocity - Atlantis",
+        "August Burns Red",
+        "Bassnectar",
+        "Beatport",
+        "Beneath The Sky",
+        "Benjamin Schmitz",
+        "Beyonce.-.I.Am.Sasha.Firece.(Platinum.Edition).2009.LanzamientosMp3.es",
+        "Billy Talent - Billy Talent II [2006]",
+        "Bleeding Through",
+        "Blinded Colony-Bedtime Prayers (2007)",
+        "Bloodhound Gang",
+        "Boysetsfire",
+        "Breakdown Of Sanity",
+        "Bring Me The Horizon",
+        "Bullet For My Valentine",
+        "Bury Tomorrow",
+        "Bury Your Dead - Beauty and the Breakdown (2006)",
+        "Callejon - Blitzkreuz (2012)",
+        "Catamenia-Morning Crimson",
+        "Children Of Bodom",
+        "Children Of Bodom - discography",
+        "Chimaira",
+        "Chris Huelsbeck",
+        "ChrisHuelsbeck",
+        "Coldplay",
+        "Crazy Town",
+        "Cypress Hill",
+        "Daft Punk",
+        "Dark Funeral-The Secrets of the Black Arts",
+        "Dark Tranquillity",
+        "Darkest Hour",
+        "Darude - Label This (2007)",
+        "David Guetta",
+        "Deadlock",
+        "Deftones-Minerva",
+        "Delerium.-.Chimera.(Retail).192KB-KoolMonkey[tBR]",
+        "Despised Icon",
+        "Devildriver",
+        "Die_Happy_The_Weight_Of_The_Circumstances",
+        "Diecast-Internal Revolution [2006]",
+        "Dimmu Borgir",
+        "Disarmonia Mundi - Fragments of D-Generation",
+        "Disbelief",
+        "Dissection - Storm of the Light's bane",
+        "Disturbed",
+        "Dreamshade",
+        "Dry Kill Logic",
+        "ELFL",
+        "Eisregen_-_Wundwasser",
+        "Ektomorf_-_Destroy_(Limited_Edition)",
+        "Emmure",
+        "Emperor",
+        "Empires Fade",
+        "Enter Shikari",
+        "Erra",
+        "Eskimo Callboy",
+        "Eternal Void",
+        "Ex Deo",
+        "Fear Factory",
+        "Ferry Corsten",
+        "Five Finger Death Punch",
+        "Foo Fighters - Discography",
+        "Foo Fighters-Echoes Silence Patience And Grace",
+        "For The Fallen Dream",
+        "Freethinkers Incorporated",
+        "Freya",
+        "Frontline_Assembly_Civilization_2004_by_www.releaseboard.6x.to",
+        "Glassjaw",
+        "God Forbid",
+        "GooglePlayMusic",
+        "Greenday - American Idiot",
+        "Hans Zimmer-Gladiator",
+        "Harmful",
+        "Hatebreed-The_Rise_of_Brutality-Advance-2003-iTS",
+        "Hatesphere",
+        "Heaven Shall Burn",
+        "Himsa",
+        "Howard Shore",
+        "Illdisposed",
+        "Immersed 2005",
+        "In Flames",
+        "Jazz Diverse",
+        "Jimmy Eat World",
+        "JoeDispenza",
+        "Justin Timberlake - FutureSex LoveSounds With Covers",
+        "Kai Tracid",
+        "Kataklysm",
+        "Katy Perry",
+        "Kings Of Leon",
+        "Kittie",
+        "Lacuna_Coil-Karmacode-2006-RNS",
+        "Lady GaGa - The Fame Monster (2009) DREAMSEED.NU -Maol",
+        "Langenscheidt",
+        "Leona Lewis",
+        "Liferuiner",
+        "Linkin Park",
+        "Lisa Gerrard",
+        "Lord of the Rings",
+        "Machine Head",
+        "Macklemore & Ryan Lewis",
+        "Madeline Juno",
+        "Madonna-Confessions_On_A_Dance_Floor-2005-XXL",
+        "Marduk",
+        "Marduk-Opus Nocturne",
+        "Marie Mannschatz",
+        "Maroon",
+        "Meditiationsmusik",
+        "Mercenary",
+        "Ministry_Of_Sound_-_The_Sound_Of_Dubstep_-_Worldwide",
+        "Mnemic",
+        "Moby",
+        "Modern Day Babylon",
+        "Monrose - Temptation (2006)",
+        "Moonspell",
+        "Mors Principium Est",
+        "Mudvayne",
+        "Muse",
+        "Mushroomhead-Xiii",
+        "Musik",
+        "Mörk Gryning-Tusen År Har Gått",
+        "Naglfar",
+        "Naildown",
+        "Neaera",
+        "Nevermore",
+        "Nickelback",
+        "NicoMusik",
+        "Nine Inch Nails -  Year Zero - 2007",
+        "Old Man's Child-Ill-Natured Spiritual Invasion",
+        "Oldies",
+        "OneRepublic",
+        "Order to Ruin - Return to Ceyrior VII",
+        "OrderToRuin",
+        "Papa.Roach.-.Getting.Away.With.Murder.-.2004.-.Mp3-VBRkbps.-.EMG.-.www.elitemusic.net",
+        "Parkway Drive",
+        "Pendulum -Hold Your Colour[KRG] gadge007",
+        "Polaris",
+        "Polarkreis_18-Allein_Allein-CDM-DE-2008-NBD",
+        "Popstars on Stage - Allstars CD 2007",
+        "Quantenphilosophie",
+        "Queens Of The Stone Age",
+        "Rammstein - Sehnsucht",
+        "Raunchy - A Discord Electric (2010)",
+        "Raunchy-Wasteland_Discotheque-(Advance)-2008-FNT",
+        "Red Hot Chili Peppers - Stadium Arcadium [CD+Vid+Cover] [2006]",
+        "Rihanna - Loud (2010) (mrsjs)",
+        "Rihanna.Ultimate.Collection.(2009).R&B.LanzamientosMp3.es",
+        "Robbie Williams-Intensive Care[2005][CD+Vid+Covers]",
+        "Rock'n'Pop",
+        "Samael",
+        "Sanitiz€r",
+        "Sentenced",
+        "Sepultura",
+        "Shai Hulud - Misanthropy Pure [2008]",
+        "Sido",
+        "Silhouettes - 2008",
+        "Silverstein - When Broken Is Easily Fixed",
+        "Simone CD",
+        "Skrillex",
+        "Slayer_-_Christ_Illusion-2006-TRVE",
+        "Slipknot",
+        "Slut",
+        "Snow Patrol",
+        "Soilwork",
+        "Sonic Syndicate",
+        "Sonstige MP3's",
+        "Soulfly",
+        "Spineshank",
+        "Stone Sour",
+        "Subway To Sally",
+        "Suicide Silence",
+        "Sun-EL Musician",
+        "Sunbeam",
+        "Switchfoot",
+        "System of a Down",
+        "THIRTY SECONDS TO MARS",
+        "TOOL - 10000 Days (2006)",
+        "TOP 125 HipHop RnB  2008-07-26 Billboard  - Torrent Tatty Feat RIAA Stars @224",
+        "Take_That-Beautiful_World-2006-uF",
+        "Technoclub",
+        "Terry Oldfield",
+        "The Beatles - Help! (Digitally Restored)",
+        "The Devil Wears Prada",
+        "The Forsaken-Traces of the Past",
+        "The Fray - The Fray [2009][320kbps]MP3-Music-Torrentz",
+        "The Haunted",
+        "The Hobbit",
+        "The Killers",
+        "The Lord Of The Rings - The Return Of The King",
+        "The Naked And Famous",
+        "The Offspring",
+        "The Sorrow",
+        "The Worst Is Yet To Come (2005)",
+        "Tiesto",
+        "Timberland - Apologize",
+        "Times Of Grace - The Hymn Of A Broken Man (2011)",
+        "Tower Of Power - Live @ Fox Theatre, Stockton 1998",
+        "Trancefusion",
+        "Tunnel Trance Force Vol.45-2CD-2008-MOD seeded by www.p2p-crew.to",
+        "Type_O_Negative-Dead_Again-(Retail)-2007-FNT",
+        "U2",
+        "Underoath",
+        "Unearth",
+        "Upon_A_Burning_Body-Red_White_Green-2012-KzT",
+        "VA - Club Hits 2008 (Best Of Dance House Electro Trance And Techno)",
+        "Va. Sunshine of live vol. 26 Nlt release",
+        "Various",
+        "Waka Waka (MCD)",
+        "Warp Brothers vs. Aquagen",
+        "While Seeing Through Mirrors",
+        "Whitechapel",
+        "Witziges",
+        "coma - pierwsze wyjscie z mroku",
+        "kayne west - Graduation",
+        "thrice_-_the_artist_in_the_ambulance.[advance.2003].released_by_boikot[hxcteam.tk]"
+      ]
+    },
+    {
+      "id": 16182,
+      "name": "Various artists",
+      "unique": false,
+      "space_unique": false,
+      "children": [
+        "50 Chillout Lounge Classics",
+        "Bibi & Tina - Voll Verhext",
+        "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+        "Gladiator, Music From The Motion Picture)",
+        "Motor Music Label Sampler",
+        "Techno Club Vol. 45 (CD1)",
+        "Viva Hits 15 (CD 2)"
+      ],
+      "unique_children": [
+        "50 Chillout Lounge Classics",
+        "Bibi & Tina - Voll Verhext",
+        "Gladiator, Music From The Motion Picture)",
+        "Motor Music Label Sampler",
+        "Techno Club Vol. 45 (CD1)",
+        "Viva Hits 15 (CD 2)"
+      ]
+    },
+    {
+      "id": 16219,
+      "name": "Gladiator, Music From The Motion Picture)",
+      "unique": true,
+      "space_unique": true,
+      "children": [],
+      "unique_children": [],
+      "catalog": [
+        [
+          12619,
+          "Soundtracks",
+          12489
+        ],
+        [
+          12632,
+          "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+          12619
+        ],
+        [
+          15025,
+          "NAS Music",
+          0
+        ],
+        [
+          15026,
+          "NAS-Music",
+          15025
+        ],
+        [
+          15433,
+          "Jazz Diverse",
+          15026
+        ],
+        [
+          15434,
+          "Various Artists",
+          15433
+        ],
+        [
+          15653,
+          "NicoMusik",
+          15026
+        ],
+        [
+          15666,
+          "Various Artists",
+          15653
+        ],
+        [
+          15835,
+          "Soundtracks",
+          15716
+        ],
+        [
+          15836,
+          "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+          15835
+        ],
+        [
+          16182,
+          "Various artists",
+          15026
+        ],
+        [
+          16183,
+          "50 Chillout Lounge Classics",
+          16182
+        ],
+        [
+          16184,
+          "Bibi & Tina - Voll Verhext",
+          16182
+        ],
+        [
+          16185,
+          "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+          16182
+        ],
+        [
+          16186,
+          "Motor Music Label Sampler",
+          16182
+        ],
+        [
+          16187,
+          "Techno Club Vol. 45 (CD1)",
+          16182
+        ],
+        [
+          16188,
+          "Viva Hits 15 (CD 2)",
+          16182
+        ],
+        [
+          16189,
+          "Waka Waka (MCD)",
+          15026
+        ],
+        [
+          16190,
+          "Whitechapel",
+          15026
+        ],
+        [
+          16219,
+          "Gladiator, Music From The Motion Picture)",
+          16182
+        ]
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Bibi & Tina - Voll Verhext",
+          "x": 163,
+          "y": 642,
+          "point": [
+            249,
+            642
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+          "x": 163,
+          "y": 685,
+          "point": [
+            341,
+            685
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Motor Music Label Sampler",
+          "x": 163,
+          "y": 728,
+          "point": [
+            260,
+            728
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Techno Club Vol. 45 (CD 1)",
+          "x": 162,
+          "y": 770,
+          "point": [
+            254,
+            770
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 813,
+          "point": [
+            228,
+            813
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 855,
+          "point": [
+            312,
+            855
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "4c7a4c36-b968-4444-9152-920445563fe9",
+      "image": "console-removal-00024.png"
+    },
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Motor Music Label Sampler",
+          "x": 163,
+          "y": 638,
+          "point": [
+            260,
+            638
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Techno Club Vol. 45 (CDI)",
+          "x": 162,
+          "y": 680,
+          "point": [
+            254,
+            680
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 723,
+          "point": [
+            228,
+            723
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 765,
+          "point": [
+            312,
+            765
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Waka Waka (MCD)",
+          "x": 145,
+          "y": 808,
+          "point": [
+            211,
+            808
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Whitechapel",
+          "x": 145,
+          "y": 850,
+          "point": [
+            190,
+            850
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "124bead3-27d6-41f8-b08a-078016cdefb3",
+      "image": "console-removal-00025.png"
+    },
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 633,
+          "point": [
+            228,
+            633
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 675,
+          "point": [
+            312,
+            675
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Waka Waka (MCD)",
+          "x": 145,
+          "y": 718,
+          "point": [
+            211,
+            718
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Whitechapel",
+          "x": 146,
+          "y": 760,
+          "point": [
+            180,
+            760
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Witziges",
+          "x": 146,
+          "y": 803,
+          "point": [
+            166,
+            803
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "coma - pierweze wyje cie z mroku",
+          "x": 146,
+          "y": 845,
+          "point": [
+            263,
+            845
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "- Crarll lätinn",
+          "x": 230,
+          "y": 885,
+          "point": [
+            273,
+            885
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "8b3b0770-6ac3-46dd-b582-9cd64b5bc4fb",
+      "image": "console-removal-00026.png"
+    },
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 633,
+          "point": [
+            228,
+            633
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 675,
+          "point": [
+            312,
+            675
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Waka Waka (MCD)",
+          "x": 145,
+          "y": 718,
+          "point": [
+            211,
+            718
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Whitechapel",
+          "x": 146,
+          "y": 760,
+          "point": [
+            180,
+            760
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Witziges",
+          "x": 146,
+          "y": 803,
+          "point": [
+            166,
+            803
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "coma - pierweze wyje cie z mroku",
+          "x": 146,
+          "y": 845,
+          "point": [
+            263,
+            845
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "- Crarll lätinn",
+          "x": 230,
+          "y": 885,
+          "point": [
+            273,
+            885
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "6e5da46c-c67d-4040-acd2-b011f92fb3db",
+      "image": "console-removal-00037.png"
+    },
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Motor Music Label Sampler",
+          "x": 163,
+          "y": 638,
+          "point": [
+            260,
+            638
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Techno Club Vol. 45 (CDI)",
+          "x": 162,
+          "y": 680,
+          "point": [
+            254,
+            680
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 723,
+          "point": [
+            228,
+            723
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 765,
+          "point": [
+            312,
+            765
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Waka Waka (MCD)",
+          "x": 145,
+          "y": 808,
+          "point": [
+            211,
+            808
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Whitechapel",
+          "x": 145,
+          "y": 850,
+          "point": [
+            190,
+            850
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "2eae3117-64ca-4934-a386-e700f7301b5c",
+      "image": "console-removal-00038.png"
+    },
+    {
+      "region": [
+        57,
+        556,
+        845,
+        341
+      ],
+      "rows": [
+        {
+          "text": "Engine Library",
+          "x": 72,
+          "y": 587,
+          "point": [
+            130,
+            587
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Bibi & Tina - Voll Verhext",
+          "x": 163,
+          "y": 642,
+          "point": [
+            249,
+            642
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Fast & Furious 6 (Explicit Version) [+digital booklet]",
+          "x": 163,
+          "y": 685,
+          "point": [
+            341,
+            685
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Motor Music Label Sampler",
+          "x": 163,
+          "y": 728,
+          "point": [
+            260,
+            728
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Techno Club Vol. 45 (CD 1)",
+          "x": 162,
+          "y": 770,
+          "point": [
+            254,
+            770
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Viva Hits 15 (CD 2)",
+          "x": 162,
+          "y": 813,
+          "point": [
+            228,
+            813
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "GladiatorI Music From The Motion Picture)",
+          "x": 163,
+          "y": 855,
+          "point": [
+            312,
+            855
+          ],
+          "confidence": 1.0
+        }
+      ],
+      "token": "0c8b7e43-57c9-46db-9ffe-0e2f5ec448b3",
+      "image": "console-removal-00039.png"
+    }
+  ]
+}
