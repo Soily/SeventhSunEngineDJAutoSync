@@ -38,6 +38,39 @@ def test_setup(qtbot, tmp_path):
     assert AppConfig.load(path).music_folders == [str(tmp_path)]
 
 
+def test_quick_start_is_first_wizard_page_and_does_not_save(qtbot, tmp_path):
+    path = tmp_path/'config.json'
+    dlg = Settings(AppConfig(), path, wizard=True)
+    qtbot.addWidget(dlg)
+    assert dlg.nav.currentItem().text() == 'Quick Start'
+    assert dlg.pages.currentWidget() is dlg.quick_start
+    guide = dlg.quick_start.toPlainText()
+    for term in ('Performance Mode', 'Automatic Sync', 'Paused', 'Collection',
+                 'never deletes your source audio', 'Back up'):
+        assert term in guide
+    assert not dlg.back.isEnabled()
+    dlg.save.click()
+    assert dlg.nav.currentItem().text() == 'Music sources'
+    assert not path.exists()
+    dlg.back.click()
+    assert dlg.pages.currentWidget() is dlg.quick_start
+    assert not path.exists()
+
+
+def test_quick_start_is_available_in_existing_settings(qtbot, tmp_path):
+    path = tmp_path/'config.json'
+    cfg = AppConfig(music_folders=['Music'])
+    cfg.save(path)
+    before = path.read_bytes()
+    dlg = Settings(cfg, path)
+    qtbot.addWidget(dlg)
+    assert dlg.nav.currentItem().text() == 'Music sources'
+    dlg.nav.setCurrentRow(0)
+    assert dlg.pages.currentWidget() is dlg.quick_start
+    assert dlg.collect() == cfg
+    assert path.read_bytes() == before
+
+
 def test_config_conflict(tmp_path):
     path = tmp_path/'config.json'
     path.write_text('{}')

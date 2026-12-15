@@ -1,13 +1,17 @@
 SEVENTH SUN ENGINE DJ AUTOSYNC
 User Guide
 
+The first setup opens with a Quick Start page. You can reopen it from
+Settings at any time. The full guide is also available from the User Guide
+button and tray menu.
+
 1. Install and open AutoSync
 
 Windows: Run the Windows x64 setup. On the final page, select Open User
 Guide to keep these instructions handy. Open Seventh Sun Engine DJ
 AutoSync from the Start menu.
 
-macOS: Run the package for your Mac (Apple Silicon or Intel), then open
+macOS: Run the package for your Mac. Apple Silicon has been tested. Open
 Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
 
   1. In Accessibility (called Device Control and Data Access on some
@@ -22,13 +26,8 @@ Seventh Sun Engine DJ AutoSync from Applications. Follow the prompts:
      AutoSync reads screen images locally
      and does not record audio.
   3. If prompted for Automation, allow AutoSync to control System Events.
-  4. In Input Monitoring, allow AutoSync to observe keyboard, mouse and
-     scroll activity so it can distinguish user input from its own events.
-     If needed, use Request Input Monitoring in the permission dialog and
-     choose Quit & Reopen after granting access. Only the time of external
-     activity is kept in memory, not key contents. In Dev mode grant access
-     to the terminal or Python process that macOS lists. No native changes
-     are made when the input observer is unavailable.
+  4. If prompted for Input Monitoring, enable AutoSync so it can distinguish
+     external keyboard and mouse activity from its own automation.
 
    If macOS asks for access to a volume containing your selected files,
    allow that access for the folders you intend to use.
@@ -64,8 +63,9 @@ Synchronization
   defaults for the first test.
 
 Removal
-  Leave Check for moves and renames enabled. Turn on Remove missing
-  managed tracks only if you want to test removal. The default removal
+  Leave Check for moves and renames enabled. Turn off Remove missing
+  managed tracks for the first import. Enable it later only when you
+  want to test automatic removal. Removal is enabled by default. The default removal
   delay is 60 seconds from the first complete scan that finds the path
   missing. A removal from the Collection can affect other playlists
   that reference the same track. AutoSync does not delete source audio.
@@ -81,29 +81,25 @@ Application
      Use Run cycle now if the inventory has not been scanned yet.
   2. Confirm the preview lists the expected test tracks and playlist
      paths. If the tracks are stabilizing, wait for the next scan.
-  3. Open Engine DJ Desktop with the target playlist visible. On macOS,
-     keep Engine DJ in English so AutoSync can recognize its controls.
+  3. Open Engine DJ Desktop with the target playlist visible. Keep Engine DJ in English so AutoSync can recognize its controls.
   4. In AutoSync, select Automatic Sync. Leave the desktop idle while
      the import runs. Verify the tracks and playlists in Engine DJ.
      Use Activity or Live log under Library and monitoring to check
      what AutoSync verified.
 
-To test removal, use a subfolder containing only the imported test
-tracks. Move that subfolder outside all monitored sources and leave the
+To test removal, open Settings and enable Remove missing managed tracks
+on the Removal page, then save. Use a subfolder containing only the
+imported test tracks. Move it outside all monitored sources and leave the
 source root available with another music file in it. Wait for the scan
 and removal delay. Check that the missing managed tracks and the empty
 test playlist have been removed from Engine DJ.
 
-Use Performance Mode for a read-only comparison. Use Paused to stop
-automatic activity while you review a pending change. If a folder is
+Use Performance Mode for a read-only comparison. Use Paused to stop new scans and actions while you review a pending
+change. An operation already in progress finishes first. If a folder is
 unavailable, reconnect the drive or share before retrying. Review
 Preview and Live log when an import or removal remains pending.
 
-Playlist name compatibility
-  Engine DJ cannot display playlist titles containing semicolons reliably.
-  AutoSync replaces semicolons with commas in mirror playlist titles only.
-  Source paths are unchanged. Colliding normalized names receive a stable
-  suffix. The configured target and explicit source playlist paths remain
-  user-selected names. The native Rename action is verified by playlist ID
-  and membership; if the editor cannot be verified, AutoSync retries the
-  affected title later without replaying the folder import.
+Before DJing, select Performance Mode or Paused and confirm the current
+operation has finished. Performance Mode still scans your music folders.
+AutoSync does not detect playback. For upgrades, back up the library,
+pause, finish current work and exit safely before installing the update.

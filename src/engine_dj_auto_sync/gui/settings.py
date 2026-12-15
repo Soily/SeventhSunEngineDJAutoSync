@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
     QMessageBox, QPushButton, QSpinBox, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from .browser import Playlists
@@ -30,6 +30,42 @@ def open_user_guide(parent):
     guide = Path(__file__).resolve().parents[1] / 'User-Guide.txt'
     if not guide.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(guide))):
         QMessageBox.warning(parent, 'User Guide', 'The user guide could not be opened.')
+
+
+QUICK_START = """
+<h2>Welcome to Engine DJ AutoSync</h2>
+<p>Keep your music folders and Engine DJ playlists in sync, automatically.
+Your folder structure becomes a playlist structure beneath the target you choose.</p>
+<h3>1. Prepare a small test library</h3>
+<p>Back up your Engine DJ library and music. In Engine DJ Desktop, create an empty
+playlist (for example, <b>AutoSync Test</b>). Put copies of a few songs in a
+separate test folder, preferably in a subfolder. Keep Engine DJ available on
+an unlocked desktop. Use Engine DJ in English. On macOS, follow the system
+permission prompts, including Input Monitoring if requested.</p>
+<h3>2. Choose your music source and target</h3>
+<p>On <b>Music sources</b>, click Browse and select your test folder. Leave Playlist
+prefix empty. On <b>Engine DJ</b>, use Auto-detect, then Check and select playlist
+to choose your test playlist. If the library is not detected, browse to
+Engine Library/Database2/m.db. Leave Path mappings empty for ordinary local folders.</p>
+<h3>3. Start with a preview</h3>
+<p>On <b>Synchronization</b>, enable automatic import and Include subfolders.
+Choose Performance Mode as the Initial mode. On <b>Removal</b>, turn off Remove
+missing managed tracks for your first import. Keep other settings at their defaults,
+then choose Save and start. In the dashboard, open Library and monitoring, then Preview.
+Check the source files and destination playlists; new files may need another scan to stabilize.</p>
+<h3>4. Choose how AutoSync operates</h3>
+<p><b>Automatic Sync:</b> imports tracks and creates playlists; removes missing managed
+entries when removal is enabled (the default). Keep the desktop idle during automation.<br/>
+<b>Performance Mode:</b> scans and compares without changing Engine DJ.<br/>
+<b>Paused:</b> stops new scans and native actions; current work finishes first.</p>
+<h3>5. Understand automatic removal</h3>
+<p>When enabled, removal can delete missing managed tracks from the Engine DJ
+Collection (including references in other playlists) and remove empty managed
+playlist branches after the configured delay. AutoSync never deletes your source audio.
+Keep your source drive or share connected. Test removal only on copied music in a dedicated playlist.</p>
+<p>Use Activity or Live log to see verified operations. You can reopen this Quick Start
+in Settings at any time, or open the full User Guide below.</p>
+"""
 
 
 class Rows(QWidget):
@@ -133,6 +169,13 @@ class Settings(QDialog):
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.fields = {}
 
+        self.nav.addItem('Quick Start')
+        self.quick_start = QTextBrowser()
+        self.quick_start.setObjectName('quickStart')
+        self.quick_start.setStyleSheet('QTextBrowser { background:#1b222d; color:#edf1f8; border:1px solid #344051; padding:12px; }')
+        self.quick_start.setHtml(QUICK_START)
+        self.pages.addWidget(self.quick_start)
+
         form = self.page('Music sources', 'Add local or mounted folders. Leave Playlist prefix empty for the target itself. Only enter existing subplaylists below it, separated by /.')
         self.prefixes = cfg.source_playlist_paths
         self.sources = Rows(['Music folder', 'Playlist prefix'],
@@ -193,7 +236,7 @@ class Settings(QDialog):
         self.save.setObjectName('primary')
         foot.addWidget(self.save)
         self.nav.currentRowChanged.connect(self.step)
-        self.nav.setCurrentRow(0)
+        self.nav.setCurrentRow(0 if wizard else 1)
         if wizard:
             self.detect(silent=True)
 
@@ -302,7 +345,7 @@ class Settings(QDialog):
             QMessageBox.warning(self, 'Database check', str(exc))
 
     def step(self, i):
-        if self.wizard and i == 1:
+        if self.wizard and i >= 0 and self.nav.item(i).text() == 'Engine DJ':
             self.detect_sources()
         self.back.setEnabled(i > 0)
         self.save.setText(('Next' if i < self.pages.count()-1 else 'Save and start')
