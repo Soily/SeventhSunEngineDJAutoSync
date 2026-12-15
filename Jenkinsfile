@@ -45,6 +45,16 @@ pipeline {
                         deleteDir()
                         unstash 'source'
                         withEnv(['PATH+HOMEBREW=/opt/homebrew/bin:/opt/homebrew/sbin']) {
+                            script {
+                                if (params.MODE == 'Release') {
+                                    withCredentials([string(credentialsId: 'macos-signing-keychain-password', variable: 'KEYCHAIN_PASSWORD')]) {
+                                        sh '''
+                                            set +x
+                                            /usr/bin/security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/jenkins-signing.keychain-db"
+                                        '''
+                                    }
+                                }
+                            }
                             sh 'python3.13 scripts/jenkins/ci.py build macos "$MODE"'
                         }
                         stash name: 'macos-installer', includes: 'dist/*'
