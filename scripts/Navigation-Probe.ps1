@@ -46,13 +46,14 @@ try {
         }
         if ($confirmed.Count -ne 1) {
             # This fallback belongs to the non-destructive probe only. It
-            # checks a narrowly defined bracket error against the catalog and
-            # the database track count, not a generic fuzzy title match.
+            # checks a narrowly defined bracket error against the localized
+            # database path and track count. Equal names in unrelated branches
+            # cannot be distinguished by the footer itself.
             $footerFile=Join-Path $project 'probe-footer.json'
             [IO.File]::WriteAllText($footerFile,(ConvertTo-Json -InputObject @($reads) -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
             $detail=& $env:AUTOSYNC_NAV_PYTHON (Join-Path $PSScriptRoot 'navigation_footer.py') $RequestPath $footerFile
             if ($LASTEXITCODE -ne 0) { throw "Selected footer not confirmed: $detail" }
-            Write-Output "Navigation: Footer verified by database-backed OCR recovery: $detail"
+            Write-Output "Navigation: Footer title and count verified for localized path ID $($script:OcrNavigation[-1].id): $detail"
             $confirmed=@([pscustomobject]@{Raw=($detail -join ' ')})
         }
     }

@@ -30,9 +30,49 @@ def _matches(observed, expected):
     return errors == 1
 
 
-def recover_footer(request, reads):
-    target = request['navigation'][-1]
+def _verify_path(navigation):
+    """The native probe already localized and selected the requested path.
+
+    Confirm that the catalog identifies exactly one node at that complete
+    path. The footer has no parent information and cannot distinguish equal
+    captions in unrelated branches.
+    """
+    target = navigation[-1]
     catalog = target['catalog']
+    tree = {i: (name, parent) for i, name, parent in catalog}
+
+    def chain(identity):
+        seen = set()
+        result = []
+        while identity in tree:
+            if identity in seen:
+                raise ValueError('Database playlist cycle.')
+            seen.add(identity)
+            name, parent = tree[identity]
+            result.append((identity, name))
+            identity = parent
+        return list(reversed(result))
+
+    expected = [(node['id'], node['name']) for node in navigation]
+    if chain(target['id']) != expected:
+        raise ValueError('Database target path differs from the localized path.')
+    names = [name for _, name in expected]
+    matches = {identity for identity, name, _ in catalog
+               if name == target['name']
+               and [caption for _, caption in chain(identity)] == names}
+    if matches != {target['id']}:
+        raise ValueError('Ambiguous database target path.')
+
+
+def recover_footer(request, reads):
+    navigation = request['navigation']
+    _verify_path(navigation)
+    target = navigation[-1]
+    catalog = target['catalog']
+    # Equal canonical titles elsewhere are indistinguishable in a footer.
+    # Different titles that match the same recovered glyph remain competing
+    # evidence, as does a different recognized title in another OCR read.
+    expected_titles = {i for i, name, _ in catalog if name == target['name']}
     expected_counts = set(request['footer_counts'])
     candidates = []
     for read in reads:
@@ -48,7 +88,8 @@ def recover_footer(request, reads):
                 parsed.append((raw, identities, count))
         # A competing catalog identity is evidence against confirmation,
         # even if another OCR scale produced a plausible target.
-        if any(ids != {target['id']} for _, ids, _ in parsed):
+        if any(target['id'] not in ids or not ids <= expected_titles
+               for _, ids, _ in parsed):
             raise ValueError('Ambiguous or competing footer identity.')
         if len(parsed) == 1:
             raw, _, count = parsed[0]
