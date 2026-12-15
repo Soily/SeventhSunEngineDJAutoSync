@@ -55,7 +55,12 @@ pipeline {
                                     }
                                 }
                             }
-                            sh 'python3.13 scripts/jenkins/ci.py build macos "$MODE"'
+                            sh '''
+                                export AUTOSYNC_MAC_NOTARY_PROFILE="SeventhSunStudio-Jenkins-Notary"
+                                export AUTOSYNC_MAC_NOTARY_KEYCHAIN="$HOME/Library/Keychains/jenkins-signing.keychain-db"
+
+                                python3.13 scripts/jenkins/ci.py build macos "$MODE"
+                            '''
                         }
                         stash name: 'macos-installer', includes: 'dist/*'
                     }
