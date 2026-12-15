@@ -96,7 +96,10 @@ def probe(args):
         local=Path(os.environ['LOCALAPPDATA'])/'SeventhSunStudio'/'EngineDJAutoSync'
         with batch_lock(local/'native-desktop.lock'), tempfile.TemporaryDirectory() as tmp:
             request=Path(tmp)/'probe.json'
-            request.write_text(json.dumps(dict(navigation=navigation,mode_file=str(mode_file) if mode_file.exists() else '',limit=len(navigation[-1]['catalog'])*2+50)),encoding='utf-8')
+            target_id = navigation[-1]['id']
+            counts = sorted({len(reader.playlist_members(target_id, recursive=recursive))
+                             for recursive in (False, True)})
+            request.write_text(json.dumps(dict(navigation=navigation,mode_file=str(mode_file) if mode_file.exists() else '',limit=len(navigation[-1]['catalog'])*2+50,footer_counts=counts)),encoding='utf-8')
             # Probe explicitly requires paused mode, unlike a real delivery.
             command = ['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass',
                        '-File',str(ROOT/'scripts'/'Navigation-Probe.ps1'),'-RequestPath',str(request)]
