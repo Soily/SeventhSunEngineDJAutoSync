@@ -11,7 +11,7 @@ from statistics import median
 
 # Also works in an uninstalled src checkout and the embedded installer runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, label, pillow_profile
+from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, compact, label, pillow_profile
 from engine_dj_auto_sync.navigation_trace import record_if_requested
 
 
@@ -161,6 +161,53 @@ def _recover_intermediate(rows, image, region, model):
     return rows
 
 
+def _recover_bracketed_captions(rows, model):
+    """Repair a bracket glyph only between independently identified siblings.
+
+    This is local identity evidence, not approximate matching of arbitrary
+    playlist names. The same full caption can exist in unrelated branches.
+    Exact catalog text always wins; competing names in this branch do not.
+    """
+    if model is None or len(rows) < 3:
+        return rows
+    gaps = [b.y-a.y for a,b in zip(rows, rows[1:]) if b.y>a.y]
+    if not gaps:
+        return rows
+    pitch = median(gaps)
+    originals = [model.ids(row) for row in rows]
+    counts = {}
+    for ids in originals:
+        for identity in ids:
+            counts[identity] = counts.get(identity, 0) + 1
+    result = list(rows)
+    for index in range(1, len(rows)-1):
+        if originals[index] or len(originals[index-1]) != 1 or len(originals[index+1]) != 1:
+            continue
+        left, right = next(iter(originals[index-1])), next(iter(originals[index+1]))
+        if left == right or counts[left] != 1 or counts[right] != 1:
+            continue
+        parent = model.tree[left][1]
+        if parent != model.tree[right][1] or parent not in model.tree:
+            continue
+        before, row, after = rows[index-1:index+2]
+        if any(abs(other.x-row.x)>5 or not .65*pitch <= abs(other.y-row.y) <= 1.35*pitch
+               for other in (before,after)):
+            continue
+        spelling = compact(row.text)
+        candidates = []
+        for identity in model.children[parent]-{left,right}:
+            canonical = model.tree[identity][0]
+            expected = compact(canonical)
+            if len(expected) != len(spelling):
+                continue
+            changes = [(a,b) for a,b in zip(spelling,expected) if a != b]
+            if len(changes) == 1 and changes[0][0] in 'il|' and changes[0][1] in '[]':
+                candidates.append(canonical)
+        if len(candidates) == 1:
+            result[index] = Row(candidates[0], row.x, row.y, row.point, raw=row.raw)
+    return result
+
+
 def _recover_sibling_captions(rows, image, region, model):
     """Resolve systematic OCR substitutions inside a proven sibling run.
 
@@ -232,6 +279,23 @@ def _recover_sibling_captions(rows, image, region, model):
                     j += direction
             if len(anchors) >= 2:
                 proven.append(parent)
+        # A visible expanded intermediate branch can also identify itself
+        # through two consecutive, exact direct children at the next depth.
+        # Do not require its own siblings to be visible above the viewport.
+        if index+2 < len(rows):
+            first, second = rows[index+1:index+3]
+            child_ids = originals[index+1:index+3]
+            if (all(len(values)==1 for values in child_ids)
+                    and all(.65*pitch <= gap <= 1.35*pitch
+                            for gap in (first.y-row.y,second.y-first.y))
+                    and 4 < first.x-row.x <= pitch and abs(second.x-first.x)<=5):
+                a,b = (next(iter(values)) for values in child_ids)
+                parent = model.tree[a][1]
+                if (a!=b and counts[a]==counts[b]==1 and model.tree[b][1]==parent
+                        and parent in ids and parent in {n['id'] for n in model.path[:-1]}):
+                    scope = model.tree[parent][1]
+                    if scope not in proven:
+                        proven.append(scope)
         if len(proven) == 1:
             result[index] = row
     return result
@@ -259,7 +323,10 @@ def observed_rows(data, model):
                     row = Row(candidate.text, edge, row.y, row.point, raw=r)
         rows.append(row)
     rows.sort(key=lambda row: row.y)
-    rows = _recover_sibling_captions(rows, image, region, model)
+    bracketed = _recover_bracketed_captions(rows, model)
+    siblings = _recover_sibling_captions(rows, image, region, model)
+    rows = [fixed if fixed != original else sibling
+            for original,fixed,sibling in zip(rows,bracketed,siblings)]
     return tuple(_recover_intermediate(rows, image, region, model))
 
 

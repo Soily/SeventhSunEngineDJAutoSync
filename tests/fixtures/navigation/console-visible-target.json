@@ -1,0 +1,92 @@
+{
+  "image": "console-visible-target.png",
+  "region": [
+    57,
+    556,
+    833,
+    341
+  ],
+  "token": "a9c02bc0-6337-44dd-96c9-0b1a305869b1",
+  "rows": [
+    {
+      "text": "Engine Library",
+      "x": 72,
+      "y": 587,
+      "point": [
+        130,
+        587
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Va. Sunshine of live vol. 26 Nlt release",
+      "x": 146,
+      "y": 627,
+      "point": [
+        270,
+        627
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Varioue",
+      "x": 145,
+      "y": 669,
+      "point": [
+        172,
+        669
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Varioue artiste",
+      "x": 145,
+      "y": 712,
+      "point": [
+        197,
+        712
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "50 Chillout Lounge Classics",
+      "x": 163,
+      "y": 755,
+      "point": [
+        260,
+        755
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Bibi & Tina - Voll Verhext",
+      "x": 163,
+      "y": 797,
+      "point": [
+        249,
+        797
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Fast & Furious 6 (Explicit Version) I+digital booklet]",
+      "x": 163,
+      "y": 840,
+      "point": [
+        341,
+        840
+      ],
+      "confidence": 1.0
+    },
+    {
+      "text": "Motor Music Label Sampler",
+      "x": 163,
+      "y": 883,
+      "point": [
+        260,
+        883
+      ],
+      "confidence": 1.0
+    }
+  ]
+}

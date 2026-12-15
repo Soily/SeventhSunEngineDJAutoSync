@@ -248,3 +248,72 @@ def test_recorded_small_viewport_retains_two_notch_overlap():
     new,ended=nav._step(new,1)
     assert not ended and nav.notches==2
     assert adapter.actions==[1,2]
+
+
+def visible_target_observation():
+    data=json.loads((FIXTURES/'console-visible-target.json').read_text())
+    data['image']=str(FIXTURES/data['image'])
+    return data
+
+
+def visible_target_path(extra=()):
+    # The recording contains three occurrences of the album and three of the
+    # parent caption. Keep the actual IDs and the exact local sibling evidence.
+    extra_catalog=[(16183,'50 Chillout Lounge Classics',16182),
+                   (16184,'Bibi & Tina - Voll Verhext',16182),
+                   (16186,'Motor Music Label Sampler',16182),
+                   (12619,'Reference albums',None),
+                   (12632,'Fast & Furious 6 (Explicit Version) [+digital booklet]',12619),
+                   (15835,'Other reference albums',None),
+                   (15836,'Fast & Furious 6 (Explicit Version) [+digital booklet]',15835)]
+    path=sibling_path(extra=extra_catalog+list(extra))
+    path[-1]['unique']=False
+    return path
+
+
+def test_recorded_visible_target_requires_no_scroll_or_expansion():
+    model=TreeModel(visible_target_path())
+    data=visible_target_observation()
+    class Adapter:
+        def observe(self):
+            return Frame(observed_rows(data,model),pillow_profile(data['image'],341),tuple(data['region']),data['token'])
+        def verify(self, frame): pass
+        def scroll(self,*args): pytest.fail('The requested playlist is already on screen')
+        def expand(self,*args): pytest.fail('The requested playlist is already on screen')
+    _,row=Navigator(model,Adapter()).locate()
+    assert row.raw['text']=='Fast & Furious 6 (Explicit Version) I+digital booklet]'
+    assert row.point==(341,840)
+    assert model.ids(row)=={12632,15836,16185}
+
+
+def test_recorded_expanded_intermediate_is_localized_by_its_direct_children():
+    model=TreeModel(visible_target_path())
+    data=visible_target_observation()
+    data['rows']=[r for r in data['rows'] if 'Fast & Furious' not in r['text']]
+    frame=Frame(observed_rows(data,model),(),tuple(data['region']))
+    hit=Navigator(model,None)._visible(frame)
+    assert hit is not None and hit[0]==2
+    assert hit[1].raw['text']=='Varioue artiste'
+    assert model.ids(hit[1])=={15434,15666,16182}
+
+
+@pytest.mark.parametrize('extra',[
+    [(20000,'Fast & Furious 6 (Explicit Version) I+digital booklet]',16182)],
+    [(20000,'Fast & Furious 6 (Explicit Version) ]+digital booklet]',16182)],
+])
+def test_visible_bracket_repair_rejects_competing_local_identity(extra):
+    model=TreeModel(visible_target_path(extra))
+    data=visible_target_observation()
+    frame=Frame(observed_rows(data,model),(),tuple(data['region']))
+    hit=Navigator(model,None)._visible(frame)
+    assert hit is None or hit[0]<len(model.path)-1
+
+
+@pytest.mark.parametrize('neighbor',['Bibi & Tina - Voll Verhext','Motor Music Label Sampler'])
+def test_visible_bracket_repair_requires_both_independent_neighbors(neighbor):
+    model=TreeModel(visible_target_path())
+    data=visible_target_observation()
+    data['rows']=[r for r in data['rows'] if r['text']!=neighbor]
+    frame=Frame(observed_rows(data,model),(),tuple(data['region']))
+    hit=Navigator(model,None)._visible(frame)
+    assert hit is None or hit[0]<len(model.path)-1
