@@ -6,6 +6,7 @@ $submitted=$false
 $editing=$false
 $clipboard=$null
 try {
+    . (Join-Path $PSScriptRoot 'GuardDecision.ps1')
     Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs=@('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
     Add-Type -Path (Join-Path $PSScriptRoot 'AutoDrop.cs') -ReferencedAssemblies $refs
@@ -27,11 +28,7 @@ try {
         $request=Join-Path $Guard $stage
         [IO.File]::WriteAllText($request,'check')
         $deadline=[DateTime]::UtcNow.AddSeconds(30)
-        while (![IO.File]::Exists("$request.reply")) {
-            if ([DateTime]::UtcNow -ge $deadline) { throw 'Playlist verification timeout.' }
-            Start-Sleep -Milliseconds 50
-        }
-        if ([IO.File]::ReadAllText("$request.reply") -cne 'ok') { throw 'Playlist verification cancelled.' }
+        Wait-GuardDecision $request $deadline 'Playlist verification'
         Confirm-Mode
     }
     function Confirm-EditorWindow {

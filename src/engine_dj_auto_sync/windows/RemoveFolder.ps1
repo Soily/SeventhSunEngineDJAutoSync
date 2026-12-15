@@ -4,7 +4,9 @@ $ErrorActionPreference='Stop'
 $submitted=$false
 $opened=$false
 $before=$null
+$stage='Engine DJ setup'
 try {
+    . (Join-Path $PSScriptRoot 'GuardDecision.ps1')
     Add-Type -AssemblyName @('System.Windows.Forms','System.Drawing','UIAutomationClient','UIAutomationTypes','WindowsBase')
     $refs=@('System.Windows.Forms','System.Drawing','System','UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { [Reflection.Assembly]::LoadWithPartialName($_).Location }
     Add-Type -Path (Join-Path $PSScriptRoot 'AutoDrop.cs') -ReferencedAssemblies $refs
@@ -50,25 +52,28 @@ try {
         $request=Join-Path $Guard 'menu'
         [IO.File]::WriteAllText($request,'check')
         $deadline=[DateTime]::UtcNow.AddSeconds(30)
-        while (![IO.File]::Exists("$request.reply")) {
-            if ([DateTime]::UtcNow -ge $deadline) { throw 'Folder verification timeout.' }
-            Start-Sleep -Milliseconds 50
-        }
-        if ([IO.File]::ReadAllText("$request.reply") -cne 'ok') { throw 'Folder verification cancelled.' }
+        Wait-GuardDecision $request $deadline 'Folder verification'
     }
+    $stage='Source verification and playlist navigation'
     Confirm-Source
     $targetRow=Find-ModelHierarchyTarget $processId $script:OcrNavigation $track.limit
+    $stage='Select playlist and confirm footer'
     [SssAutoDrop]::LibraryClick($processId,$targetRow.Point,$false)
     Start-Sleep -Milliseconds 600
+    # Geometry is live after navigation (including any sidebar resize).
+    $bounds=[SssAutoDrop]::ClientArea((Get-Process -Id $processId).MainWindowHandle)
     Confirm-Footer
     if ($track.kind -eq 'tracks') {
+        $stage='Select track table'
         # Same verified first-row geometry used by CollectionSearch.ps1.
         $sidebar=[SssAutoDrop]::PlaylistRegion($processId)
         $point=[SssAutoDrop]::FirstTrackPoint($bounds,$sidebar,$height)
         [SssAutoDrop]::LibraryClick($processId,$point,$false)
+        $stage='Select all verified playlist tracks'
         [SssAutoDrop]::CheckLibrary($processId)
         [SssAutoDrop]::KeyChord(17,65)
         Start-Sleep -Milliseconds 300
+        $stage='Verify footer after track selection'
         Confirm-Footer
     } else { $point=$targetRow.Point }
     # Capture the selected rows before opening the popup; the menu detector
@@ -78,6 +83,7 @@ try {
     $right=[Math]::Min($bounds.Right,$point.X+12*$height)
     $bottom=[Math]::Min($bounds.Bottom,$point.Y+12*$height)
     $menu=[Drawing.Rectangle]::FromLTRB($left,$top,$right,$bottom)
+    $stage='Open removal menu'
     [SssAutoDrop]::CheckLibrary($processId)
     $before=[SssAutoDrop]::CaptureRegion($menu)
     [SssAutoDrop]::LibraryClick($processId,$point,$true)
@@ -108,18 +114,22 @@ try {
             throw
         } finally { $after.Dispose() }
     }
+    $stage='Identify removal menu command'
     $command=Get-FolderCommand
+    $stage='Verify footer and live database/source before removal'
     Confirm-Footer
     Confirm-Guard
     Confirm-Source
     Confirm-Footer
+    $stage='Recheck removal menu command'
     if (!$command.Equals((Get-FolderCommand))) { throw 'Folder command changed.' }
+    $stage='Submit verified removal command'
     $submitted=$true
     [SssAutoDrop]::LibraryClick($processId,$command,$false)
     $opened=$false
     exit 0
 } catch {
-    Write-Output $_.Exception.Message
+    Write-Output ("Folder removal stage [{0}]: {1}" -f $stage,$_.Exception.Message)
     if ($submitted) { exit 2 }
     exit 10
 } finally {

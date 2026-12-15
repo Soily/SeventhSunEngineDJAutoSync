@@ -341,11 +341,13 @@ from pathlib import Path
 for stage in ('menu','dialog'):
     request = Path(sys.argv[-1])/stage
     request.touch()
-    reply = request.with_suffix('.reply')
-    while not reply.exists():
+    approved = request.with_suffix('.ok')
+    denied = request.with_suffix('.stop')
+    while not (approved.is_dir() or denied.is_dir()):
         time.sleep(.01)
-    if reply.read_text() != 'ok':
+    if denied.is_dir() or not approved.is_dir():
         sys.exit(10)
+    assert not request.with_suffix('.reply').exists()
 """
     result = removal.guarded_cleanup([sys.executable,'-c',stub],
                                      SimpleNamespace(log=logging.getLogger()), 7, 0)
@@ -393,10 +395,15 @@ from pathlib import Path
 print('x' * 131072, flush=True)
 request = Path(sys.argv[-1])/'menu'
 request.touch()
-reply = request.with_suffix('.reply')
-while not reply.exists():
+approved = request.with_suffix('.ok')
+denied = request.with_suffix('.stop')
+# Bound the synthetic worker only; production navigation retains timeout=None.
+deadline = time.monotonic() + 10
+while not (approved.is_dir() or denied.is_dir()):
+    if time.monotonic() >= deadline:
+        sys.exit('Test worker did not receive a guard decision')
     time.sleep(.01)
-assert reply.read_text() == 'ok'
+assert approved.is_dir() and not denied.is_dir()
 """
     result = removal.guarded_cleanup([sys.executable, '-c', stub],
         SimpleNamespace(log=logging.getLogger()), {}, 0,

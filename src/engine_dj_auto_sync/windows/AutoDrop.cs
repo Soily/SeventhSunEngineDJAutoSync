@@ -93,6 +93,9 @@ public static class SssAutoDrop {
     static extern bool IsIconic(IntPtr h);
 
     [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr h);
+
+    [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr h);
 
     [DllImport("user32.dll")]
@@ -131,6 +134,33 @@ public static class SssAutoDrop {
         return GetForegroundWindow()==hwnd;
     }
 
+    // Maximize the actual Engine DJ window, not merely the display mode.
+    // Do not move a fullscreen window, and preserve its current monitor.
+    public static Rectangle MaximizeEngineWindow(int pid) {
+        using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
+            process.Refresh();
+            IntPtr hwnd = process.MainWindowHandle;
+            if (hwnd == IntPtr.Zero)
+                throw new InvalidOperationException("Engine DJ main window unavailable.");
+            var monitor = Screen.FromHandle(hwnd).Bounds;
+            if (!IsIconic(hwnd)) {
+                var current = ClientArea(hwnd);
+                if (monitor.Contains(current) && (IsZoomed(hwnd) || current.Equals(monitor)))
+                    return current;
+            }
+            ShowWindowAsync(hwnd, 3); // SW_MAXIMIZE; no synthetic mouse input
+            for (int attempt=0; attempt<40; ++attempt) {
+                Thread.Sleep(50);
+                if (IsIconic(hwnd)) continue;
+                var current = ClientArea(hwnd);
+                if (Screen.FromHandle(hwnd).Bounds.Contains(current) &&
+                    (IsZoomed(hwnd) || current.Equals(Screen.FromHandle(hwnd).Bounds)))
+                    return current;
+            }
+            throw new InvalidOperationException("Engine DJ window could not be maximized within its monitor.");
+        }
+    }
+
     public static void ActivateEngineWindow(int pid) {
         using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
             process.Refresh();
@@ -140,10 +170,9 @@ public static class SssAutoDrop {
                 throw new InvalidOperationException(
                     "Engine DJ main window unavailable.");
 
-            if (IsIconic(hwnd)) {
-                ShowWindowAsync(hwnd, 9);
-                Thread.Sleep(500);
-            }
+            MaximizeEngineWindow(pid);
+            process.Refresh();
+            hwnd = process.MainWindowHandle;
 
             for (int attempt = 0; attempt < 5; attempt++) {
                 if (GetForegroundWindow() == hwnd)
@@ -311,9 +340,21 @@ public static class SssAutoDrop {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
     public static void CheckLibrary(int pid) {
-        if (GetForegroundWindow() != System.Diagnostics.Process.GetProcessById(pid).MainWindowHandle ||
-            Control.ModifierKeys != Keys.None || Control.MouseButtons != MouseButtons.None)
-            throw new InvalidOperationException("Engine DJ lost focus or user input detected.");
+        using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
+            var expected=process.MainWindowHandle;
+            var actual=GetForegroundWindow();
+            uint owner;
+            GetWindowThreadProcessId(actual,out owner);
+            var modifiers=Control.ModifierKeys;
+            var buttons=Control.MouseButtons;
+            if (expected==IntPtr.Zero || actual!=expected)
+                throw new InvalidOperationException(String.Format(
+                    "Engine DJ focus changed: expected HWND 0x{0:X} PID {1}; foreground HWND 0x{2:X} PID {3}.",
+                    expected.ToInt64(),pid,actual.ToInt64(),owner));
+            if (modifiers!=Keys.None || buttons!=MouseButtons.None)
+                throw new InvalidOperationException(String.Format(
+                    "Engine DJ input held: modifiers {0}; mouse buttons {1}.",modifiers,buttons));
+        }
     }
     public static void LibraryClick(int pid, Point point, bool right) {
         CheckLibrary(pid);

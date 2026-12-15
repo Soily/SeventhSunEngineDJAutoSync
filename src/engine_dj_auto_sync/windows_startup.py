@@ -97,6 +97,18 @@ def engine_running():
     return check.returncode == 0
 
 
+def maximize_engine_window(log):
+    script = Path(__file__).parent / 'windows' / 'MaximizeEngineWindow.ps1'
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-NonInteractive',
+                             '-ExecutionPolicy', 'Bypass', '-File', str(script)],
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                            capture_output=True, timeout=40)
+    detail = (result.stdout + result.stderr).decode('utf-8', 'replace').strip()
+    if result.returncode:
+        raise OSError(detail or 'Engine DJ window setup failed.')
+    log.info('%s', detail)
+
+
 def prepare_engine(config, log):
     if config.display_resolution is not None:
         try:
@@ -112,8 +124,9 @@ def prepare_engine(config, log):
             raise OSError(f'Engine DJ executable not found: {exe}')
         if engine_running():
             log.info('Engine DJ already running; render backend applies at its next launch.')
-            return
-        subprocess.Popen([str(exe)], cwd=str(exe.parent), env=engine_environment(config.engine_render_backend))
-        log.info('Engine DJ launch requested (backend: %s).', config.engine_render_backend)
+        else:
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), env=engine_environment(config.engine_render_backend))
+            log.info('Engine DJ launch requested (backend: %s).', config.engine_render_backend)
+        maximize_engine_window(log)
     except (OSError, subprocess.SubprocessError) as error:
         log.warning('Optional Engine DJ startup failed: %s', error)

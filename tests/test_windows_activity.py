@@ -91,9 +91,10 @@ import sys, time
 from pathlib import Path
 request = Path(sys.argv[-1]) / 'menu'
 request.touch()
-reply = request.with_suffix('.reply')
-while not reply.exists(): time.sleep(.01)
-sys.exit(0 if reply.read_text() == 'ok' else 10)
+approved = request.with_suffix('.ok')
+denied = request.with_suffix('.stop')
+while not (approved.is_dir() or denied.is_dir()): time.sleep(.01)
+sys.exit(0 if approved.is_dir() and not denied.is_dir() else 10)
 '''
     result = removal.guarded_cleanup([sys.executable, '-c', stub],
         SimpleNamespace(log=logging.getLogger('guard-test'), can_submit=lambda: False), {}, 0)

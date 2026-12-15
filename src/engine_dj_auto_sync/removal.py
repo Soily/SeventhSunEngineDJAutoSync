@@ -272,8 +272,9 @@ def guarded_cleanup(command, batch, row, flags, *, group_validator=None, timeout
                     if deadline is not None and time.monotonic() >= deadline:
                         raise subprocess.TimeoutExpired(command, timeout)
                     for stage in ('menu', 'dialog'):
-                        reply = guard/(stage + '.reply')
-                        if (guard/stage).exists() and not reply.exists():
+                        approved = guard/(stage + '.ok')
+                        denied = guard/(stage + '.stop')
+                        if (guard/stage).exists() and not (approved.exists() or denied.exists()):
                             try:
                                 validator = validate_direct_move if isinstance(row, dict) and row.get('direct_collection') else validate_cleanup
                                 if group_validator is not None:
@@ -284,9 +285,9 @@ def guarded_cleanup(command, batch, row, flags, *, group_validator=None, timeout
                             except (OSError, ValueError) as exc:
                                 batch.log.warning('Cleanup cancelled: %s', exc)
                                 answer = 'stop'
-                            temp = guard/'answer'
-                            temp.write_text(answer, encoding='ascii')
-                            temp.replace(reply)
+                            # Publish the decision as an atomic directory entry.
+                            # Windows readers never race an open rename/write handle.
+                            (approved if answer == 'ok' else denied).mkdir()
                     time.sleep(.05)
             finally:
                 if process.poll() is None:

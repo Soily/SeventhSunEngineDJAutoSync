@@ -57,24 +57,28 @@ def test_display_before_engine_launch(tmp_path):
     calls = []
     with patch('engine_dj_auto_sync.windows_startup.set_resolution', side_effect=lambda r: calls.append('display')), \
          patch('engine_dj_auto_sync.windows_startup.engine_running', return_value=False), \
-         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen', side_effect=lambda *a, **k: calls.append(k['env']['QT_QUICK_BACKEND'])):
+         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen', side_effect=lambda *a, **k: calls.append(k['env']['QT_QUICK_BACKEND'])), \
+         patch('engine_dj_auto_sync.windows_startup.maximize_engine_window', side_effect=lambda log: calls.append('maximize')):
         prepare_engine(cfg, Mock())
-    assert calls == ['display', 'software']
+    assert calls == ['display', 'software', 'maximize']
 
 
 def test_no_duplicate_engine(tmp_path):
     exe = tmp_path / 'Engine DJ.exe'; exe.touch()
     with patch('engine_dj_auto_sync.windows_startup.engine_running', return_value=True), \
-         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen') as launch:
+         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen') as launch, \
+         patch('engine_dj_auto_sync.windows_startup.maximize_engine_window') as maximize:
         prepare_engine(AppConfig(engine_executable=str(exe)), Mock())
     launch.assert_not_called()
+    maximize.assert_called_once()
 
 
 def test_display_failure_does_not_prevent_engine_start(tmp_path):
     exe = tmp_path / 'Engine DJ.exe'; exe.touch()
     with patch('engine_dj_auto_sync.windows_startup.set_resolution', side_effect=OSError('unsupported')), \
          patch('engine_dj_auto_sync.windows_startup.engine_running', return_value=False), \
-         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen') as launch:
+         patch('engine_dj_auto_sync.windows_startup.subprocess.Popen') as launch, \
+         patch('engine_dj_auto_sync.windows_startup.maximize_engine_window'):
         log = Mock()
         prepare_engine(AppConfig(engine_executable=str(exe), display_resolution=[1920,1080]), log)
     launch.assert_called_once()
@@ -84,3 +88,23 @@ def test_display_failure_does_not_prevent_engine_start(tmp_path):
 @pytest.mark.parametrize('path,expected', [(r'C:\Windows\SystemApps\LockApp.exe', True), ('LOGONUI.EXE', True), ('Engine DJ.exe', False), ('notlockapp.exe', False)])
 def test_lock_screen_name(path, expected):
     assert is_lock_screen_process(path) is expected
+
+
+def test_window_setup_failure_does_not_prevent_service(tmp_path):
+    exe = tmp_path / 'Engine DJ.exe'; exe.touch()
+    with patch('engine_dj_auto_sync.windows_startup.engine_running', return_value=True), \
+         patch('engine_dj_auto_sync.windows_startup.maximize_engine_window', side_effect=OSError('not ready')):
+        log = Mock()
+        prepare_engine(AppConfig(engine_executable=str(exe)), log)
+    log.warning.assert_called_once()
+
+
+def test_maximization_helper_runs_without_console():
+    from engine_dj_auto_sync.windows_startup import maximize_engine_window
+    with patch('engine_dj_auto_sync.windows_startup.subprocess.run', return_value=SimpleNamespace(
+            returncode=0, stdout=b'Engine DJ window verified', stderr=b'')) as run:
+        maximize_engine_window(Mock())
+    args, kwargs = run.call_args
+    assert args[0][-1].endswith('MaximizeEngineWindow.ps1')
+    assert kwargs['capture_output'] is True
+    assert 'creationflags' in kwargs
