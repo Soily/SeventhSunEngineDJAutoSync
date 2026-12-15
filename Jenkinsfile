@@ -50,17 +50,19 @@ pipeline {
                                     withCredentials([string(credentialsId: 'macos-signing-keychain-password', variable: 'KEYCHAIN_PASSWORD')]) {
                                         sh '''
                                             set +x
-                                            /usr/bin/security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/jenkins-signing.keychain-db"
+                                            export AUTOSYNC_MAC_SIGNING_KEYCHAIN="$HOME/Library/Keychains/jenkins-signing.keychain-db"
+                                            export AUTOSYNC_MAC_NOTARY_KEYCHAIN="$AUTOSYNC_MAC_SIGNING_KEYCHAIN"
+                                            export AUTOSYNC_MAC_NOTARY_PROFILE="SeventhSunStudio-Jenkins-Notary"
+                                            export AUTOSYNC_MAC_APP_IDENTITY="Developer ID Application: John Patrick Keil (43KLMT68HV)"
+                                            export AUTOSYNC_MAC_INSTALLER_IDENTITY="Developer ID Installer: John Patrick Keil (43KLMT68HV)"
+                                            /usr/bin/security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$AUTOSYNC_MAC_SIGNING_KEYCHAIN"
+                                            python3.13 scripts/jenkins/ci.py build macos "$MODE"
                                         '''
                                     }
+                                } else {
+                                    sh 'python3.13 scripts/jenkins/ci.py build macos "$MODE"'
                                 }
                             }
-                            sh '''
-                                export AUTOSYNC_MAC_NOTARY_PROFILE="SeventhSunStudio-Jenkins-Notary"
-                                export AUTOSYNC_MAC_NOTARY_KEYCHAIN="$HOME/Library/Keychains/jenkins-signing.keychain-db"
-
-                                python3.13 scripts/jenkins/ci.py build macos "$MODE"
-                            '''
                         }
                         stash name: 'macos-installer', includes: 'dist/*'
                     }

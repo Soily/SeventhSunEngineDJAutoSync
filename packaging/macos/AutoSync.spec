@@ -8,6 +8,12 @@ version = os.environ["AUTOSYNC_MAC_VERSION"]
 identity = os.environ.get("AUTOSYNC_MAC_APP_IDENTITY")
 name = "Seventh Sun Engine DJ AutoSync"
 
+signing_keychain = os.environ.get("AUTOSYNC_MAC_SIGNING_KEYCHAIN")
+if identity and signing_keychain:
+    import runpy
+    from PyInstaller.utils import osx as osxutils
+    runpy.run_path(str(spec_dir / "keychain_signing.py"))["configure"](osxutils, signing_keychain)
+
 analysis = Analysis(
     [str(spec_dir / "launch.py")],
     pathex=[str(spec_dir.parents[1] / "src")],

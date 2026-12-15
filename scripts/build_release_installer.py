@@ -44,8 +44,17 @@ def notary_keychain(profile):
 def build():
     if sys.platform != "darwin":
         raise ValueError("Run the macOS release task on a Mac.")
-    listing = subprocess.run(["/usr/bin/security", "find-identity", "-v"],
-                             check=True, capture_output=True, text=True).stdout
+    signing_keychain = os.getenv("AUTOSYNC_MAC_SIGNING_KEYCHAIN") or os.getenv("SSS_SIGNING_KEYCHAIN")
+    password = os.environ.pop("KEYCHAIN_PASSWORD", None)
+    if signing_keychain and password is not None:
+        result = subprocess.run(["/usr/bin/security", "unlock-keychain", "-p", password, signing_keychain],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"Cannot unlock configured signing keychain: {signing_keychain}")
+    command = ["/usr/bin/security", "find-identity", "-v"]
+    if signing_keychain:
+        command.append(signing_keychain)
+    listing = subprocess.run(command, check=True, capture_output=True, text=True).stdout
     app = identity("Application", os.getenv("AUTOSYNC_MAC_APP_IDENTITY"), listing)
     installer = identity("Installer", os.getenv("AUTOSYNC_MAC_INSTALLER_IDENTITY"), listing)
     profile = os.getenv("AUTOSYNC_MAC_NOTARY_PROFILE") or os.getenv("SSS_NOTARY_PROFILE") or DEFAULT_PROFILE
@@ -61,9 +70,15 @@ def build():
         return result
     print(f"Building signed and notarized release using profile {profile}.", flush=True)
     extra = ["--notary-keychain", keychain] if keychain else []
-    return tasks.run(executable, str(builder / "build.py"),
-                     "--app-identity", app, "--installer-identity", installer,
-                     "--notary-profile", profile, *extra)
+    if password is not None:
+        os.environ["KEYCHAIN_PASSWORD"] = password
+    try:
+        return tasks.run(executable, str(builder / "build.py"),
+                         "--app-identity", app, "--installer-identity", installer,
+                         "--notary-profile", profile, *extra)
+    finally:
+        if password is not None:
+            os.environ.pop("KEYCHAIN_PASSWORD", None)
 
 
 if __name__ == "__main__":

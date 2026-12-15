@@ -61,6 +61,8 @@ def build(os_name, mode):
         raise ValueError('Windows x64 agent required')
     if os_name == 'macos' and (sys.platform != 'darwin' or platform.machine() != 'arm64'):
         raise ValueError('Native Apple Silicon Python required')
+    # Keep the signing password out of dependency installation and test subprocesses.
+    signing_password = os.environ.pop('KEYCHAIN_PASSWORD', None)
     expected = names(mode)[0 if os_name == 'windows' else 1]
     path = ROOT / 'dist' / expected
     # Never accept a stale artifact from an earlier build.
@@ -79,7 +81,10 @@ def build(os_name, mode):
     run(python, '-m', 'pytest', 'tests/test_monitoring.py::test_browser_and_report', '-q',
         '--junitxml=ci-results/browser.xml', env=test_env)
     if os_name == 'macos' and mode == 'Release':
-        run(python, 'scripts/build_release_installer.py')
+        signing_env = dict(os.environ)
+        if signing_password is not None:
+            signing_env['KEYCHAIN_PASSWORD'] = signing_password
+        run(python, 'scripts/build_release_installer.py', env=signing_env)
     else:
         run(python, 'scripts/autosync_tasks.py', 'package')
     check_artifact(path, create_checksum=os_name == 'windows')

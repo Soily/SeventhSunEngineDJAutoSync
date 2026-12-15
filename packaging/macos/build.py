@@ -46,20 +46,26 @@ def app_signing_identity(configured=None):
     return next(iter(identities), None)
 
 
-def check_signing_access(identity):
+def check_signing_access(identity, keychain=None):
     with TemporaryDirectory(prefix="autosync-signing-") as directory:
         probe = Path(directory) / "signing-check"
         shutil.copy("/usr/bin/true", probe)
-        command = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none", str(probe)]
+        command = ["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none"]
+        if keychain:
+            command.extend(["--keychain", keychain])
+        command.append(str(probe))
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode == 0:
             return
         if "errSecInternalComponent" in result.stderr:
             if not sys.stdin.isatty():
+                if keychain:
+                    raise ValueError(f"codesign cannot use {identity!r} in {keychain}: "
+                                     f"{result.stderr.strip()}")
                 raise ValueError("macOS cannot access the signing key. Run the task in an interactive "
                                  "terminal so security can prompt to unlock the keychain.")
             print("Unlock the macOS keychain to use the Developer ID signing key.", flush=True)
-            run("/usr/bin/security", "unlock-keychain")
+            run("/usr/bin/security", "unlock-keychain", *([keychain] if keychain else []))
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode == 0:
                 return
@@ -70,7 +76,15 @@ def check_signing_access(identity):
         raise ValueError(f"Developer ID signing check failed: {detail}")
 
 
-def build_product(command):
+def refresh_signing_keychain(keychain, password):
+    if keychain and password is not None:
+        result = subprocess.run(["/usr/bin/security", "unlock-keychain", "-p", password, keychain],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"Cannot unlock configured signing keychain: {keychain}")
+
+
+def build_product(command, keychain=None):
     """Retry the actual installer signing operation after a Keychain unlock."""
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode and any(marker in result.stderr for marker in (
@@ -79,11 +93,11 @@ def build_product(command):
     )):
         if sys.stdin.isatty():
             print("Unlock the macOS keychain to use the Developer ID Installer key.", flush=True)
-            run("/usr/bin/security", "unlock-keychain")
+            run("/usr/bin/security", "unlock-keychain", *([keychain] if keychain else []))
             result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:
             print("Installer key access failed. In Terminal.app on the Mac, allow "
-                  "productbuild to access the private Developer ID Installer key. "
+                  "the installer signing tool to access the private Developer ID Installer key. "
                   "Then run Build Release Installer again.", file=sys.stderr, flush=True)
     if result.stdout:
         print(result.stdout, end="", flush=True)
@@ -247,9 +261,12 @@ def main():
         parser.error("Installer signing requires a Developer ID-signed application.")
     if args.notary_profile and not args.installer_identity:
         parser.error("Notarization requires both Developer ID signing identities.")
+    signing_keychain = os.getenv("AUTOSYNC_MAC_SIGNING_KEYCHAIN") or os.getenv("SSS_SIGNING_KEYCHAIN")
+    signing_password = os.environ.pop("KEYCHAIN_PASSWORD", None)
     if identity:
         try:
-            check_signing_access(identity)
+            refresh_signing_keychain(signing_keychain, signing_password)
+            check_signing_access(identity, signing_keychain)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             parser.error(str(error))
 
@@ -262,6 +279,9 @@ def main():
                MACOSX_DEPLOYMENT_TARGET="14.0")
     if identity:
         env["AUTOSYNC_MAC_APP_IDENTITY"] = identity
+        if signing_keychain:
+            env["AUTOSYNC_MAC_SIGNING_KEYCHAIN"] = signing_keychain
+            env["PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR"] = "1"
         print(f"Signing AutoSync with Developer ID Application identity: {identity}", flush=True)
     else:
         env.pop("AUTOSYNC_MAC_APP_IDENTITY", None)
@@ -270,6 +290,7 @@ def main():
     run("/usr/bin/xcrun", "swiftc", "-O", "-target", f"{arch}-apple-macosx14.0",
         ROOT / "src/engine_dj_auto_sync/macos/mac_playlist.swift",
         "-o", stage / "autosync-vision", env=env)
+    refresh_signing_keychain(signing_keychain, signing_password)
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
         "--workpath", stage / "work", "--distpath", stage / "app", HERE / "AutoSync.spec", env=env)
     app = stage / "app" / f"{NAME}.app"
@@ -302,11 +323,22 @@ def main():
     signing = ["--sign", args.installer_identity] if args.installer_identity else []
     command = ["/usr/bin/productbuild", "--distribution", distribution, "--resources", resources,
                "--package-path", stage, *signing, output]
-    if args.installer_identity:
+    if args.installer_identity and signing_keychain:
+        # Match the existing VST release flow: build unsigned, then sign explicitly.
+        with TemporaryDirectory(prefix="autosync-productsign-") as temporary:
+            unsigned = Path(temporary) / "unsigned.pkg"
+            run("/usr/bin/productbuild", "--distribution", distribution, "--resources", resources,
+                "--package-path", stage, unsigned)
+            refresh_signing_keychain(signing_keychain, signing_password)
+            build_product(["/usr/bin/productsign", "--sign", args.installer_identity,
+                           "--keychain", signing_keychain, unsigned, output], signing_keychain)
+    elif args.installer_identity:
         build_product(command)
     else:
         run(*command)
     if args.notary_profile:
+        if not args.notary_keychain or args.notary_keychain == signing_keychain:
+            refresh_signing_keychain(signing_keychain, signing_password)
         keychain = ["--keychain", args.notary_keychain] if args.notary_keychain else []
         run("/usr/bin/xcrun", "notarytool", "submit", output,
             "--keychain-profile", args.notary_profile, *keychain, "--wait")
