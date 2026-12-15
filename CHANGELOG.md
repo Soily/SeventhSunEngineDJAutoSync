@@ -2,6 +2,13 @@
 
 Public releases of Seventh Sun Engine DJ AutoSync.
 
+## [1.0.4] - 2026-12-15
+
+- Recover Latin diacritic and merged `ee`/`æ` OCR glyphs in playlist names.
+- Share footer count parsing, including `I` misread as `1`, across selection and count verification.
+- Replay the reported Windows sidebar and three footer OCR captures in regression tests.
+- Preserve competing catalog identity and destructive path/count checks.
+
 ## [1.0.3] - 2026-12-15
 
 - Prioritize visible OCR candidates and retry selection locally before scrolling.

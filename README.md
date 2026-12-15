@@ -4,7 +4,7 @@
 
 AutoSync is an independent desktop companion by Seventh Sun Studio. It monitors your local music folders or accessible network shares, mirrors their folder structure beneath an existing Engine DJ playlist and verifies the results against your Engine DJ library. It uses Engine DJ Desktop's own interface rather than writing directly to its database. Your source audio files are never deleted or moved by AutoSync.
 
-[Downloads and releases](https://github.com/Soily/SeventhSunEngineDJAutoSync/releases) · [v1.0.3 release notes](ReleaseNotes/v1.0.3.md) · [User Guide](src/engine_dj_auto_sync/User-Guide.txt)
+[Downloads and releases](https://github.com/Soily/SeventhSunEngineDJAutoSync/releases) · [v1.0.4 release notes](ReleaseNotes/v1.0.4.md) · [User Guide](src/engine_dj_auto_sync/User-Guide.txt)
 
 ## What AutoSync does
 

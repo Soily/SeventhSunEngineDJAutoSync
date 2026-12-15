@@ -1,15 +1,11 @@
 """Shared, database-scoped verification of a selected Engine DJ playlist footer."""
 import json
 from pathlib import Path
-import re
 import sys
 
 # Also executed as a standalone script by the native PowerShell worker.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine_dj_auto_sync.ocr_name_matcher import signature, weighted_distance
-
-
-_FOOTER = re.compile(r'^(.+?)\s*\(\s*([0-9][0-9,\s]*)\s+Tracks?\b', re.IGNORECASE)
+from engine_dj_auto_sync.ocr_name_matcher import signature, weighted_distance, parse_footer
 
 
 def _caption(text):
@@ -93,11 +89,10 @@ def recover_footer(request, reads):
     for read in reads:
         parsed = []
         for raw in read['lines']:
-            match = _FOOTER.match(raw.strip())
-            if match is None:
+            entry = parse_footer(raw)
+            if entry is None:
                 continue
-            observed, digits = match.groups()
-            count = int(re.sub(r'[,\s]', '', digits))
+            observed, count = entry
             identities = {entry[0] for entry in catalog if _matches(observed, entry[1])}
             if identities:
                 parsed.append((raw, identities, count))

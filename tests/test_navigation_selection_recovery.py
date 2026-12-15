@@ -13,6 +13,46 @@ from test_navigation_controller import Desktop, make_path
 
 NAME = '_Artist_Freethinkers-Inc'
 OCR = '-Artist-Freethinkers-lnc'
+LIVE_SIDEBAR = '-Artist_Freethinkers-lnc'
+LIVE_READS = [
+    ['_Årtist_Freethinkers-lnc (1 Track - 4m38s)', 'No jobs running'],
+    ['-Artists-reethinkers-lnc (1 Track - 4m38s)'],
+    ['_Artist_Fræthinkers-Inc (I Track- 4m3Bs)'],
+]
+
+
+def test_actual_v103_footer_capture():
+    matcher = OCRNameMatcher([(1, NAME), (2, 'Freethinkers Incorporated'), (3, 'Whitechapel')])
+    assert matcher.candidate(LIVE_SIDEBAR) == 1
+    assert footer_matches(matcher, 1, LIVE_READS)
+    assert footer_matches(matcher, 1, LIVE_READS[:1])
+    assert footer_matches(matcher, 1, LIVE_READS[2:])
+    assert not footer_matches(matcher, 1, LIVE_READS[1:2])
+    assert not footer_matches(matcher, 1, LIVE_READS + [['Whitechapel (1 Track)']])
+
+
+@pytest.mark.parametrize('competing', ['_Årtist_Freethinkers-Inc', '_Artist_Fræthinkers-Inc'])
+def test_new_glyph_confusions_do_not_override_catalog_collisions(competing):
+    matcher = OCRNameMatcher([(1, NAME), (2, competing)])
+    assert matcher.candidate(LIVE_SIDEBAR) is None
+    assert not footer_matches(matcher, 1, LIVE_READS)
+    assert footer_matches(matcher, 2, [[competing+' (1 Track)']])
+
+
+def test_live_footer_count_and_path_remain_verified():
+    from engine_dj_auto_sync.windows_footer import recover_footer
+    path = make_path([(1,'Root',None),(2,NAME,1)],[1,2])
+    request = dict(navigation=path, playlist_id=2, count=1)
+    reads = [dict(lines=lines) for lines in LIVE_READS]
+    assert recover_footer(request, reads) == LIVE_READS[0][0]
+    assert recover_footer(request, reads[2:]) == LIVE_READS[2][0]
+    with pytest.raises(ValueError, match='track count'):
+        recover_footer(dict(request, count=2), reads)
+    with pytest.raises(ValueError, match='track count'):
+        recover_footer(request, reads + [dict(lines=[NAME+' (2 Tracks)'])])
+    with pytest.raises(ValueError, match='playlist ID'):
+        recover_footer(dict(request, playlist_id=1), reads)
+
 
 
 def test_actual_sidebar_and_split_footer_with_competing_names():
@@ -99,15 +139,15 @@ def test_windows_native_bridge_uses_footer_and_fresh_row_without_wheel():
             if op=='observe':
                 captures+=1
                 rows=[dict(text='Root',x=20,y=40,point=[40,40])]
-                if captures!=2: rows.append(dict(text=OCR,x=35,y=70,point=[80,70]))
+                if captures!=2: rows.append(dict(text=LIVE_SIDEBAR,x=35,y=70,point=[80,70]))
                 reply(dict(region=[0,0,188,390],image=str(image),token=str(captures),rows=rows))
             elif op=='confirm':
                 assert req['name']==NAME and req['token']=='1'
-                reply(dict(footer_reads=[dict(lines=[OCR+' (1 2 Tracks)'])]))
+                reply(dict(footer_reads=[dict(lines=lines) for lines in LIVE_READS]))
             elif op=='verify':
                 assert req['token']=='3'; reply(dict(ok=True))
             elif op=='result':
-                assert req['token']=='3' and req['point']==[80,70] and req['text']==OCR
+                assert req['token']=='3' and req['point']==[80,70] and req['text']==LIVE_SIDEBAR
                 break
             elif op!='log': pytest.fail(str(req))
         assert worker.wait(timeout=5)==0
