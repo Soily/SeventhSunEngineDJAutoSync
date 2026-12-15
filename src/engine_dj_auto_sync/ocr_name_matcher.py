@@ -1,5 +1,6 @@
 """Conservative OCR candidate resolution; never authorizes UI input."""
 from collections import defaultdict
+import re
 import unicodedata
 
 
@@ -63,3 +64,38 @@ class OCRNameMatcher:
         identity = next(iter(ids))
         cost = weighted_distance(text, self.names[identity])
         return identity if cost <= min(1.2, len(sig)*.12) else None
+
+
+# The footer is an independent observation of the selected playlist. Use the
+# same catalog-wide name resolution as the sidebar; accept split track counts.
+_FOOTER = re.compile(r'^(.+?)\s*\(\s*[0-9][0-9,\s]*\s+Tracks?\b', re.I)
+
+
+def footer_matches(matcher, identity, reads):
+    """Require at least one target footer and reject competing recognized titles.
+
+    This is selection confirmation, not the count/path validation used for
+    destructive operations. Each read is a separate OCR capture/scale.
+    """
+    confirmed = False
+    for lines in reads:
+        parsed = []
+        for line in lines:
+            match = _FOOTER.match(line.strip())
+            if not match:
+                continue
+            title = match.group(1)
+            key = normalized(title)
+            ids = matcher.exact.get(key) or matcher.compact.get(''.join(key.split()))
+            if not ids:
+                # Preserve ambiguous glyph signatures as conflicting evidence
+                # instead of silently ignoring them if a later read matches.
+                sig = signature(title)
+                ids = {i for i in matcher.index.get(sig, ())
+                       if len(sig) >= 5 and weighted_distance(title, matcher.names[i]) <= min(1.2, len(sig)*.12)}
+            if ids:
+                parsed.append(ids)
+        if any(ids != {identity} for ids in parsed) or len(parsed) > 1:
+            return False
+        confirmed |= bool(parsed)
+    return confirmed

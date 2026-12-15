@@ -11,7 +11,7 @@ from hashlib import sha256
 from statistics import median
 import re
 import unicodedata
-from .ocr_name_matcher import OCRNameMatcher
+from .ocr_name_matcher import OCRNameMatcher, signature
 
 
 class StaleFrame(ValueError):
@@ -97,6 +97,27 @@ def displacement(before, after):
     if changed <= max(2, len(before)//100) and votes.get(0, 0) >= 5:
         return 0
     return None
+
+
+def reacquire_confirmed_row(adapter, before, row, name, matched, tolerance):
+    """After selection, use fresh native coordinates, never the old token.
+
+    OCR may temporarily omit the selected row. Reobserve locally without
+    clicking or scrolling. Reject measured physical movement or geometry change.
+    """
+    for _ in range(3 if matched else 1):
+        fresh=adapter.observe()
+        shift=displacement(before.profile,fresh.profile)
+        if fresh.region != before.region or (shift is not None and abs(shift)>2):
+            return fresh,None
+        hits=[r for r in fresh.rows if abs(r.y-row.y)<=tolerance]
+        if matched and len(hits)==1:
+            hit=hits[0]
+            # Footer proves selection, not that any new row at that ordinate
+            # is the selected one. Require stable pixels or caption evidence.
+            if shift == 0 or signature(hit.text) in (signature(row.text),signature(name)):
+                return fresh,hit
+    return fresh,None
 
 
 class TreeModel:
@@ -238,7 +259,9 @@ class TreeModel:
         estimate to authorize input on a playlist or declare a branch endpoint.
         """
         pid,cid=parent['id'],child['id']
-        if candidate_brake and any(cid in self.ids(row) for row in frame.rows):
+        if candidate_brake and any(cid in self.ids(row) or
+                (row.confidence >= .9 and self.ocr_matcher.candidate(row.text) == cid)
+                for row in frame.rows):
             return 0
         siblings=sorted(self.children[pid],key=lambda i:(label(self.tree[i][0]),i))
         if cid not in siblings:
@@ -327,7 +350,7 @@ class Navigator:
         initial=preflight_width(self.model,frame) if before_search else None
         while True:
             visible=self._visible(frame)
-            if visible is not None and visible[0]==len(self.model.path)-1:
+            if (visible is not None and visible[0]==len(self.model.path)-1) or self._ocr_leaf(frame) is not None:
                 return frame
             clipped=requested_width(self.model,frame)
             wanted=max(initial or 0,clipped or 0)
@@ -403,18 +426,30 @@ class Navigator:
             return min(self.notches,max(1,int(distance*.65/self.pixels_per_notch)))
         return self.notches
 
+    def _ocr_leaf(self, frame):
+        leaf = self.model.path[-1]
+        if not leaf.get('unique'):
+            return None
+        hits = [r for r in frame.rows if r.confidence >= .9
+                and self.model.ocr_matcher.candidate(r.text) == leaf['id']]
+        return hits[0] if len(hits) == 1 else None
+
+    def _leaf_visible(self, frame):
+        found = self._visible(frame)
+        return found is not None and found[0] == len(self.model.path)-1
+
     def _try_clipped_leaf(self,frame,parent_row=None):
         leaf=self.model.path[-1]
         confirm=getattr(self.adapter,'confirm',None)
         if confirm is None or not leaf.get('unique'):
             return frame,None
         candidate=self.model.abbreviated(frame,leaf)
-        if candidate is None:
-            hits = [r for r in frame.rows if r.confidence >= .9
-                    and self.model.ocr_matcher.candidate(r.text) == leaf['id']]
-            if len(hits) == 1:
-                candidate = hits[0]
-                self.report(f'OCR candidate {candidate.text!r} for {leaf["name"]!r}; confirming selection.')
+        ocr = self._ocr_leaf(frame)
+        if candidate is None and ocr is not None:
+            candidate = ocr
+        strong = candidate is not None
+        if ocr is not None:
+            self.report(f'OCR candidate {ocr.text!r} for {leaf["name"]!r}; confirming selection.')
         if candidate is None and parent_row is not None:
             # For a badly read clipped name, rank non-destructive selection
             # candidates only in the proven branch. The footer, never the
@@ -432,11 +467,32 @@ class Navigator:
         if candidate is None:
             return frame,None
         key=(frame.fingerprint,candidate.text,candidate.y)
-        if key in self.probed:
+        if not strong and key in self.probed:
             return frame,None
         self.probed.add(key)
-        fresh,hit=confirm(frame,candidate,leaf['name'])
-        return fresh,hit
+        # A unique OCR/abbreviation hypothesis is resolved locally, not by
+        # scrolling away after one failed footer read or selection repaint.
+        for attempt in range(3 if strong else 1):
+            fresh,hit=confirm(frame,candidate,leaf['name'])
+            if hit is not None:
+                self.report('Selection independently confirmed.')
+                return fresh,hit
+            self.report(f'Selection confirmation did not succeed (attempt {attempt+1}).')
+            if not strong:
+                return fresh,None
+            if self._leaf_visible(fresh):
+                return fresh,self._visible(fresh)[1]
+            candidate = self.model.abbreviated(fresh,leaf) or self._ocr_leaf(fresh)
+            if candidate is None:
+                # Selection color can obscure a caption for one OCR capture.
+                fresh=self.adapter.observe()
+                if self._leaf_visible(fresh):
+                    return fresh,self._visible(fresh)[1]
+                candidate=self.model.abbreviated(fresh,leaf) or self._ocr_leaf(fresh)
+            if candidate is None:
+                raise ValueError(f'Visible candidate for {leaf["name"]!r} disappeared during selection confirmation; no scroll issued.')
+            frame=fresh
+        raise ValueError(f'Visible candidate for {leaf["name"]!r} could not be independently confirmed; no scroll issued.')
 
     def _step(self, frame, direction, single=False, target=None):
         used=self._paced_notches(frame,target,single,direction)
@@ -451,11 +507,19 @@ class Navigator:
             raise StaleFrame('Playlist viewport resized during navigation.')
         shift=displacement(frame.profile,new.profile)
         if shift==0:
+            if (self._leaf_visible(new) or self._ocr_leaf(new) is not None
+                    or self.model.abbreviated(new,self.model.path[-1]) is not None):
+                return new,False
             # The first capture can be a stale paint. Reobserve, then send one
             # physical step. Only a second stationary view establishes an end.
             new=self.adapter.observe()
             shift=displacement(frame.profile,new.profile)
             if shift==0:
+                # Reobservation can recover a caption missed in the first OCR.
+                # Return it to the controller before issuing another wheel step.
+                if (self._leaf_visible(new) or self._ocr_leaf(new) is not None
+                        or self.model.abbreviated(new,self.model.path[-1]) is not None):
+                    return new,False
                 try:
                     self.adapter.verify(new)
                     self.adapter.scroll(new,direction,1)
@@ -505,8 +569,16 @@ class Navigator:
             frame=self._prepare_layout(frame)
             if frame.region != old_region:
                 seen.clear(); repeated.clear()
+            # Confirm before considering any ancestor or direction hint. Keep
+            # the refreshed native token inside this generator as well.
+            hit=None
+            if not self._leaf_visible(frame):
+                parent_row=self.model.unique(frame,target[0]) if target and target[1]==self.model.path[-1] else None
+                frame,hit=self._try_clipped_leaf(frame,parent_row)
             # Check even a repeated/last view before deciding there is no progress.
-            yield frame
+            yield frame,hit
+            if hit is not None:
+                return
             if ended:
                 return
             if frame.fingerprint in seen:
@@ -571,6 +643,11 @@ class Navigator:
             if collection is not None and not any(self.model.ids(r) for r in frame.rows):
                 self.adapter.verify(frame); self.adapter.expand(frame,collection)
                 frame=self._prepare_layout(self.adapter.observe()); found=self._visible(frame)
+                if not self._leaf_visible(frame):
+                    frame,hit=self._try_clipped_leaf(frame)
+                    if hit is not None:
+                        return self._finish(frame,hit)
+                    found=self._visible(frame)
         if found is None:
             expanded_collection=False
             hint=self._direction_hint(frame)
@@ -592,20 +669,28 @@ class Navigator:
                     self.anchor_direction=direction
                 redirect=None
                 self.report('Seek database path anchor '+('up' if direction<0 else 'down')+'.')
-                for frame in self._pages(frame,direction):
+                for frame,hit in self._pages(frame,direction):
+                    if hit is not None:
+                        return self._finish(frame,hit)
                     found=self._visible(frame)
                     if found is not None:
                         break
-                    frame,hit=self._try_clipped_leaf(frame)
-                    if hit is not None:
-                        return self._finish(frame,hit)
                     collection=self._collection(frame)
                     if collection is not None and not expanded_collection and not any(self.model.ids(r) for r in frame.rows):
                         self.adapter.verify(frame); self.adapter.expand(frame,collection)
                         frame=self._prepare_layout(self.adapter.observe()); found=self._visible(frame)
                         expanded_collection=True
+                        if not self._leaf_visible(frame):
+                            frame,hit=self._try_clipped_leaf(frame)
+                            if hit is not None:
+                                return self._finish(frame,hit)
+                            found=self._visible(frame)
                         if found is not None:
                             break
+                        # Expanding Collection replaced the generator's frame.
+                        # Restart the same pass with the new token/geometry.
+                        redirect=direction
+                        break
                     if not established:
                         hint=self._direction_hint(frame)
                         if hint is not None:
@@ -643,6 +728,9 @@ class Navigator:
                     return self._finish(frame,hit)
                 if frame.token != previous.token:
                     row=self._parent_row(frame,parent,previous,row)
+                deepest=self._visible(frame)
+                if deepest is not None and deepest[0]>index:
+                    index,row=deepest; continue
             if hit is None and row is not None:
                 # Right-arrow is idempotent expansion (not a disclosure toggle).
                 # Do not expand an already observed subtree merely because the
@@ -656,6 +744,16 @@ class Navigator:
                     frame=self.adapter.observe()
                     row=self._parent_row(frame,parent,previous,previous_row)
                     hit,depth=self.model.scoped(frame,parent,child,row,depth)
+                    if hit is None and not self._leaf_visible(frame):
+                        previous=frame
+                        frame,confirmed=self._try_clipped_leaf(frame,row if index==len(path)-2 else None)
+                        if confirmed is not None:
+                            return self._finish(frame,confirmed)
+                        if frame.token != previous.token:
+                            row=self._parent_row(frame,parent,previous,row)
+                    deepest=self._visible(frame)
+                    if deepest is not None and deepest[0]>index:
+                        index,row=deepest; continue
             if hit is not None:
                 index+=1; row=hit; continue
             self.coverage_uncertain=False
@@ -668,10 +766,15 @@ class Navigator:
             # provide a more accurate direction than blindly going down.
             first=-1 if row is None and hint is not None and hint<0 else 1
             directions=[(first,False)]
+            # A local alphabetic hint is not proof of global order. When the
+            # parent is offscreen the other side may contain an appended row.
+            opposite_needed = row is None
             while directions:
                 direction,single=directions.pop(0)
                 self.anchor_direction=direction
-                for frame in self._pages(frame,direction,single,target=(parent,child)):
+                for frame,confirmed in self._pages(frame,direction,single,target=(parent,child)):
+                    if confirmed is not None:
+                        return self._finish(frame,confirmed)
                     deepest=self._visible(frame)
                     if deepest is not None and deepest[0]>index:
                         index,row=deepest; hit=row; break
@@ -679,13 +782,13 @@ class Navigator:
                     hit,depth=self.model.scoped(frame,parent,child,parent_row,depth)
                     if hit is not None:
                         index+=1; row=hit; break
-                    if index==len(path)-2:
-                        frame,clipped=self._try_clipped_leaf(frame,parent_row)
-                        if clipped is not None:
-                            return self._finish(frame,clipped)
                 if hit is not None:
                     break
-                if self.coverage_uncertain and not single:
+                if opposite_needed:
+                    opposite_needed=False
+                    self.report('Parent was offscreen; search the unvisited direction from the physical endpoint.')
+                    directions.append((-direction,self.coverage_uncertain))
+                elif self.coverage_uncertain and not single and not directions:
                     self.report('Coverage uncertain after measured pages; one single-step return pass from endpoint.')
                     directions.append((-direction,True))
             if hit is None:

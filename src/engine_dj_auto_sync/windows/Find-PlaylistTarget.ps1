@@ -520,6 +520,8 @@ function Send-NavigationReply($process,$value) {
     $process.StandardInput.Flush()
 }
 function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
+    $script:ResolvedNavigationRows=$null
+    $script:ResolvedNavigationRegion=$null
     $nodes=@($navigation)
     if (!$nodes.Count) { throw "Missing navigation path." }
     if (!$nodes[-1].catalog) { return Find-HierarchyTarget $enginePid $navigation $limit }
@@ -560,6 +562,8 @@ function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
                 Assert-NavigationFrame $request
                 $hits=@($snapshotRows | Where-Object { $_.Name -ceq $request.text -and $_.X -eq $request.x -and $_.Y -eq $request.y })
                 if ($hits.Count -ne 1) { throw 'Controller result no longer identifies one observed row.' }
+                $script:ResolvedNavigationRows=@($snapshotRows)
+                $script:ResolvedNavigationRegion=$region
                 return $hits[0]
             }
             try {
@@ -604,9 +608,17 @@ function Find-ModelHierarchyTarget([int]$enginePid,$navigation,[int]$limit) {
                         Start-Sleep -Milliseconds 400
                         $bounds=[SssAutoDrop]::ClientArea((Get-Process -Id $enginePid).MainWindowHandle)
                         $footer=[Drawing.Rectangle]::FromLTRB($bounds.Left,$bounds.Bottom-50,$bounds.Right,$bounds.Bottom)
-                        $pattern='^'+[regex]::Escape([string]$request.name)+'\s*\(\s*[\d,]+\s+Tracks?\b'
-                        $matches=@(Read-RegionLabels $enginePid $footer | Where-Object { $_.Raw -match $pattern })
-                        Send-NavigationReply $process @{matched=($matches.Count -eq 1)}
+                        $center=[Drawing.Rectangle]::FromLTRB([int]($bounds.Left+$bounds.Width/4),$footer.Top,[int]($bounds.Right-$bounds.Width/4),$footer.Bottom)
+                        $reads=@()
+                        foreach ($scale in @(3,2,1)) {
+                            Confirm-NavigationMode
+                            [SssAutoDrop]::CheckLibrary($enginePid)
+                            if (!$bounds.Equals([SssAutoDrop]::ClientArea((Get-Process -Id $enginePid).MainWindowHandle))) { throw 'Engine DJ window moved during footer confirmation.' }
+                            $readRegion=if ($scale -eq 3) { $footer } else { $center }
+                            $labels=@(Read-RegionLabels $enginePid $readRegion -PreferredScale $scale)
+                            $reads+=@{lines=@($labels | ForEach-Object {$_.Raw})}
+                        }
+                        Send-NavigationReply $process @{footer_reads=$reads}
                     }
                     default { throw 'Unknown navigation adapter command.' }
                 }

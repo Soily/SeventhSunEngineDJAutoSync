@@ -2,6 +2,14 @@
 
 Public releases of Seventh Sun Engine DJ AutoSync.
 
+## [1.0.3] - 2026-12-15
+
+- Prioritize visible OCR candidates and retry selection locally before scrolling.
+- Share catalog-aware footer verification across native import adapters.
+- Keep current frame tokens after selection and check recovered captions before wheel retries.
+- Reuse verified Windows viewport pixels during OLE import preflight.
+- Search the other direction only when the parent was offscreen or physical coverage was uncertain.
+
 ## [1.0.2] - 2026-12-15
 
 - Added fault-tolerant OCR playlist name matching.

@@ -448,10 +448,22 @@ def target(title, navigation=None, *, guard=lambda: None):
         verify=lambda v: check_target(pid,*v)
         def resize(frame,wanted,guard):
             return widen(bounds,read,frame,wanted,guard,verify)
+        from ..ocr_name_matcher import OCRNameMatcher, footer_matches
+        matcher=OCRNameMatcher((i,n) for i,n,_ in navigation[-1]['catalog']) if navigation[-1].get('catalog') else None
+        def confirm_selection():
+            if matcher is None:
+                return False
+            guard()
+            footer=(x+width//2-300,y+height-48,600,48)
+            rows,view=read(footer)
+            verify(view)
+            return footer_matches(matcher,navigation[-1]['id'],
+                                  [[r['text'] for r in rows if r.get('confidence',0)>=.9]])
         row, (region,digest) = expand_to(read, verify,
                                      lambda point: click(pid, point), region, navigation,
                                      scroll=lambda point,steps: scroll_sidebar(pid,point,steps), guard=guard,
-                                     image=frames.__getitem__,resize=resize)
+                                     image=frames.__getitem__,resize=resize,
+                                     confirm_selection=confirm_selection if matcher is not None else None)
         point = row['point']
     else:
         rows, (_, digest) = read(region)

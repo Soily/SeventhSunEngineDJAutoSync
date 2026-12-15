@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $started = $false
+$resolvedPixels = $null
 try {
     $item = Get-Content -LiteralPath $RequestPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $project = Split-Path -Parent $RequestPath
@@ -29,11 +30,38 @@ try {
         $targetRow = Find-ModelHierarchyTarget $engine[0].Id $item.navigation $item.navigation_limit
         $point = $targetRow.Point
         # Remember adjacent visible rows to detect accidental scrolling or changed branches.
-        $context = @(Read-OcrRows $engine[0].Id | Where-Object { [Math]::Abs($_.Y-$targetRow.Y) -le 80 })
+        $verifiedRows = $script:ResolvedNavigationRows
+        $verifiedRegion = $script:ResolvedNavigationRegion
+        if ($verifiedRows -and $null -ne $verifiedRegion) {
+            # Keep the exact pixels that the shared controller verified, not a
+            # new OCR spelling. Use the same +/-80px neighborhood as before.
+            $loaded=[Drawing.Bitmap]::new((Join-Path $project 'playlist-ocr.png'))
+            try {
+                $top=[Math]::Max(0,$targetRow.Y-$verifiedRegion.Top-90)
+                $bottom=[Math]::Min($verifiedRegion.Height,$targetRow.Y-$verifiedRegion.Top+91)
+                $local=[Drawing.Rectangle]::new(0,$top,$verifiedRegion.Width,($bottom-$top))
+                $resolvedPixels=$loaded.Clone($local,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+                $resolvedRegion=[Drawing.Rectangle]::new($verifiedRegion.Left,($verifiedRegion.Top+$top),$local.Width,$local.Height)
+            } finally { $loaded.Dispose() }
+        } else {
+            $verifiedRows=@(Read-OcrRows $engine[0].Id)
+        }
+        $context = @($verifiedRows | Where-Object { [Math]::Abs($_.Y-$targetRow.Y) -le 80 })
         if (@($context | Where-Object { $_.Name -ceq $targetRow.Name -and [Math]::Abs($_.Y-$targetRow.Y) -le 3 }).Count -ne 1) { throw 'Target moved during navigation.' }
         # Never navigate after the OLE source window appears. Reconfirm the same visible row.
         $resolver = [Func[int,string,System.Drawing.Point]] {
             param($pidValue,$nameValue)
+            Confirm-NavigationMode
+            if ($resolvedPixels -and $verifiedRegion.Equals([SssAutoDrop]::PlaylistRegion($pidValue)) -and [SssAutoDrop]::OwnsPoint($pidValue,$targetRow.Point)) {
+                $currentPixels=[SssAutoDrop]::CaptureRegion($resolvedRegion)
+                try {
+                    if ([SssAutoDrop]::SameNavigationFrame($resolvedPixels,$currentPixels)) {
+                        return $targetRow.Point
+                    }
+                } finally { $currentPixels.Dispose() }
+            }
+            # If pixels changed (for example focus/hover), retain the original
+            # strict native OCR neighborhood check. Never initiate navigation.
             $visible = @(Read-OcrRows $pidValue)
             foreach ($oldRow in $context) {
                 $same = @($visible | Where-Object { $_.Name -ceq $oldRow.Name -and [Math]::Abs($_.X-$oldRow.X) -le 3 -and [Math]::Abs($_.Y-$oldRow.Y) -le 3 })
@@ -60,4 +88,6 @@ try {
     Write-Output ($_ | Out-String)
     if ($started) { exit 11 }
     exit 10
+} finally {
+    if ($resolvedPixels) { $resolvedPixels.Dispose() }
 }

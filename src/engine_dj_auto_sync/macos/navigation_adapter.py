@@ -2,7 +2,7 @@
 import logging
 import time
 
-from ..navigation import Frame, Navigator, Row, StaleFrame, TreeModel, qt_profile
+from ..navigation import Frame, Navigator, Row, StaleFrame, TreeModel, qt_profile, reacquire_confirmed_row
 from ..navigation_trace import record_if_requested
 
 
@@ -67,9 +67,8 @@ class MacAdapter:
         time.sleep(.25)
         self.guard()
         matched=self.confirm_selection()
-        fresh=self.observe()
-        hits=[r for r in fresh.rows if abs(r.y-row.y)<=5]
-        return fresh,hits[0] if matched and len(hits)==1 else None
+        logging.getLogger(__name__).info('Navigation: Footer confirmation: %s',matched)
+        return reacquire_confirmed_row(self,frame,row,name,matched,5)
 
 
 def navigate(read,verify,click,scroll,region,navigation,guard,image,confirm_selection=None,resize=None):

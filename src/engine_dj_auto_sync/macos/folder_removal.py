@@ -21,8 +21,17 @@ class ActivePlaylistMismatch(ValueError):
     """The active full playlist title or count does not match the candidate."""
 
 
-def verify_footer(screen, name, count=None):
+def verify_footer(screen, name, count=None, navigation=None):
     rows, view = screen.read(footer_region(screen))
+    if navigation and navigation[-1].get('catalog') and count is not None:
+        from ..windows_footer import recover_footer
+        try:
+            recover_footer({'navigation':navigation,'count':count},
+                           [{'lines':[r['text'] for r in rows if r.get('confidence',0)>=.9]}])
+        except ValueError as exc:
+            raise ActivePlaylistMismatch(f'Playlist {name!r}: {exc}; footer: {[r["text"] for r in rows]}') from exc
+        screen.verify(view)
+        return view
     pattern = re.compile(re.escape(name) + r'\s*\(\s*([\d,]+)\s+Tracks?\b', re.I)
     hits = [(r, pattern.match(r['text'].strip())) for r in rows]
     hits = [(r,m) for r,m in hits if m]
@@ -153,7 +162,7 @@ def deliver(batch, plan, action):
                 # The full title and expected count, not the sidebar OCR,
                 # identify the selected playlist. Failed probes never delete.
                 try:
-                    verify_footer(screen,name,action['count'])
+                    verify_footer(screen,name,action['count'],navigation)
                 except ActivePlaylistMismatch:
                     return False
                 return True
@@ -166,14 +175,14 @@ def deliver(batch, plan, action):
             screen.verify(view)
             ui.click(screen.pid,target['point'])
             time.sleep(.5)
-            footer=verify_footer(screen,name,action['count'])
+            footer=verify_footer(screen,name,action['count'],navigation)
             if action['kind']=='tracks':
                 header,points,view=table_rows(screen)
                 screen.verify(footer)
                 screen.verify(view)
                 ui.click(screen.pid,points[0])
                 select_all(screen)
-                verify_footer(screen,name,action['count'])
+                verify_footer(screen,name,action['count'],navigation)
                 header,points,view=table_rows(screen)
                 verify_selected(screen,header,points)
                 menu,menu_view=open_popup(screen,points[0],view)
@@ -199,7 +208,7 @@ def deliver(batch, plan, action):
                     raise ValueError('Unexpected playlist menu layout.')
                 if any(ui.menu_label_key(r['text']) in ('remove from collection','remove from playlist','remove from drive') for r in menu):
                     raise ValueError('Unexpected track menu for empty playlist.')
-            verify_footer(screen,name,action['count'])
+            verify_footer(screen,name,action['count'],navigation)
             validate_action(batch,plan,action)
             screen.verify(menu_view)
             submitted=True

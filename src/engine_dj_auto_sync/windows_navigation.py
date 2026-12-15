@@ -11,8 +11,9 @@ from statistics import median
 
 # Also works in an uninstalled src checkout and the embedded installer runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, compact, label, pillow_profile
+from engine_dj_auto_sync.navigation import Frame, Navigator, Row, StaleFrame, TreeModel, compact, label, pillow_profile, reacquire_confirmed_row
 from engine_dj_auto_sync.navigation_trace import record_if_requested
+from engine_dj_auto_sync.ocr_name_matcher import footer_matches
 
 
 def receive():
@@ -340,7 +341,8 @@ def observed_rows(data, model):
         parts = row.text.split(maxsplit=1)
         if model is not None and not model.ids(row) and len(parts) == 2 and len(parts[0]) <= 4:
             candidate = Row(parts[1], row.x, row.y, row.point, raw=r)
-            if model.ids(candidate) or candidate.text.casefold() == 'collection':
+            if (model.ids(candidate) or model.ocr_matcher.candidate(candidate.text) is not None
+                    or candidate.text.casefold() == 'collection'):
                 edge = _caption_edge(image, region, row)
                 if edge is not None:
                     row = Row(candidate.text, edge, row.y, row.point, raw=r)
@@ -348,7 +350,11 @@ def observed_rows(data, model):
     rows.sort(key=lambda row: row.y)
     bracketed = _recover_bracketed_captions(rows, model)
     siblings = _recover_sibling_captions(rows, image, region, model)
-    rows = [fixed if fixed != original else sibling
+    # Do not let a local glyph-recovery heuristic overwrite an independent
+    # globally unique target hypothesis before native selection confirmation.
+    leaf_id=model.path[-1]['id'] if model is not None else None
+    rows = [original if model is not None and model.ocr_matcher.candidate(original.text)==leaf_id
+            else fixed if fixed != original else sibling
             for original,fixed,sibling in zip(rows,bracketed,siblings)]
     return tuple(_recover_intermediate(rows, image, region, model))
 
@@ -382,9 +388,10 @@ class WindowsAdapter:
 
     def confirm(self,frame,row,name):
         reply=exchange('confirm',token=frame.token,region=frame.region,point=row.point,name=name)
-        fresh=self.observe()
-        hits=[r for r in fresh.rows if abs(r.y-row.y)<=4]
-        return fresh,hits[0] if reply.get('matched') and len(hits)==1 else None
+        reads=[r['lines'] for r in reply.get('footer_reads', [])]
+        matched=footer_matches(self.model.ocr_matcher,self.model.path[-1]['id'],reads)
+        send(dict(op='log',message=f'Footer confirmation: {matched}; OCR={reads!r}'))
+        return reacquire_confirmed_row(self,frame,row,name,matched,4)
 
 
 def main():

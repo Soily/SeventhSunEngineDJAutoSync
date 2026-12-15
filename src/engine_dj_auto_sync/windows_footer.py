@@ -4,6 +4,10 @@ from pathlib import Path
 import re
 import sys
 
+# Also executed as a standalone script by the native PowerShell worker.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from engine_dj_auto_sync.ocr_name_matcher import signature, weighted_distance
+
 
 _FOOTER = re.compile(r'^(.+?)\s*\(\s*([0-9][0-9,\s]*)\s+Tracks?\b', re.IGNORECASE)
 
@@ -15,6 +19,9 @@ def _caption(text):
 def _matches(observed, expected):
     observed, expected = _caption(observed), _caption(expected)
     if observed.casefold() == expected.casefold():
+        return True
+    sig = signature(expected)
+    if len(sig) >= 5 and signature(observed) == sig and weighted_distance(observed, expected) <= min(1.2, len(sig)*.12):
         return True
     if len(observed) != len(expected):
         return False
